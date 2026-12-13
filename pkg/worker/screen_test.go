@@ -315,6 +315,40 @@ func TestScreenPaintRoundTrip(t *testing.T) {
 	check("go \x1b]8;;https://example.com\x1b\\here, still in the link")
 }
 
+// A cursor waiting to wrap — past the character in the last column — waits on
+// the painted screen too: what the program prints next starts the next row
+// there as well, rather than landing on the last column's character.
+func TestScreenPaintKeepsPendingWrap(t *testing.T) {
+	g := got.T(t)
+
+	check := func(in ...string) {
+		g.Helper()
+
+		s, _ := feed(12, 4, in...)
+		copied, hist := feed(12, 4, string(s.paint()))
+
+		g.Eq(hist, "")
+		g.True(s.wrapNext)
+		g.Eq(copied.shown(), s.shown())
+		g.Eq(copied.wrapNext, s.wrapNext)
+		g.Eq([]int{copied.x, copied.y}, []int{s.x, s.y})
+
+		s.write([]byte("X"))
+		copied.write([]byte("X"))
+
+		g.Eq(copied.shown(), s.shown())
+		g.Eq([]int{copied.x, copied.y}, []int{s.x, s.y})
+		g.Eq(copied.style, s.style)
+	}
+
+	check("exactly12col")
+	check("first\r\n\x1b[31mexactly12co\x1b[1;32ml")       // the character's own style, then the program's
+	check("0123456789Ａ")                                    // a wide character fills the last two columns
+	check("\x1b[?1049h\x1b[3;1Hexactly12col")               // on the alt screen
+	check("\x1b[2;3r\x1b[?6h\x1b[2;1Hexactly12col")         // addressed from the scroll region's top
+	check("go \x1b]8;;https://example.com\x1b\\linked ok") // inside a link, which the next text is still in
+}
+
 // Restoring a full-screen app puts the client's cursor where the main screen's
 // was saved before the alt-screen switch saves it, so the app's exit lands
 // back on the shell's line.

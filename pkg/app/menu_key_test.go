@@ -350,3 +350,77 @@ func TestCtrlBackslashEscNearScreenBottom(t *testing.T) {
 		time.Sleep(settle)
 	}, "aaa -> aaa-zzz")
 }
+
+// TestResumeRearmsTerminalModes pins what esc gives back besides the screen:
+// the menu, closing, puts the terminal's modes back to their defaults — the
+// cursor shown, bracketed paste off — and the session's program, which set
+// them otherwise, knows nothing of it. A shell at its prompt would then take
+// a pasted line break as Enter. So resuming sets them again, after the menu's
+// own resets, and without replaying the screen.
+func TestResumeRearmsTerminalModes(t *testing.T) {
+	e := setupTM(t)
+	e.spawn("aaa")
+
+	tm := e.start()
+	tm.enter("aaa")
+
+	// What a program sets: the cursor hidden, in a bar's shape, and bracketed paste.
+	tm.write(`printf '\033[?25l\033[6 q\033[?2004h'; echo SET-$((40+2))` + keyEnter)
+	tm.must("SET-42")
+
+	tm.menu()
+
+	mark := tm.mark()
+	tm.write(keyEsc)
+	tm.mustFrom(mark, "\x1b[?2004h")
+	tm.mustFrom(mark, "\x1b[6 q")
+
+	out := tm.since(mark)
+
+	for _, mode := range [][2]string{{"\x1b[?2004l", "\x1b[?2004h"}, {"\x1b[?25h", "\x1b[?25l"}} {
+		reset, set := strings.LastIndex(out, mode[0]), strings.LastIndex(out, mode[1])
+		tm.Desc("the menu must have reset %q: %q", mode[0], out).Gte(reset, 0)
+		tm.Desc("%q must be set again after the menu reset it: %q", mode[1], out).Gt(set, reset)
+	}
+
+	tm.Desc("a resume must stay replay-free: %q", out).False(strings.Contains(out, "\x1b[!p"))
+
+	tm.detach()
+	tm.waitExit()
+}
+
+// TestSwitchNoticeTakesThePromptRow pins the row the switch is noted on: the
+// one the left session's prompt was on, which the notice replaces whole. A
+// prompt longer than the notice must not stick out from under it.
+func TestSwitchNoticeTakesThePromptRow(t *testing.T) {
+	e := setupTM(t)
+	e.spawn("aaa", "ccc")
+
+	tm := e.start()
+	tm.enter("aaa")
+
+	tm.write(`A=ZZ; B=MARK; PS1="$A$B-a-prompt-that-is-much-longer-than-the-notice-of-a-switch> "` + keyEnter)
+	tm.must("ZZMARK-a")
+
+	tm.menu()
+	tm.switchTo("ccc")
+
+	const notice = "[tm switched to session ccc]"
+
+	// The row is in the scrollback by the time ccc's screen has replayed.
+	row := func(v *vt) string {
+		for line := range strings.SplitSeq(v.visible(), "\n") {
+			if strings.HasPrefix(line, notice) {
+				return line
+			}
+		}
+
+		return ""
+	}
+
+	v := tm.waitScreen(func(v *vt) bool { return row(v) == notice })
+	tm.Desc("the notice must have its row to itself:\n%s", v.visible()).Eq(row(v), notice)
+
+	tm.detach()
+	tm.waitExit()
+}

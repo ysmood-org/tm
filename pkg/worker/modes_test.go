@@ -112,6 +112,32 @@ func TestModesKeyboardProtocols(t *testing.T) {
 	g.Len(modesAfter("\x1b[=1u\x1b[=0u\x1b[>4m").restore(), 0)
 }
 
+// The cursor's shape (DECSCUSR) is state a terminal keeps, so it is tracked
+// and restored: an editor in insert mode gets its bar back. Shape 0 is the
+// terminal's own, which needs no restoring.
+func TestModesCursorStyle(t *testing.T) {
+	g := got.T(t)
+
+	g.Eq(modesAfter("\x1b[6 q").cursorStyle, 6)
+	g.Eq(modesAfter("\x1b[6 q\x1b[2 q").cursorStyle, 2)
+	g.Eq(modesAfter("\x1b[6 q\x1b[0 q").cursorStyle, 0)
+	g.Eq(modesAfter("\x1b[6 q\x1b[ q").cursorStyle, 0)
+	g.Eq(modesAfter("\x1b[6 q\x1b[2q\x1b[1\"q").cursorStyle, 6) // not DECSCUSR without the space
+
+	g.Eq(string(modesAfter("\x1b[6 q").restore()), "\x1b[6 q")
+	g.Len(modesAfter("\x1b[6 q\x1b[0 q").restore(), 0)
+}
+
+// rearm is restore without the alt screen: it switches the modes back on for
+// a terminal that still shows the session, and so must not clear its screen.
+func TestModesRearm(t *testing.T) {
+	g := got.T(t)
+
+	m := modesAfter("\x1b[?1049h\x1b[?25l\x1b[?2004h\x1b[>4;2m\x1b[6 q")
+	g.Eq(string(m.rearm(nil)), "\x1b[?25l\x1b[?2004h\x1b[>4;2m\x1b[6 q")
+	g.Len(modesAfter("$ ls\n").rearm(nil), 0)
+}
+
 // A history wipe blanks the screen but keeps the tracked terminal state: the
 // session's terminal is still inside whatever app was running, so its paint
 // stays off the main screen and an attach still restores it.

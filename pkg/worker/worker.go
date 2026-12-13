@@ -38,9 +38,10 @@ const (
 // app: a VT soft terminal reset (DECSTR), plus clearing the keyboard protocols
 // DECSTR does not cover (kitty flags, xterm modifyOtherKeys) — a stale protocol
 // left on the terminal would re-encode keys, taking the relay's Ctrl-\ menu key
-// with it. The screen's paint that follows re-arms them when the session's
-// program has them on (see termModes).
-var softReset = []byte("\x1b[!p\x1b[=0;1u\x1b[>4m")
+// with it — and the cursor's shape, which it doesn't cover either (DECSCUSR:
+// an editor's bar would stay). The screen's paint that follows re-arms them
+// when the session's program has them on (see termModes).
+var softReset = []byte("\x1b[!p\x1b[=0;1u\x1b[>4m\x1b[0 q")
 
 // clearedHint is replayed in place of history when a cleared session is
 // attached with nothing recorded since the wipe: the shell prints its prompt
@@ -360,9 +361,14 @@ func (w *Worker) register(c *proto.Conn, att proto.Attach) *client {
 
 	// Resuming a session whose screen is still up replays nothing; the menu may
 	// just have closed over it, though, so the repaint decision below applies
-	// either way.
+	// either way. And the menu, closing, put the terminal's modes back to their
+	// defaults — the cursor shown, bracketed paste and the keyboard protocols
+	// off — which the session's program knows nothing of: a shell at its prompt
+	// would take a pasted line break as Enter. So the modes it set are set again.
 	if att.Replay {
 		cl.sendOutput(w.replayStream(int(att.Rows)))
+	} else if modes := w.sb.Modes(); len(modes) > 0 {
+		cl.sendOutput(modes)
 	}
 
 	// The session is inside a full-screen app. The replay painted its screen as

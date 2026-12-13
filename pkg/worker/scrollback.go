@@ -196,6 +196,16 @@ func (s *scrollback) Paint() []byte {
 	return s.scr.paint()
 }
 
+// Modes returns the escape stream that switches back on the terminal modes
+// the session's program has set, on a client that still shows the session's
+// screen (see termModes.rearm).
+func (s *scrollback) Modes() []byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.scr.modes.rearm(nil)
+}
+
 // Snapshot renders what the main screen shows as history text (see
 // screen.snapshot): the part of the session's history not yet in the log.
 func (s *scrollback) Snapshot() []byte {

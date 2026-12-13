@@ -21,6 +21,7 @@ func TestRestoreFor(t *testing.T) {
 	g.True(bytes.Contains(mainScreen, []byte("\x1b[?25h")))
 	g.True(bytes.Contains(mainScreen, []byte("\x1b[=0;1u"))) // kitty keyboard flags cleared
 	g.True(bytes.Contains(mainScreen, []byte("\x1b[>4m")))   // modifyOtherKeys off
+	g.True(bytes.Contains(mainScreen, []byte("\x1b[0 q")))   // the cursor's own shape, not an editor's
 
 	altScreen := RestoreFor(true)
 	g.True(bytes.Contains(altScreen, []byte(altScreenExit))) // leaves the alt screen
@@ -37,7 +38,7 @@ func TestRestoreFor(t *testing.T) {
 func TestSwitchResetReturnsToColumnZero(t *testing.T) {
 	g := got.T(t)
 
-	g.True(bytes.HasSuffix(SwitchReset, []byte("\r")))         // switch returns to column 0
+	g.True(bytes.HasSuffix(SwitchReset, []byte("\r\x1b[K")))   // switch returns to column 0, of a row it erases
 	g.False(bytes.Contains(SwitchReset, []byte("\x1b[H")))     // but never homes (no screen wipe)
 	g.True(bytes.Contains(SwitchReset, []byte(altScreenExit))) // and still leaves the alt screen
 

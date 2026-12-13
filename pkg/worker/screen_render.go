@@ -155,6 +155,10 @@ func (s *screen) paint() []byte {
 
 	b = cup(b, s.x, y)
 
+	if s.wrapNext && !s.wrapOff {
+		b = s.paintPending(b, y)
+	}
+
 	if s.decGfx {
 		b = append(b, "\x1b(0"...)
 	}
@@ -164,6 +168,33 @@ func (s *screen) paint() []byte {
 	}
 
 	return append(b, s.style...)
+}
+
+// paintPending leaves the client's cursor waiting to wrap, as the screen's is:
+// in the last column, past the character there, so that the next one printed
+// starts the next row. Putting the cursor on that column doesn't — the next
+// character would be printed over the last — and nothing but printing there
+// does, so the character is printed again. y is the cursor's row as the client
+// addresses it.
+func (s *screen) paintPending(b []byte, y int) []byte {
+	cells := s.grid[s.y].cells
+
+	x := s.x
+	if x > 0 && cells[x].width == 0 {
+		x-- // a wide character's right half: it is printed from its left
+	}
+
+	if x != s.x {
+		b = cup(b, x, y)
+	}
+
+	if cells[x].isPad() {
+		return append(b, ' ')
+	}
+
+	b, _ = renderRow(b, cells[x:], true)
+
+	return b
 }
 
 // paintRows prints buffer g's rows, each cleared past its text. Main-screen rows

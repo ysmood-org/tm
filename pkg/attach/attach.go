@@ -86,6 +86,7 @@ const (
 		"\x1b7\x1b[r\x1b8" +
 		"\x1b(B" + // select US-ASCII for the G0 charset
 		"\x1b[?25h" + // show the cursor
+		"\x1b[0 q" + // in the terminal's own shape (DECSCUSR), not the bar an editor left
 		"\x1b[m" // reset SGR colors / attributes
 )
 
@@ -112,9 +113,11 @@ var fullRestore = []byte(altScreenExit + terminalModesReset)
 // scrollback) no longer lines up under what overwrites it, leaving a stray "%" on
 // screen. The CR only moves to column 0 of the current row — not home — so the
 // leaving session's output scrolls up into the scrollback as the target replays,
-// rather than being overwritten. The plain restores omit it, so leaving to the
+// rather than being overwritten. That row is erased, though: the notice of the
+// switch is written on it, and a prompt longer than the notice would stick out
+// from under it. The plain restores omit both, so leaving to the
 // inline menu (exit) or the launching shell (detach) renders exactly in place.
-var SwitchReset = []byte(altScreenExit + terminalModesReset + "\r")
+var SwitchReset = []byte(altScreenExit + terminalModesReset + "\r\x1b[K")
 
 // RestoreFor returns the reset to write when leaving a session: the full restore
 // when the session left the terminal in the alternate screen, otherwise the

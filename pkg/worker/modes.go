@@ -49,6 +49,11 @@ type termModes struct {
 	wrapOff      bool // DECAWM (?7) switched off
 	focus        bool // focus reporting (?1004)
 	paste        bool // bracketed paste (?2004)
+
+	// cursorStyle is the cursor's shape as DECSCUSR set it ("\x1b[6 q", a bar):
+	// 0 is the terminal's own. Editors change it with their mode, and a
+	// terminal keeps it until told otherwise.
+	cursorStyle int
 }
 
 // track updates the state from one complete escape sequence, as delimited by
@@ -71,6 +76,10 @@ func (m *termModes) track(seq []byte) {
 	}
 
 	switch final := seq[len(seq)-1]; {
+	case final == 'q':
+		m.trackCursorStyle(seq)
+
+		return
 	case final == 'u':
 		m.trackKitty(seq)
 
@@ -93,6 +102,14 @@ func (m *termModes) track(seq []byte) {
 
 	for f := range bytes.SplitSeq(seq[3:len(seq)-1], []byte{';'}) {
 		m.set(modeParam(f), on)
+	}
+}
+
+// trackCursorStyle applies a cursor-shape sequence (DECSCUSR, "\x1b[Ps q").
+// Without the space before its final byte a sequence is something else.
+func (m *termModes) trackCursorStyle(seq []byte) {
+	if body := seq[2 : len(seq)-1]; len(body) > 0 && body[len(body)-1] == ' ' {
+		m.cursorStyle = max(modeParam(body[:len(body)-1]), 0)
 	}
 }
 
@@ -224,6 +241,14 @@ func (m termModes) restore() []byte {
 		b = append(b, "\x1b[2J\x1b[H"...)
 	}
 
+	return m.rearm(b)
+}
+
+// rearm appends to b the sequences that switch the tracked modes back on, all
+// but the alt screen: nothing on screen changes. It is restore for a terminal
+// that still shows the session but had its modes put back to their defaults —
+// by tm's menu, closing over the session (see Worker.register).
+func (m termModes) rearm(b []byte) []byte {
 	if m.appCursor {
 		b = append(b, "\x1b[?1h"...)
 	}
@@ -269,6 +294,12 @@ func (m termModes) restore() []byte {
 		b = append(b, "\x1b[="...)
 		b = strconv.AppendInt(b, int64(m.kittyFlags), 10)
 		b = append(b, ";1u"...)
+	}
+
+	if m.cursorStyle != 0 {
+		b = append(b, "\x1b["...)
+		b = strconv.AppendInt(b, int64(m.cursorStyle), 10)
+		b = append(b, " q"...)
 	}
 
 	return b
