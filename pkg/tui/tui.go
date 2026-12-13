@@ -1131,6 +1131,18 @@ func (m *Model) printNotice(line string) tea.Cmd {
 	return tea.Println(strings.Join(rows, "\n"))
 }
 
+// WithWidth lays the menu out for a terminal w columns wide from its first
+// frame on. Bubble Tea says how wide the terminal is only after it has laid
+// out a first frame, for the 80 columns a menu not told otherwise assumes:
+// what wraps at 80 and not at the real width makes that frame taller than
+// the menu is, and — when it is drawn before the real one replaces it —
+// scrolls the screen further than the menu needs.
+func (m Model) WithWidth(w int) Model {
+	m.setWidth(w)
+
+	return m
+}
+
 // WithStatus returns the model with a status line set, used to carry a note
 // (e.g. a reaped dead session) into a freshly opened menu.
 func (m Model) WithStatus(s string) Model {

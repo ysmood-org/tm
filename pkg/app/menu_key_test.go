@@ -269,15 +269,16 @@ func TestCtrlBackslashEscNearScreenBottom(t *testing.T) {
 		return -1
 	}
 
-	// gap is how many rows are left under the prompt, use what is done in the
-	// menu before esc leaves it, and notice the row that leaves above the prompt.
-	run := func(name string, gap int, use func(tm *term), notice string) {
+	// sess is the session's name, gap how many rows are left under the prompt,
+	// use what is done in the menu before esc leaves it, and notice the row that
+	// leaves above the prompt.
+	run := func(name, sess string, gap int, use func(tm *term), notice string) {
 		t.Run(name, func(t *testing.T) {
 			e := setupTM(t)
-			e.spawn("aaa")
+			e.spawn(sess)
 
 			tm := e.start()
-			tm.enter("aaa")
+			tm.enter(sess)
 
 			tm.write(`A=ZZ; B=MARK; PS1="$A$B> "` + keyEnter)
 			tm.must("ZZMARK>")
@@ -337,15 +338,21 @@ func TestCtrlBackslashEscNearScreenBottom(t *testing.T) {
 
 	nothing := func(*term) {}
 
-	run("on the last row", 0, nothing, "")
-	run("a few rows above it", 5, nothing, "")
-	run("after a filter shortened the menu", 0, func(tm *term) {
+	run("on the last row", "aaa", 0, nothing, "")
+	run("a few rows above it", "aaa", 5, nothing, "")
+	// A header too long for the border of a menu 80 columns wide, which is how
+	// wide the menu takes the terminal to be until it is told: the taller menu
+	// that makes, if it is never drawn, must not count.
+	const longName = "a-session-with-a-name-so-long-that-its-header-needs-a-wide-terminal"
+
+	run("under a header that fits this terminal only", longName, 0, nothing, "")
+	run("after a filter shortened the menu", "aaa", 0, func(tm *term) {
 		mark := tm.mark()
 		tm.write("aaa")
 		tm.mustFrom(mark, "aaa")
 		time.Sleep(settle)
 	}, "")
-	run("after a notice", 0, func(tm *term) {
+	run("after a notice", "aaa", 0, func(tm *term) {
 		tm.rename("aaa", "-zzz")
 		time.Sleep(settle)
 	}, "aaa -> aaa-zzz")

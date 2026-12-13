@@ -843,6 +843,12 @@ func showMenu(api client.API, status, ns string, cur menuState) (tui.Model, erro
 		m = m.WithStatus(status)
 	}
 
+	// The terminal's width from the first frame on: a frame laid out for
+	// another could be taller, and scroll the screen over a session's prompt.
+	if width, _, err := term.GetSize(os.Stdout.Fd()); err == nil && width > 0 {
+		m = m.WithWidth(width)
+	}
+
 	final, err := tea.NewProgram(m).Run()
 
 	m.Close()
