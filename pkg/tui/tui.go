@@ -362,6 +362,10 @@ type Model struct {
 	// the prompt instead (see promptGuard).
 	notices []string
 
+	// below is the most rows the menu has taken at once — the notices it
+	// printed, then its picker — since it opened (see Below).
+	below int
+
 	// stats is what the /status page shows, snapshotted when it opens.
 	stats stats
 
@@ -927,7 +931,25 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = tea.Batch(cmd, ask)
 	}
 
+	// What was on screen when the message came, and what it leaves there.
+	if after, ok := next.(Model); ok {
+		after.below = max(m.below, m.rows(), after.rows())
+		next = after
+	}
+
 	return next, cmd
+}
+
+// rows is how many rows the menu takes as it is: the notices it has printed,
+// which stay above its picker, then the picker.
+func (m Model) rows() int {
+	rows := len(m.notices)
+
+	if content := m.View().Content; content != "" {
+		rows += strings.Count(content, "\n") + 1
+	}
+
+	return rows
 }
 
 func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -1083,6 +1105,14 @@ func (m Model) Result() Result { return m.result }
 // uses them to fix the notices' position when the menu was drawn over a live
 // session's prompt.
 func (m Model) Notices() []string { return m.notices }
+
+// Below reports the most rows the menu took at once while it was open, its
+// notices included. A menu opened over a session draws under the shell's
+// prompt, and a prompt near the bottom of the terminal is scrolled up to make
+// that room; app.Run finds from this where the prompt went (see promptGuard).
+// A picker that was replaced before it was drawn counts too, so this is never
+// less than what was on screen.
+func (m Model) Below() int { return max(m.below, m.rows()) }
 
 // printNotice prints line above the picker, where it stays in the scrollback.
 // tea.Println lands the line unmanaged by the program, so it survives the

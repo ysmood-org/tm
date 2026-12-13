@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/term"
 	"github.com/ysmood/tm/pkg/attach"
 	"github.com/ysmood/tm/pkg/client"
 	"github.com/ysmood/tm/pkg/config"
@@ -161,7 +162,9 @@ func menuLoop(api client.API, host menuState, firstNS, firstID string) error {
 		res := menu.Result()
 		ns = menu.Namespace()
 
-		guard.restorePrompt(menu.Notices())
+		// Bubble Tea leaves the cursor where its picker began, under the notices.
+		notices := menu.Notices()
+		guard.restorePrompt(notices, len(notices)+1, menu.Below())
 
 		// /rename-session may have renamed the session this menu was framed as
 		// running inside, so re-read its name before the notices below quote it.
@@ -610,11 +613,25 @@ func openMenuOverSession(curID string) promptGuard {
 	return promptGuard{active: true}
 }
 
-// restorePrompt returns the cursor to where the prompt left it (DECRC) once the
-// picker has torn down. The picker drew (and erased) below the saved position, so
-// the prompt itself is intact and resuming the session leaves the screen exactly
-// as it was, the way fzf does on esc. A switch or detach reuses the same restore;
-// the target's replay (or the launching shell) then takes the screen from there.
+// restorePrompt returns the cursor to where the prompt left it once the picker
+// has torn down. The picker drew (and erased) below the prompt, so the prompt
+// itself is intact and resuming the session leaves the screen as it was, the
+// way fzf does on esc. A switch or detach reuses the same restore; the target's
+// replay (or the launching shell) then takes the screen from there.
+//
+// The saved position (DECRC) has the prompt's column but not, for sure, its
+// row: a prompt near the bottom of the terminal — after a long listing, say —
+// was scrolled up to make room for what was drawn under it, and the terminal
+// saved a row of the screen, not of the text. below is the most rows drawn
+// under the prompt at once and at is how many rows under it the cursor is
+// now, on the screen as it is — which is all that is known of where the
+// prompt is. So the prompt is first put where it is sure to be: going down
+// from the cursor to the last of those below rows scrolls the screen as far
+// as drawing them did, if something that tall was never drawn (see
+// tui.Model.Below). The prompt is then on the row it was saved on, or on the
+// highest one that leaves below rows under it, whichever is higher — and
+// going down below rows from the saved row, which stops at the bottom of the
+// screen, and as many back up, ends on just that row.
 //
 // Notices the menu printed (renames, kills, cleared histories) need more work:
 // Bubble Tea inserts them
@@ -627,27 +644,39 @@ func openMenuOverSession(curID string) promptGuard {
 // in the scrollback above it, the same trail the attach/detach notices leave.
 // Everything is cursor-relative: only the terminal's DECSC register knows where
 // the prompt is.
-func (g promptGuard) restorePrompt(notices []string) {
+func (g promptGuard) restorePrompt(notices []string, at, below int) {
 	if !g.active {
 		return
 	}
 
+	// More rows than the screen has under its first leave the prompt off it.
+	if _, rows, err := term.GetSize(os.Stdout.Fd()); err == nil && rows > 0 {
+		below = min(below, rows-1)
+	}
+
+	var b strings.Builder
+
+	b.WriteString(strings.Repeat("\n", max(0, below-at)))
+	b.WriteString("\x1b8") // DECRC: the prompt's column, on the row it was on
+
+	if below > 0 {
+		n := strconv.Itoa(below)
+		b.WriteString("\x1b[" + n + "B\x1b[" + n + "A") // onto the row it is on now
+	}
+
 	if len(notices) == 0 {
-		_, _ = os.Stdout.Write([]byte("\x1b8")) // DECRC
+		_, _ = os.Stdout.WriteString(b.String())
 
 		return
 	}
 
 	k := strconv.Itoa(len(notices))
 
-	var b strings.Builder
-
 	// The final cursor target — the prompt's row once the notices are inserted
 	// above it, at the prompt's original column — is re-saved (DECSC) before any
 	// line surgery: inserting and deleting lines moves the cursor to the first
 	// column on VT/xterm-family terminals, so the column only survives the
 	// surgery inside the terminal's save register.
-	b.WriteString("\x1b8") // DECRC: onto the prompt row
 	b.WriteString("\x1b[")
 	b.WriteString(k)
 	b.WriteString("B")     // down to where the prompt is about to land
@@ -675,7 +704,7 @@ func (g promptGuard) restorePrompt(notices []string) {
 
 	b.WriteString("\x1b8") // DECRC: cursor right after the prompt
 
-	_, _ = os.Stdout.Write([]byte(b.String()))
+	_, _ = os.Stdout.WriteString(b.String())
 }
 
 // runInSession handles tm launched from inside session host's shell. The menu

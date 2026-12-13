@@ -46,7 +46,9 @@ func copyItem(api client.API, plan tui.Copy, over string) {
 	line.end(notice)
 
 	if guard.active {
-		guard.restorePrompt(line.wrap(notice))
+		// The cursor is on the last of the notice's rows.
+		rows := line.wrap(notice)
+		guard.restorePrompt(rows, len(rows), line.most)
 	} else {
 		_, _ = os.Stdout.WriteString("\r\n")
 	}
@@ -204,8 +206,9 @@ type copyLine struct {
 
 	mu   sync.Mutex
 	last time.Time
-	// rows is how many rows the line took when it was last drawn.
-	rows int
+	// rows is how many rows the line took when it was last drawn, and most
+	// the most it ever took.
+	rows, most int
 }
 
 // progressEvery is how often a copy under way redraws its line.
@@ -253,6 +256,7 @@ func (l *copyLine) draw(text string) {
 
 	rows := l.wrap(text)
 	l.rows = len(rows)
+	l.most = max(l.most, l.rows)
 
 	b.WriteString("\x1b[J" + strings.Join(rows, "\r\n"))
 

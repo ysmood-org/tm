@@ -3,8 +3,10 @@
 package app_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestMenuKeySwitchesAndResumes proves the headline of the menu key: while
@@ -245,4 +247,106 @@ func TestInlineMenuClearsLikeFzf(t *testing.T) {
 
 	tm.detach()
 	tm.waitExit()
+}
+
+// TestCtrlBackslashEscNearScreenBottom is TestCtrlBackslashEscPreservesPrompt
+// with the prompt too low on the terminal for the menu to fit under it, as it
+// is after a long listing: opening the menu there scrolls the screen, and the
+// prompt with it, so the cursor has to go back to where the prompt is now, not
+// to the row it was on. Nothing but the menu's own rows may scroll the screen,
+// either: the prompt stays where opening the menu put it.
+func TestCtrlBackslashEscNearScreenBottom(t *testing.T) {
+	const promptEndCol = 8
+
+	// rowOf is the row the shell's prompt is on, or -1.
+	rowOf := func(v *vt) int {
+		for i, row := range v.cur {
+			if strings.HasPrefix(v.line(row), "ZZMARK>") {
+				return i
+			}
+		}
+
+		return -1
+	}
+
+	// gap is how many rows are left under the prompt, use what is done in the
+	// menu before esc leaves it, and notice the row that leaves above the prompt.
+	run := func(name string, gap int, use func(tm *term), notice string) {
+		t.Run(name, func(t *testing.T) {
+			e := setupTM(t)
+			e.spawn("aaa")
+
+			tm := e.start()
+			tm.enter("aaa")
+
+			tm.write(`A=ZZ; B=MARK; PS1="$A$B> "` + keyEnter)
+			tm.must("ZZMARK>")
+
+			// From a cleared screen, a listing that ends gap rows above the last.
+			lines := e.termRows() - 2 - gap
+			tm.write(fmt.Sprintf(`printf '\033[H\033[2J'; seq %d; echo FILL-$((40+2))`, lines) + keyEnter)
+			tm.must("FILL-42")
+
+			before := tm.waitScreen(func(v *vt) bool { return rowOf(v) == v.rows-1-gap && v.cr == rowOf(v) })
+			tm.Desc("the prompt must start %d rows above the last:\n%s", gap, before.visible()).
+				Eq(rowOf(before), before.rows-1-gap)
+
+			tm.menu()
+			use(tm)
+
+			open := tm.screen()
+			tm.Desc("the menu must have scrolled the prompt up:\n%s", open.visible()).
+				Lt(rowOf(open), rowOf(before))
+
+			// Where the prompt is to stay: a notice goes above it.
+			want := rowOf(open)
+
+			if notice == "" {
+				tm.resume()
+			} else {
+				want++
+
+				tm.resumeAfterNotice(notice)
+			}
+
+			v := tm.waitScreen(func(v *vt) bool { return v.cr == want && rowOf(v) == want })
+
+			tm.Desc("the prompt must be the last line left on screen:\n%s", v.visible()).
+				True(strings.HasPrefix(lastNonEmptyLine(v.visible()), "ZZMARK>"))
+			tm.Desc("the prompt must stay on row %d, where the menu left it:\n%s", want, v.visible()).
+				Eq(rowOf(v), want)
+			tm.Desc("cursor row %d must be the prompt's, is on %q:\n%s", v.cr, v.cursorLine(), v.visible()).
+				Eq(v.cr, want)
+			tm.Desc("cursor must be just past the prompt, got column %d", v.cc).Eq(v.cc, promptEndCol)
+
+			listing := want - 1
+
+			if notice != "" {
+				tm.Desc("the notice must be right above the prompt:\n%s", v.visible()).
+					Has(v.line(v.cur[want-1]), notice)
+
+				listing--
+			}
+
+			tm.Desc("the listing must end right above:\n%s", v.visible()).Eq(v.line(v.cur[listing]), "FILL-42")
+
+			tm.detach()
+			tm.waitExit()
+		})
+	}
+
+	nothing := func(*term) {}
+
+	run("on the last row", 0, nothing, "")
+	run("a few rows above it", 5, nothing, "")
+	run("after a filter shortened the menu", 0, func(tm *term) {
+		mark := tm.mark()
+		tm.write("aaa")
+		tm.mustFrom(mark, "aaa")
+		time.Sleep(settle)
+	}, "")
+	run("after a notice", 0, func(tm *term) {
+		tm.rename("aaa", "-zzz")
+		time.Sleep(settle)
+	}, "aaa -> aaa-zzz")
 }
