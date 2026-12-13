@@ -65,6 +65,16 @@ So `tm` starts the server the way a service manager starts services, in a group 
   Windows — or it refuses, `tm` starts the server itself, as a detached process, and says why in
   `~/.tm/server.log`. `TM_DIRECT_SERVER=1` has it always do so.
 
+Started by launchd, the server is what macOS holds to account for what its sessions do, where the
+terminal app would have been. The first program in a session to touch a folder macOS guards — an
+`ls -l@` or `eza -l` of `~/Downloads`, which reads the folder's attributes where a plain `ls`
+doesn't — has macOS ask, on the Mac's own screen, whether `tm` may. Until someone answers, that
+program hangs, which from another machine looks like a session that stopped answering. macOS keeps
+the answer against `tm`'s signature, and the one the Go linker leaves changes with every build, so
+the releases' macOS builds are all signed with one certificate (`scripts/macos-sign.sh`): a new
+release is the `tm` that was already answered for. A `tm` you build yourself is asked about again
+each build.
+
 ### Restarting sessions
 
 A session ends when its shell exits or it is killed (`/kill-session`), and its worker then removes

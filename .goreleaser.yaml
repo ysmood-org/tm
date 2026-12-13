@@ -35,6 +35,13 @@ builds:
     goarch:
       - amd64
       - arm64
+    # macOS keeps what the user allowed tm against its signature, which the
+    # linker's changes with every build; the project's certificate makes it one
+    # that lasts (see scripts/macos-sign.sh).
+    hooks:
+      post:
+        - cmd: scripts/macos-sign.sh sign {{ .Os }} {{ .Path }}
+          output: true
 
   # Android, for Termux. Go looks names up there only through the system's
   # resolver, which takes cgo — without it /connect, /share-namespace and

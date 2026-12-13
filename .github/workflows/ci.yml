@@ -24,13 +24,24 @@ jobs:
           go-version-file: go.mod
       - run: go build ./...
       # The Android release (for Termux) builds with cgo against the NDK the
-      # ubuntu runner has installed, as .goreleaser.yaml does; building it here
-      # catches a break before a tag does.
-      - if: runner.os == 'Linux'
-        run: |
-          CC="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang" \
+      # runners have installed, as .goreleaser.yaml does; building it here
+      # catches a break before a tag does. The release runs on a Mac, whose NDK
+      # is under another name.
+      - run: |
+          host=$(uname -s | tr '[:upper:]' '[:lower:]')
+          CC="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$host-x86_64/bin/aarch64-linux-android24-clang" \
             GOOS=android GOARCH=arm64 CGO_ENABLED=1 \
             go build -tags="$(cat build-tags.txt)" -o /dev/null .
+      # The release signs its macOS builds (see scripts/macos-sign.sh), which
+      # only a tag would try otherwise: sign one here, with a certificate made
+      # for the occasion.
+      - if: runner.os == 'macOS'
+        run: |
+          scripts/macos-sign.sh new-cert "$RUNNER_TEMP/cert"
+          MACOS_SIGN_P12=$(base64 <"$RUNNER_TEMP/cert/sign.p12") MACOS_SIGN_PASSWORD=$(cat "$RUNNER_TEMP/cert/password") \
+            scripts/macos-sign.sh keychain "$RUNNER_TEMP" >"$RUNNER_TEMP/sign.env"
+          go build -o "$RUNNER_TEMP/tm" .
+          env $(cat "$RUNNER_TEMP/sign.env") scripts/macos-sign.sh sign darwin "$RUNNER_TEMP/tm"
       # The end-to-end tests spawn detached workers and watch what they draw, so a
       # hang is a plausible failure mode; the timeout keeps it from burning an hour.
       - run: go test -race -timeout 10m ./...

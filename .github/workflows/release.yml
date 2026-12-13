@@ -11,7 +11,9 @@ permissions:
 
 jobs:
   release:
-    runs-on: ubuntu-latest
+    # A Mac, for codesign: the macOS builds are signed here (see
+    # scripts/macos-sign.sh). It has the Android NDK too, as the ubuntu runners do.
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v5
         with:
@@ -20,6 +22,13 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+      # The certificate every release is signed with: a release signed with
+      # another, or with none, has every Mac ask again what it allowed tm.
+      - name: Load the signing certificate
+        env:
+          MACOS_SIGN_P12: ${{ secrets.MACOS_SIGN_P12 }}
+          MACOS_SIGN_PASSWORD: ${{ secrets.MACOS_SIGN_PASSWORD }}
+        run: scripts/macos-sign.sh keychain "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - uses: goreleaser/goreleaser-action@v6
         with:
           distribution: goreleaser
