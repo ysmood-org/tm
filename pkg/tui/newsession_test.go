@@ -19,7 +19,15 @@ import (
 func dirTree(t *testing.T) string {
 	g := got.T(t)
 
-	root, err := filepath.EvalSymlinks(t.TempDir())
+	// Not t.TempDir: the picker fuzzy-matches a directory's whole path, and the
+	// letters of a temporary directory's — the test's name, and on macOS a hash
+	// that differs by machine — match what a test types on one machine and not
+	// on another. This one's are "/tmp/" and digits.
+	root, err := os.MkdirTemp(shortTempDir(), "")
+	g.E(err)
+	t.Cleanup(func() { _ = os.RemoveAll(root) })
+
+	root, err = filepath.EvalSymlinks(root)
 	g.E(err)
 
 	for _, d := range []string{"app", "lib", ".git"} {
@@ -29,6 +37,15 @@ func dirTree(t *testing.T) string {
 	g.E(os.WriteFile(filepath.Join(root, "notes"), nil, 0o644))
 
 	return root
+}
+
+// shortTempDir is where dirTree makes its trees: /tmp, where there is one.
+func shortTempDir() string {
+	if fi, err := os.Stat("/tmp"); err == nil && fi.IsDir() {
+		return "/tmp"
+	}
+
+	return os.TempDir()
 }
 
 // newSessionMenu is a menu started in dir, knowing zoxide's directories as

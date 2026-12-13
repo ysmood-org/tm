@@ -343,23 +343,43 @@ func (c *Client) call(op string, args proto.Args, out any) error {
 		return err
 	}
 
+	rep, err := r.await(ch)
+	if err != nil {
+		return err
+	}
+
+	if rep.Error != "" {
+		return &proto.RemoteError{Msg: rep.Error}
+	}
+
+	if out != nil && len(rep.Result) > 0 {
+		return json.Unmarshal(rep.Result, out)
+	}
+
+	return nil
+}
+
+// await waits for the reply send said would arrive on ch, or for the stream to
+// end. A reply that arrived before the stream ended is still the answer: the
+// server answers a request to restart or to stop and then closes the stream,
+// and both may have happened by the time anyone looks.
+func (r *rpcStream) await(ch chan proto.Reply) (proto.Reply, error) {
 	select {
 	case rep := <-ch:
-		if rep.Error != "" {
-			return &proto.RemoteError{Msg: rep.Error}
-		}
-
-		if out != nil && len(rep.Result) > 0 {
-			return json.Unmarshal(rep.Result, out)
-		}
-
-		return nil
+		return rep, nil
 	case <-r.done:
-		r.mu.Lock()
-		defer r.mu.Unlock()
-
-		return r.err
 	}
+
+	select {
+	case rep := <-ch:
+		return rep, nil
+	default:
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return proto.Reply{}, r.err
 }
 
 // Host is the name of the machine the server runs on.
