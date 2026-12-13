@@ -551,6 +551,14 @@ func (c *Client) RestartServer() error {
 	return c.call(proto.OpServerRestart, proto.Args{}, nil)
 }
 
+// Access is what the server's machine lets the server, and so its sessions,
+// reach.
+func (c *Client) Access() (proto.Access, error) {
+	var out proto.Access
+
+	return out, c.call(proto.OpServerAccess, proto.Args{}, &out)
+}
+
 // StopServer asks the server to stop. Its workers, and their shells, keep
 // running.
 func (c *Client) StopServer() error {

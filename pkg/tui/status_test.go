@@ -205,3 +205,15 @@ func TestHelpWraps(t *testing.T) {
 	// The end of a long description is there, on a line of its own, lined up.
 	g.Has(help, "|"+strings.Repeat(" ", 1+2+sectionKey)+"running, and tm starts it")
 }
+
+// /status says so when a macOS server lacks Full Disk Access, and nothing of
+// it otherwise.
+func TestStatusDiskAccess(t *testing.T) {
+	g := got.T(t)
+
+	m := send(New(newAPI(statusStore(g, t))), wide)
+	g.False(strings.Contains(m.viewStatus(time.Now()), "disk access"))
+
+	m.stats.noDiskAccess = true
+	g.Has(m.viewStatus(time.Now()), noDiskAccessHint)
+}

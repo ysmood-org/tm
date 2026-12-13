@@ -31,6 +31,8 @@ func (s *Server) status(ns, scope string) (proto.Status, error) {
 		return st, nil
 	}
 
+	st.NoFullDiskAccess = s.access.NoFullDisk
+
 	if r := s.remote(ns); r != nil {
 		if c, err := r.client(); err == nil {
 			if far, err := timed(func() (proto.Status, error) { return c.Status(ns) }); err == nil {

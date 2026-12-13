@@ -114,10 +114,25 @@ type Status struct {
 	ServerPID     int       `json:"serverPid,omitempty"`
 	ServerStarted time.Time `json:"serverStarted"`
 
+	// NoFullDiskAccess is Access.NoFullDisk, for this machine's own clients.
+	NoFullDiskAccess bool `json:"noFullDiskAccess,omitempty"`
+
 	// Shared and Remotes are the namespaces this server shares, and the remote
 	// ones it has connected — never with their addresses.
 	Shared  []StatusNamespace `json:"shared,omitempty"`
 	Remotes []StatusNamespace `json:"remotes,omitempty"`
+}
+
+// Access is what the server's machine lets the server — and so every
+// session, which the machine holds the server to account for — reach.
+type Access struct {
+	// NoFullDisk is set on macOS when the server lacks Full Disk Access: the
+	// first program in a session to touch a folder macOS guards has macOS ask,
+	// on the machine's own screen, whether tm may, and hangs until it is
+	// answered.
+	NoFullDisk bool `json:"noFullDisk,omitempty"`
+	// Exe is the server's binary, the one access is given to.
+	Exe string `json:"exe,omitempty"`
 }
 
 // StatusNamespace is a shared or remote namespace in /status.

@@ -31,6 +31,11 @@ const EnvDERPMapURL = "TM_DERP_MAP_URL"
 // service manager (launchd, systemd) to start it (see service.Service.Start).
 const EnvDirectServer = "TM_DIRECT_SERVER"
 
+// EnvDiskAccess says whether the server has macOS's Full Disk Access, "yes" or
+// "no", instead of the server finding out (see server.Run): for tests, which
+// must not depend on what the machine they run on was allowed.
+const EnvDiskAccess = "TM_DISK_ACCESS"
+
 // EnvRuntime overrides the directory holding tm's per-session unix sockets (unix
 // only). It defaults to /tmp/tm-<uid> (the home's sock directory on Android); set
 // it to relocate the sockets, e.g. onto a per-user runtime tmpfs. It must resolve
@@ -76,6 +81,10 @@ func (p Paths) Namespaces() string { return filepath.Join(p.Home, "namespaces") 
 // LastNamespaceFile holds the id of the namespace the menu was last switched to
 // (or "*"), so the next tm opens in it.
 func (p Paths) LastNamespaceFile() string { return filepath.Join(p.Home, "last-namespace") }
+
+// AskedDiskAccessFile marks that this home's user was asked to give tm
+// macOS's Full Disk Access, which is asked once (see store.Store.AskOnce).
+func (p Paths) AskedDiskAccessFile() string { return filepath.Join(p.Home, "asked-disk-access") }
 
 // RecentFile lists the keys of the menu rows used last, most recent first
 // (see store.Store.Recent).

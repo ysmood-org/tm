@@ -143,3 +143,30 @@ func UpgradedNotice(version string) []byte { return notice("[tm upgraded to ", v
 func NamespaceGoneNotice(reason string) []byte {
 	return notice("[tm left the namespace: ", reason, "]")
 }
+
+// DiskAccessNotice says why tm asks for macOS's Full Disk Access, above the
+// question itself.
+func DiskAccessNotice() []byte {
+	return notice("[tm: macOS may hang a program in a session that touches Desktop, Documents, Downloads or "+
+		"another disk. It asks on this Mac's screen whether tm may, and the program waits for the answer, "+
+		"which you can't give from another machine. With Full Disk Access tm is not asked.]", "", "")
+}
+
+// DiskAccessHowNotice says how to give exe, tm's binary, Full Disk Access, once
+// System Settings shows the list and the Finder the binary.
+func DiskAccessHowNotice(exe string) []byte {
+	return notice("[tm: drag ", exe, " from the Finder window into the Full Disk Access list and "+
+		"switch it on, then run: tm server --restart]")
+}
+
+// DiskAccessManualNotice is DiskAccessHowNotice for when neither could be
+// opened.
+func DiskAccessManualNotice(exe string) []byte {
+	return notice("[tm: add ", exe, " under System Settings > Privacy & Security > Full Disk Access, "+
+		"then run: tm server --restart]")
+}
+
+// DiskAccessSkippedNotice is shown when the question was answered no.
+func DiskAccessSkippedNotice() []byte {
+	return notice("[tm won't ask again: /status says whether it has Full Disk Access]", "", "")
+}

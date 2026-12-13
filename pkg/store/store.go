@@ -446,6 +446,19 @@ func (s *Store) SaveLastNamespace(ns string) error {
 	return atomicWrite(s.paths.LastNamespaceFile(), []byte(ns))
 }
 
+// AskOnce reports whether the question marked by file — one of Paths' — is
+// still to be asked, and marks it asked: only the first caller is told so.
+func (s *Store) AskOnce(file string) bool {
+	f, err := os.OpenFile(file, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return false
+	}
+
+	_ = f.Close()
+
+	return true
+}
+
 // maxRecent is how many uses Recent remembers.
 const maxRecent = 50
 

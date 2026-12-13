@@ -102,12 +102,6 @@ func (s *Server) handle(c *proto.Conn, req proto.Request, scope string) (any, er
 		s.mu.Unlock()
 
 		return true, nil
-	case proto.OpServerStop:
-		return nil, errStop
-	case proto.OpServerRestart:
-		return nil, errRestart
-	case proto.OpStatus:
-		return s.status(a.NS, scope)
 	case proto.OpNamespacesList:
 		return s.namespaces(scope)
 	case proto.OpSessionsHold:
@@ -118,6 +112,10 @@ func (s *Server) handle(c *proto.Conn, req proto.Request, scope string) (any, er
 		s.release(a.ID, c)
 
 		return true, nil
+	}
+
+	if res, ok, err := s.handleServer(req.Op, a, scope); ok {
+		return res, err
 	}
 
 	if res, ok, err := s.handleDirs(req.Op, a); ok {
@@ -132,6 +130,25 @@ func (s *Server) handle(c *proto.Conn, req proto.Request, scope string) (any, er
 	s.noteCreated(scope, req.Op, a, err)
 
 	return res, err
+}
+
+// handleServer carries out the requests about the server itself, from a
+// caller that came in through scope, reporting ok=false for any other.
+func (s *Server) handleServer(op string, a proto.Args, scope string) (res any, ok bool, err error) {
+	switch op {
+	case proto.OpServerStop:
+		err = errStop
+	case proto.OpServerRestart:
+		err = errRestart
+	case proto.OpStatus:
+		res, err = s.status(a.NS, scope)
+	case proto.OpServerAccess:
+		res = s.access
+	default:
+		return nil, false, nil
+	}
+
+	return res, true, err
 }
 
 // handleDirs carries out the requests about this machine's directories,

@@ -37,6 +37,8 @@ func Run() error {
 		return runInSession(api, host)
 	}
 
+	askDiskAccess(api)
+
 	return runMenu(api)
 }
 

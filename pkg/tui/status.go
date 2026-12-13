@@ -37,8 +37,10 @@ type stats struct {
 	// the namespaces it shares and the remote ones it has connected.
 	serverPID     int
 	serverStarted time.Time
-	shared        []proto.StatusNamespace
-	remotes       []proto.StatusNamespace
+	// noDiskAccess is set when a macOS server lacks Full Disk Access.
+	noDiskAccess bool
+	shared       []proto.StatusNamespace
+	remotes      []proto.StatusNamespace
 }
 
 // statRow is one session in the /status table.
@@ -50,6 +52,10 @@ type statRow struct {
 	created time.Time
 	disk    int64
 }
+
+// noDiskAccessHint is what /status says of a macOS server without Full Disk
+// Access.
+const noDiskAccessHint = "not full: macOS may hang a session's program until it is allowed on this Mac's screen"
 
 // showStatus snapshots the sessions (see stats) and pages them (see
 // ActionPage). When the server can't say, the menu stays up with the reason in
@@ -73,6 +79,7 @@ func (m Model) showStatus() (Model, tea.Cmd) {
 
 		serverPID:     st.ServerPID,
 		serverStarted: st.ServerStarted,
+		noDiskAccess:  st.NoFullDiskAccess,
 		shared:        st.Shared,
 		remotes:       st.Remotes,
 	}
@@ -126,6 +133,10 @@ func (m Model) viewStatus(now time.Time) string {
 	if s.serverPID > 0 {
 		server := "pid " + strconv.Itoa(s.serverPID) + ", up " + uptime(s.serverStarted, now)
 		overview = append(overview, [2]string{"server", server})
+	}
+
+	if s.noDiskAccess {
+		overview = append(overview, [2]string{"disk access", noDiskAccessHint})
 	}
 
 	m.writeSection(&b, "Overview", overview)

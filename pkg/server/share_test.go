@@ -138,6 +138,9 @@ func TestSharedNamespaceScope(t *testing.T) {
 	e.Has(r.UnshareNamespace(work.ID).Error(), "not allowed")
 	e.Has(r.StopServer().Error(), "not allowed")
 
+	_, err = r.Access() // what this machine allows is its own business
+	e.Has(err.Error(), "not allowed")
+
 	_, err = r.Attach("", "d1", proto.Attach{})
 	e.Err(err)
 }

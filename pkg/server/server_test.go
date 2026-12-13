@@ -26,7 +26,11 @@ type testServer struct {
 	c    *client.Client
 }
 
-func setupServer(t *testing.T) *testServer {
+func setupServer(t *testing.T) *testServer { return setupServerWith(t, func(*Server) {}) }
+
+// setupServerWith is setupServer for a server that prepare sets up before it
+// serves.
+func setupServerWith(t *testing.T, prepare func(*Server)) *testServer {
 	g := got.T(t)
 	g.PanicAfter(30 * time.Second)
 
@@ -42,6 +46,8 @@ func setupServer(t *testing.T) *testServer {
 	g.E(err)
 
 	srv := New(NewCore(st, ""))
+	prepare(srv)
+
 	addr := proto.ServerAddr(p)
 
 	ln, err := proto.Listen(addr)

@@ -172,6 +172,8 @@ func pinEnv() {
 	_ = os.Setenv("SHELL", testShell)
 	_ = os.Setenv("PS1", testPrompt)
 	_ = os.Setenv(config.EnvDirectServer, "1")
+	// Whatever the machine the tests run on allows, or tm would ask about it.
+	_ = os.Setenv(config.EnvDiskAccess, "yes")
 }
 
 // tmEnv is one test's private tm installation: an isolated TM_HOME holding its

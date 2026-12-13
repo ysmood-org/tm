@@ -27,6 +27,9 @@ type Server struct {
 	paths   config.Paths
 	ln      net.Listener
 	started time.Time
+	// access is what this machine lets the server reach, found out as it
+	// starts (see findAccess).
+	access proto.Access
 
 	mu sync.Mutex
 	// streams is every open client stream, so stopping can say Bye on each.
@@ -83,6 +86,7 @@ func Run(p config.Paths, exe string) error {
 	}
 
 	s := New(NewCore(store.New(p), exe))
+	s.access = findAccess(exe)
 	s.topt = transport.Options{DERPMapURL: os.Getenv(config.EnvDERPMapURL), Logf: log.Printf}
 
 	if _, err := s.core.st.EnsureDefaultNamespace(); err != nil {

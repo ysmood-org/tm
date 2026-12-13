@@ -81,6 +81,9 @@ const (
 	OpStatus        = "status"
 	OpServerStop    = "server.stop"
 	OpServerRestart = "server.restart"
+	// OpServerAccess asks what the server's machine lets the server reach (an
+	// Access). Only for the machine's own clients.
+	OpServerAccess = "server.access"
 )
 
 // Args is the argument object rpc operations share: each reads the fields it
