@@ -15,8 +15,10 @@
 #                                  secrets MACOS_SIGN_P12 and MACOS_SIGN_PASSWORD
 #   macos-sign.sh keychain <dir>   put that certificate, from the environment
 #                                  variables of those names, in a keychain under
-#                                  <dir>, and print TM_SIGN_KEYCHAIN and
-#                                  TM_SIGN_IDENTITY for sign to find it by
+#                                  <dir>, have it searched, and print
+#                                  TM_SIGN_KEYCHAIN and TM_SIGN_IDENTITY for sign
+#                                  to find it by; for the machine a release is
+#                                  built on, whose keychains nobody else uses
 #   macos-sign.sh sign <os> <path> sign the build at <path>, when <os> is darwin;
 #                                  goreleaser runs this (see .goreleaser.yaml)
 #
@@ -99,6 +101,19 @@ keychain() {
 	security set-key-partition-list -S apple-tool:,apple: -s -k "$MACOS_SIGN_PASSWORD" "$kc" >/dev/null
 	rm "$p12"
 
+	# codesign finds an identity only in the keychains that are searched, whatever
+	# keychain it is told to look in.
+	security list-keychains -d user | sed -e 's/^[[:space:]]*"//' -e 's/"$//' >"$dir/tm-sign.list"
+
+	set -- "$kc"
+
+	while IFS= read -r searched; do
+		set -- "$@" "$searched"
+	done <"$dir/tm-sign.list"
+
+	security list-keychains -d user -s "$@"
+	rm "$dir/tm-sign.list"
+
 	security find-certificate -p "$kc" >"$dir/tm-sign.crt"
 
 	echo "TM_SIGN_KEYCHAIN=$kc"
@@ -129,8 +144,12 @@ sign() {
 
 	# No timestamp: it would take Apple's server to make one, and the certificate
 	# outlives any release that matters.
-	codesign --force --sign "$TM_SIGN_IDENTITY" ${TM_SIGN_KEYCHAIN:+--keychain "$TM_SIGN_KEYCHAIN"} \
-		--identifier "$identifier" --timestamp=none "$path"
+	if ! codesign --force --sign "$TM_SIGN_IDENTITY" ${TM_SIGN_KEYCHAIN:+--keychain "$TM_SIGN_KEYCHAIN"} \
+		--identifier "$identifier" --timestamp=none "$path"; then
+		# Why not is in what the keychains hold, and what they make of it.
+		security find-identity -p codesigning >&2
+		exit 1
+	fi
 
 	# What macOS will know the binary by is what it must go on being known by.
 	codesign --verify --strict \
