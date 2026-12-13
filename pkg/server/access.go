@@ -1,11 +1,15 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
+	"time"
 
 	"github.com/ysmood/tm/pkg/config"
 	"github.com/ysmood/tm/pkg/proto"
@@ -18,32 +22,73 @@ import (
 // forestall.
 var guarded = []string{"Library/Safari", "Library/Mail", "Library/Messages", "Library/Cookies"}
 
-// findAccess is what this machine lets a server running exe reach. A server
-// that launchd started is the program macOS holds to account for all that its
-// sessions do, so what it may not open, no session may.
-func findAccess(exe string) proto.Access {
+// AccessCommand is the hidden subcommand a server runs its own binary with to
+// find out what the machine lets it reach (see ProbeAccess), and AccessRefused
+// its exit status when that isn't everything.
+const (
+	AccessCommand = "__access"
+	AccessRefused = 3
+)
+
+// probeTimeout bounds how long the server waits for that command.
+const probeTimeout = 5 * time.Second
+
+// accessOf is how a server running exe finds out what its machine lets it
+// reach, anew each time it is asked: the user may give tm Full Disk Access
+// while it runs. A server that launchd started is the program macOS holds to
+// account for all that its sessions do, so what it may not open, no session
+// may.
+func accessOf(exe string) func() proto.Access {
 	if target, err := filepath.EvalSymlinks(exe); err == nil {
 		exe = target
 	}
 
-	acc := proto.Access{Exe: exe}
+	return func() proto.Access {
+		acc := proto.Access{Exe: exe}
 
-	switch os.Getenv(config.EnvDiskAccess) {
-	case "yes":
-	case "no":
-		acc.NoFullDisk = true
-	default:
-		if home, err := os.UserHomeDir(); err == nil && runtime.GOOS == "darwin" {
-			paths := make([]string, len(guarded))
-			for i, dir := range guarded {
-				paths[i] = filepath.Join(home, dir)
-			}
-
-			acc.NoFullDisk = refused(paths)
+		switch said := os.Getenv(config.EnvDiskAccess); {
+		case said == "yes":
+		case said == "no":
+			acc.NoFullDisk = true
+		case said != "":
+			data, _ := os.ReadFile(said)
+			acc.NoFullDisk = strings.TrimSpace(string(data)) != "yes"
+		case runtime.GOOS == "darwin":
+			acc.NoFullDisk = probeRefused(exe)
 		}
+
+		return acc
+	}
+}
+
+// probeRefused reports whether a new process of exe is refused what Full Disk
+// Access opens. A new process, not this one: macOS may go on refusing a
+// process it refused before the user gave tm access, while one started since
+// is let in — and it is the programs a session starts from here on that the
+// answer is about.
+func probeRefused(exe string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), probeTimeout)
+	defer cancel()
+
+	var exit *exec.ExitError
+
+	return errors.As(exec.CommandContext(ctx, exe, AccessCommand).Run(), &exit) && exit.ExitCode() == AccessRefused
+}
+
+// ProbeAccess is what AccessCommand runs: it reports whether this process is
+// refused the folders that Full Disk Access opens.
+func ProbeAccess() (refusedAccess bool) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return false
 	}
 
-	return acc
+	paths := make([]string, len(guarded))
+	for i, dir := range guarded {
+		paths[i] = filepath.Join(home, dir)
+	}
+
+	return refused(paths)
 }
 
 // refused reports whether the first of paths that is there may not be opened.

@@ -31,9 +31,10 @@ const EnvDERPMapURL = "TM_DERP_MAP_URL"
 // service manager (launchd, systemd) to start it (see service.Service.Start).
 const EnvDirectServer = "TM_DIRECT_SERVER"
 
-// EnvDiskAccess says whether the server has macOS's Full Disk Access, "yes" or
-// "no", instead of the server finding out (see server.Run): for tests, which
-// must not depend on what the machine they run on was allowed.
+// EnvDiskAccess says whether the server has macOS's Full Disk Access, instead
+// of the server finding out: "yes", "no", or the path of a file that holds one
+// of them, to change it under a running server. For tests, which must not
+// depend on what the machine they run on was allowed.
 const EnvDiskAccess = "TM_DISK_ACCESS"
 
 // EnvRuntime overrides the directory holding tm's per-session unix sockets (unix

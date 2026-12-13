@@ -143,7 +143,7 @@ func (s *Server) handleServer(op string, a proto.Args, scope string) (res any, o
 	case proto.OpStatus:
 		res, err = s.status(a.NS, scope)
 	case proto.OpServerAccess:
-		res = s.access
+		res = s.access()
 	default:
 		return nil, false, nil
 	}

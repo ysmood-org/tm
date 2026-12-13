@@ -31,7 +31,7 @@ func (s *Server) status(ns, scope string) (proto.Status, error) {
 		return st, nil
 	}
 
-	st.NoFullDiskAccess = s.access.NoFullDisk
+	st.NoFullDiskAccess = s.access().NoFullDisk
 
 	if r := s.remote(ns); r != nil {
 		if c, err := r.client(); err == nil {

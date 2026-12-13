@@ -38,7 +38,7 @@ func TestRefused(t *testing.T) {
 // on its own and in /status.
 func TestServerAccess(t *testing.T) {
 	want := proto.Access{NoFullDisk: true, Exe: "/somewhere/tm"}
-	ts := setupServerWith(t, func(s *Server) { s.access = want })
+	ts := setupServerWith(t, func(s *Server) { s.access = func() proto.Access { return want } })
 
 	acc, err := ts.c.Access()
 	ts.E(err)

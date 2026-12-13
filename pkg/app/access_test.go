@@ -49,20 +49,37 @@ func TestAsksForDiskAccessOnce(t *testing.T) {
 	again.waitExit()
 }
 
-// Answered yes, tm opens the Full Disk Access list in System Settings, and
-// the Finder on the server's binary to drag into it, then says what to do.
-func TestDiskAccessOpensSettings(t *testing.T) {
-	e := setupTM(t)
+// settingsOpened stands a script in for macOS's open, ahead of it on PATH,
+// and has the test's server say what the file it returns says of its Full Disk
+// Access: "no", until the test writes otherwise. opened is where the script
+// notes what it was asked to open.
+func (e *tmEnv) settingsOpened(t *testing.T) (access, opened string) {
+	e.Helper()
 
-	// A stand-in for macOS's open, ahead of it on PATH, that notes what it was
-	// asked to open.
 	bin := t.TempDir()
-	opened := filepath.Join(bin, "opened")
+	access, opened = filepath.Join(bin, "access"), filepath.Join(bin, "opened")
+
 	script := "#!/bin/sh\necho \"$@\" >>'" + opened + "'\n"
 	e.E(os.WriteFile(filepath.Join(bin, "open"), []byte(script), 0o755))
+	e.E(os.WriteFile(access, []byte("no"), 0o644))
 
-	e.env = append(e.env, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	e.withoutDiskAccess()
+	e.env = append(e.env,
+		"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
+		config.EnvDiskAccess+"="+access,
+	)
+	e.startServer()
+
+	return access, opened
+}
+
+// Answered yes, tm opens the Full Disk Access list in System Settings, and
+// the Finder on the server's binary to drag into it, and waits: once the
+// server has the access, it says so and opens the menu, with nothing typed
+// and nothing restarted.
+func TestDiskAccessWaitsUntilGiven(t *testing.T) {
+	e := setupTM(t)
+	access, opened := e.settingsOpened(t)
+	server := e.serverPID()
 
 	exe, err := filepath.EvalSymlinks(e.bin)
 	e.E(err)
@@ -72,13 +89,47 @@ func TestDiskAccessOpensSettings(t *testing.T) {
 
 	mark := tm.mark()
 	tm.write("y" + keyEnter)
-	tm.mustFrom(mark, "into the Full Disk Access list")
-	tm.mustFrom(mark, menuRow)
+	tm.mustFrom(mark, "tm goes on once it is")
 
 	asked, err := os.ReadFile(opened)
 	e.E(err)
 	e.Has(string(asked), "Privacy_AllFiles")
 	e.Has(string(asked), "-R "+exe)
+
+	// Still waiting: no menu while the server lacks it.
+	tm.quiet()
+	e.False(strings.Contains(tm.since(mark), menuRow))
+
+	e.E(os.WriteFile(access, []byte("yes"), 0o644))
+	tm.mustFrom(mark, "[tm has Full Disk Access]")
+	tm.mustFrom(mark, menuRow)
+	e.Eq(e.serverPID(), server)
+
+	// The menu has the keys typed from here on.
+	mark = tm.mark()
+	tm.write("status")
+	tm.mustFrom(mark, "/status")
+
+	tm.write(keyCtrlC)
+	tm.waitExit()
+}
+
+// Enter cuts the wait short: tm goes on to the menu without the access.
+func TestDiskAccessWaitCutShort(t *testing.T) {
+	e := setupTM(t)
+	e.settingsOpened(t)
+
+	tm := e.start()
+	tm.must(askAccess)
+
+	mark := tm.mark()
+	tm.write("y" + keyEnter)
+	tm.mustFrom(mark, "tm goes on once it is")
+
+	mark = tm.mark()
+	tm.write(keyEnter)
+	tm.mustFrom(mark, "won't ask again")
+	tm.mustFrom(mark, menuRow)
 
 	tm.write(keyCtrlC)
 	tm.waitExit()

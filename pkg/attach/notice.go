@@ -153,20 +153,25 @@ func DiskAccessNotice() []byte {
 }
 
 // DiskAccessHowNotice says how to give exe, tm's binary, Full Disk Access, once
-// System Settings shows the list and the Finder the binary.
+// System Settings shows the list and the Finder the binary, and that tm waits
+// for it.
 func DiskAccessHowNotice(exe string) []byte {
 	return notice("[tm: drag ", exe, " from the Finder window into the Full Disk Access list and "+
-		"switch it on, then run: tm server --restart]")
+		"switch it on. tm goes on once it is: press Enter to go on without.]")
 }
 
 // DiskAccessManualNotice is DiskAccessHowNotice for when neither could be
 // opened.
 func DiskAccessManualNotice(exe string) []byte {
-	return notice("[tm: add ", exe, " under System Settings > Privacy & Security > Full Disk Access, "+
-		"then run: tm server --restart]")
+	return notice("[tm: add ", exe, " under System Settings > Privacy & Security > Full Disk Access and "+
+		"switch it on. tm goes on once it is: press Enter to go on without.]")
 }
 
-// DiskAccessSkippedNotice is shown when the question was answered no.
+// DiskAccessGivenNotice is shown once tm has Full Disk Access.
+func DiskAccessGivenNotice() []byte { return notice("[tm has Full Disk Access]", "", "") }
+
+// DiskAccessSkippedNotice is shown when the question was answered no, or the
+// wait cut short.
 func DiskAccessSkippedNotice() []byte {
 	return notice("[tm won't ask again: /status says whether it has Full Disk Access]", "", "")
 }

@@ -76,13 +76,17 @@ release is the `tm` that was already answered for. A `tm` you build yourself is 
 each build.
 
 With Full Disk Access `tm` is asked nothing, and nothing hangs. macOS has no question for that, as
-it has for a single folder, so `tm` puts its own: as it starts, the server tries a folder that only
-Full Disk Access opens — `~/Library/Safari` and its like, which macOS refuses at once and asks
-nobody about — and when it is refused, the first `tm` run on that Mac's terminal says why it
-matters and offers to open the Full Disk Access list in System Settings, with the Finder on `tm`'s
-binary to drag into it. It asks once per home, whatever the answer; `/status` goes on saying that
-the server lacks it. Giving it is a choice: every program a session runs then reads what macOS
-otherwise keeps from it, as in a terminal app given the same.
+it has for a single folder, so `tm` puts its own. The server finds out whether it has it by trying
+a folder that only Full Disk Access opens — `~/Library/Safari` and its like, which macOS refuses at
+once and asks nobody about — from a new process each time, as a session's program would be: one
+macOS refused before the access was given may go on being refused, where one started since is let
+in. When it is refused, the first `tm` run on that Mac's terminal says why it matters and offers to
+open the Full Disk Access list in System Settings, with the Finder on `tm`'s binary to drag into
+it, then waits until `tm` is switched on there — or Enter is pressed, to go on without. Nothing is
+restarted: the programs a session starts from then on have the access. It asks once per home,
+whatever the answer; `/status` goes on saying that the server lacks it. Giving it is a choice:
+every program a session runs then reads what macOS otherwise keeps from it, as in a terminal app
+given the same.
 
 ### Restarting sessions
 
@@ -445,6 +449,6 @@ directory `tm` is in, install the new version the way you installed it, then run
 | `TM_NAMESPACE`     | the namespace tm opens in, instead of the last one switched to       |
 | `TM_DERP_MAP_URL`  | a relay list of your own, instead of Tailscale's public relays       |
 | `TM_DIRECT_SERVER` | start the server as tm's own process, not through launchd or systemd |
-| `TM_DISK_ACCESS`   | `yes` or `no`: whether the server has macOS's Full Disk Access (tests)|
+| `TM_DISK_ACCESS`   | `yes`, `no` or a file holding one: the server's Full Disk Access (tests) |
 | `TM_INSTALL_DIR`   | `install.sh`: where to put `tm`                                      |
 | `TM_VERSION`       | `install.sh`: the release to install, e.g. `v0.2.0`                  |

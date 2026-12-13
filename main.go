@@ -4,7 +4,8 @@
 // when it isn't running. `tm server` runs that server in the foreground,
 // `tm server --stop` stops it and `tm server --restart` restarts it; `tm service
 // install` has it start at login; `tm version` prints its version. The hidden
-// __worker subcommand runs one session.
+// __worker subcommand runs one session, and __access tells a server what its
+// machine lets it reach.
 package main
 
 import (
@@ -14,6 +15,7 @@ import (
 	"os"
 
 	"github.com/ysmood/tm/pkg/app"
+	"github.com/ysmood/tm/pkg/server"
 	"github.com/ysmood/tm/pkg/upgrade"
 )
 
@@ -30,6 +32,12 @@ func main() {
 			return
 		case "version", "--version":
 			_, _ = fmt.Fprintln(os.Stdout, upgrade.Describe())
+
+			return
+		case server.AccessCommand:
+			if server.ProbeAccess() {
+				os.Exit(server.AccessRefused)
+			}
 
 			return
 		case "__worker":
