@@ -1,6 +1,6 @@
 # Design
 
-How tm works and why. For using it, see the [README](README.md).
+How tm works and why. For using it, see the [README](../README.md).
 
 ## Goals
 

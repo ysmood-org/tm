@@ -51,4 +51,8 @@ Everything else is a command in the menu: type a few letters to fuzzy match it, 
 
 A machine you share with can use those shells as you, so keep the address private.
 
-How it all works: [DESIGN.md](DESIGN.md).
+## Docs
+
+- [Design](docs/DESIGN.md): how it all works.
+- [tm in Termux](docs/termux.md): open the menu with one tap, from a key of its own in place of
+  `Ctrl-\`.
