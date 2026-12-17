@@ -76,10 +76,7 @@ func (m *Model) showCopyWays() {
 		}
 	}
 
-	m.mode = modePick
-	m.pickFor = pickCopyWay
-	m.pick.setItems(items)
-	m.pick.input.Prompt = "Copy: "
+	m.openPicker(pickCopyWay, "Copy:", items)
 }
 
 // selectCopy takes the row picked in one of /copy's steps and opens the next.
@@ -153,13 +150,10 @@ func (m Model) selectCopyPath(p dirPayload) (tea.Model, tea.Cmd) {
 	// Keeping is on top: Enter, pressed once too often, replaces nothing. The
 	// name and the directory are in the prompt, which wraps when they are
 	// long, rather than in the rows, which would be cut.
-	m.mode = modePick
-	m.pickFor = pickCopyOverwrite
-	m.pick.setItems([]pickerItem{
+	m.openPicker(pickCopyOverwrite, "Replace "+m.plan.Name+" in "+m.shortPath(p.path)+"?", []pickerItem{
 		{label: "keep", desc: "leave the one there as it is", brief: true, payload: false},
 		{label: "replace", desc: "the one there is deleted", brief: true, payload: true},
 	})
-	m.pick.input.Prompt = "Replace " + m.plan.Name + " in " + m.shortPath(p.path) + "? "
 
 	return m, nil
 }

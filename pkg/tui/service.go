@@ -91,10 +91,7 @@ func (m *Model) showService() {
 	}
 
 	alignDescs(items)
-
-	m.mode = modePick
-	m.pickFor = pickService
-	m.pick.setItems(items)
+	m.openPicker(pickService, "Service:", items)
 }
 
 // selectService runs the picked action in the background, on a screen that

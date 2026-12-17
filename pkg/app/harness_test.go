@@ -103,7 +103,7 @@ const (
 	currentHint  = "current"              // a chooser row for the session tm is inside
 	dirPrompt    = "New session in:"      // the /new-session directory picker
 	namePrompt   = "New session name"     // the /new-session name prompt
-	renamePrompt = "Rename session:"      // the /rename-session name prompt
+	renamePick   = "Rename session:"      // the /rename-session chooser
 	enteredMsg   = "[tm entered session"  // a relay attached from the top-level menu
 	switchedMsg  = "[tm switched to sess" // the relay moved to another session
 	exitedSess   = "[tm exited session"   // a session's shell exited
@@ -607,12 +607,13 @@ func (tm *term) rename(name, suffix string) {
 	tm.Helper()
 
 	chooser := tm.mark()
-	tm.write("rs" + keyEnter)  // fuzzy-filter to /rename-session and select it
+	tm.write("rs" + keyEnter) // fuzzy-filter to /rename-session and select it
+	tm.mustFrom(chooser, renamePick)
 	tm.mustFrom(chooser, name) // the chooser redraws the session's row
 
 	prompt := tm.mark()
 	tm.write(keyEnter) // pick it -> the name prompt, prefilled with the name
-	tm.mustFrom(prompt, renamePrompt)
+	tm.mustFrom(prompt, name+" to:")
 
 	tm.write(suffix + keyEnter)
 	tm.mustFrom(prompt, name+" -> "+name+suffix)

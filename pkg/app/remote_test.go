@@ -64,7 +64,7 @@ func TestConnectRemoteNamespace(t *testing.T) {
 
 	mark := tm.mark()
 	tm.write("/connect" + keyEnter)
-	tm.mustFrom(mark, "Paste the address")
+	tm.mustFrom(mark, "Connect to address")
 
 	mark = tm.mark()
 	tm.write(addr + keyEnter)
@@ -98,7 +98,7 @@ func TestExitRemoteSession(t *testing.T) {
 
 	mark := tm.mark()
 	tm.write("/connect" + keyEnter)
-	tm.mustFrom(mark, "Paste the address")
+	tm.mustFrom(mark, "Connect to address")
 
 	mark = tm.mark()
 	tm.write(addr + keyEnter)

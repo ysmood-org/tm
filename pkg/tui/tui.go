@@ -819,6 +819,28 @@ func commandsOnly(query string, all []pickerItem) (string, []pickerItem) {
 	return query, cmds
 }
 
+// openPicker lists items to pick from for p. The prompt says what is being done,
+// since the command that opened the list is no longer on screen: only the main
+// menu, which does nothing by itself, has a bare "> ".
+func (m *Model) openPicker(p pickPurpose, prompt string, items []pickerItem) {
+	m.mode = modePick
+	m.pickFor = p
+	m.pick.setItems(items)
+	m.pick.input.Prompt = prompt + " "
+}
+
+// chooserPrompts is what the session and the namespace choosers ask for (see
+// showSessions and showNamespaces).
+var chooserPrompts = map[pickPurpose]string{
+	pickRenameSession:   "Rename session:",
+	pickKillSession:     "Kill session:",
+	pickClearHistory:    "Clear history of:",
+	pickHistory:         "Show history of:",
+	pickUseNamespace:    "Use namespace:",
+	pickDropNamespace:   "Drop namespace:",
+	pickRenameNamespace: "Rename namespace:",
+}
+
 // showSessions opens one of the session choosers — the pickers that ask which
 // session a command acts on: /rename-session, /kill-session, /clear-history,
 // /history. All four list the same thing (every session in the active
@@ -855,18 +877,12 @@ func (m *Model) showSessions(p pickPurpose) bool {
 	}
 
 	alignDescs(items)
-
-	m.mode = modePick
-	m.pickFor = p
-	m.pick.setItems(items)
+	m.openPicker(p, chooserPrompts[p], items)
 
 	return true
 }
 
 func (m *Model) showNamespaces(p pickPurpose) {
-	m.mode = modePick
-	m.pickFor = p
-
 	list := m.namespaces()
 	names := make([]string, 0, len(list))
 
@@ -899,7 +915,7 @@ func (m *Model) showNamespaces(p pickPurpose) {
 		items = append(items, item)
 	}
 
-	m.pick.setItems(items)
+	m.openPicker(p, chooserPrompts[p], items)
 
 	// /use-namespace also creates: typing a name no namespace has yet surfaces a
 	// row that makes it and switches to it, so there is no separate /new-namespace
@@ -1314,7 +1330,7 @@ func (m Model) selectPicked(it pickerItem) (tea.Model, tea.Cmd) {
 	case pickRenameNamespace:
 		if p, ok := it.payload.(nsPayload); ok {
 			m.pendingID, m.pendingName = p.id, p.label
-			m.enterInput(inputRenameNamespace, "Rename namespace:", m.nsName(p.id))
+			m.enterInput(inputRenameNamespace, "Rename namespace "+p.label+" to:", m.nsName(p.id))
 		}
 	}
 
@@ -1338,7 +1354,7 @@ func (m Model) selectSession(p sessPayload) (tea.Model, tea.Cmd) {
 	switch m.pickFor {
 	case pickRenameSession:
 		m.pendingNS, m.pendingID, m.pendingName = p.ns, p.id, p.label
-		m.enterInput(inputRenameSession, "Rename session:", p.name)
+		m.enterInput(inputRenameSession, "Rename session "+p.label+" to:", p.name)
 	case pickKillSession:
 		return m.killSession(p)
 	case pickClearHistory:
@@ -1465,7 +1481,7 @@ func (m *Model) selectNamespaceCmd(id cmdID) {
 	case cmdShareNamespace:
 		m.showShare()
 	case cmdConnect:
-		m.enterInput(inputConnect, "Paste the address:", "")
+		m.enterInput(inputConnect, "Connect to address:", "")
 	}
 }
 

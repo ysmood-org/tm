@@ -62,9 +62,7 @@ func (m *Model) showShare() {
 		}}
 	}
 
-	m.mode = modePick
-	m.pickFor = pickShare
-	m.pick.setItems(items)
+	m.openPicker(pickShare, "Share namespace:", items)
 }
 
 // selectShare carries out a row of the /share-namespace chooser. Sharing,
