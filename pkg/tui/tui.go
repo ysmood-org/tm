@@ -152,7 +152,7 @@ type paletteCmd struct {
 // also carry a direct shortcut (see cmdForKey), shown dimmed beside the label.
 var palette = []paletteCmd{
 	{cmdNewSession, "/new-session", "ctrl+t", "Ctrl-T", "start a new session"},
-	{cmdRenameSession, "/rename-session", "", "", "rename a session"},
+	{cmdRenameSession, "/rename-session", "ctrl+r", "Ctrl-R", "rename a session"},
 	{cmdKillSession, "/kill-session", "", "", "end a session and delete it"},
 	{cmdHistory, "/history", "", "", "page a session's scrollback in less"},
 	{cmdClearHistory, "/clear-history", "", "", "wipe a session's scrollback"},
@@ -2010,6 +2010,7 @@ func (m Model) viewHelp() string {
 		{"tab", "picking a directory (a new session's, a copy's): fill it in; again, or /, to enter it"},
 		{"down/up", "picking a directory: to the next or previous one, filled in " +
 			"(also Ctrl-N/P, Ctrl-J/K)"},
+		{"Ctrl-R", "rename session (from the main menu): pick it, then type its new name"},
 		{"Ctrl-G", "use namespace (from the main menu)"},
 		{"Ctrl-D", "like esc when the filter is empty (EOF)"},
 		{"Ctrl-V", "paste the clipboard; the terminal's own paste works too"},

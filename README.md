@@ -31,7 +31,7 @@ Everything else is a command in the menu: type a few letters to fuzzy match it, 
 | ------------------- | ------------------------------------------------------- |
 | `<session name>`    | attach to a session                                     |
 | `/new-session`      | start a new session (`Ctrl-T`)                          |
-| `/rename-session`   | rename a session                                        |
+| `/rename-session`   | rename a session (`Ctrl-R`)                             |
 | `/kill-session`     | end a session and delete it                             |
 | `/history`          | page a session's scrollback                             |
 | `/clear-history`    | wipe a session's scrollback                             |

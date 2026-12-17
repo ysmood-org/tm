@@ -897,8 +897,8 @@ func TestModelExitHintReactive(t *testing.T) {
 
 // The main menu carries direct shortcuts: Ctrl-\ runs /detach-session (or
 // /exit at the top level, where there is nothing to detach from), Ctrl-T runs
-// /new-session and Ctrl-G runs /use-namespace, so the common commands are one
-// keystroke away without moving the cursor onto them.
+// /new-session, Ctrl-R runs /rename-session and Ctrl-G runs /use-namespace, so
+// the common commands are one keystroke away without moving the cursor onto them.
 func TestModelCommandShortcuts(t *testing.T) {
 	g := got.T(t)
 
@@ -917,6 +917,19 @@ func TestModelCommandShortcuts(t *testing.T) {
 	newSess := send(New(newAPI(newStore(g, t))), ctrlKey('t'))
 	g.Eq(newSess.mode, modePick)
 	g.Eq(newSess.pickFor, pickNewSessionDir)
+
+	// Ctrl-R opens /rename-session's chooser, even with a filter typed.
+	st := newStore(g, t)
+	g.E(st.SaveSession(store.Session{ID: "r1", Name: "alpha", Namespace: nsDefault}))
+
+	rename := send(typeStr(New(newAPI(st)), "zzz"), ctrlKey('r'))
+	g.Eq(rename.mode, modePick)
+	g.Eq(rename.pickFor, pickRenameSession)
+
+	// With no session to rename it says so, and the main menu stays.
+	none := send(New(newAPI(newStore(g, t))), ctrlKey('r'))
+	g.Eq(none.pickFor, pickMenu)
+	g.Eq(none.status, "no sessions to rename")
 
 	// Ctrl-G opens the namespace picker in "use" mode.
 	useNs := send(New(newAPI(newStore(g, t))), ctrlKey('g'))
@@ -949,6 +962,7 @@ func TestModelShortcutHintsRendered(t *testing.T) {
 
 	v := m.View().Content
 	g.Has(v, "Ctrl-T")  // /new-session
+	g.Has(v, "Ctrl-R")  // /rename-session
 	g.Has(v, "Ctrl-\\") // /exit (top level: Ctrl-\, esc or Ctrl-D)
 	g.Has(v, "Ctrl-G")  // /use-namespace
 
