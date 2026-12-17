@@ -103,8 +103,10 @@ soon as the server notices — when it starts, or when the worker's connection t
   (`screen.log`) in the session's directory every 2 seconds, when they changed, so what happened
   in the last moments before the machine went down can be lost. Programs that ran in the shell
   aren't brought back.
-- A session whose worker dies again within a minute of a restart, or that fails to start, is
-  removed instead, so one that can't stay up isn't restarted for ever.
+- A session whose worker dies again within a minute of a restart, or that fails to start, is left
+  stopped, so one that can't stay up isn't restarted for ever. It stays in the menu, marked
+  `stopped`, with its history (`/history`). Picking it starts it again, or says why it can't; tm
+  doesn't try by itself, not even after a reboot. `/kill-session` removes it.
 
 tm knows a worker is dead because its `worker.lock` is no longer locked — the OS drops the lock
 however the process ends — so this holds even when the old process id has since been reused by an

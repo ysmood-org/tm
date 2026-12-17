@@ -27,9 +27,27 @@ type Session struct {
 	// RestartedAt is when the server last restarted the session after its worker
 	// died without ending it (see server.Core.Reap); zero if it never has.
 	RestartedAt time.Time `json:"restartedAt,omitzero"`
+	// Stopped is why the session has no worker: the server couldn't restart it
+	// after its worker died. It keeps its history, and attaching to it tries
+	// again. Empty for a session that runs.
+	Stopped string `json:"stopped,omitempty"`
 	// Incompatible marks a session whose worker speaks another worker protocol:
 	// an older tm started it, so it can only be killed.
 	Incompatible bool `json:"incompatible,omitempty"`
+}
+
+// CountRunning is how many of list run, which a stopped session doesn't (see
+// Session.Stopped).
+func CountRunning(list []Session) int {
+	n := 0
+
+	for _, s := range list {
+		if s.Stopped == "" {
+			n++
+		}
+	}
+
+	return n
 }
 
 // Namespace groups sessions. Its id is a UUID that stays the same on every
@@ -50,7 +68,7 @@ type Namespace struct {
 	// State is how a shared or remote namespace is doing right now, as the
 	// server reports it; empty when there is nothing to say. It is never stored.
 	State string `json:"state,omitempty"`
-	// Sessions is how many sessions a remote namespace has while connected,
+	// Sessions is how many sessions a remote namespace runs while connected,
 	// as the server last heard; 0 when it isn't — it isn't brought up to count
 	// them. It is never stored.
 	Sessions int `json:"sessions,omitempty"`

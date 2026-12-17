@@ -5,29 +5,40 @@ import (
 	"testing"
 
 	"github.com/ysmood/got"
+	"github.com/ysmood/tm/pkg/attach"
 	"github.com/ysmood/tm/pkg/client"
 	"github.com/ysmood/tm/pkg/config"
 	"github.com/ysmood/tm/pkg/server"
 	"github.com/ysmood/tm/pkg/store"
 )
 
-// reapNoun pluralizes the reaped-session count for the menu's status line.
-func TestReapNoun(t *testing.T) {
-	g := got.T(t)
-	g.Eq(reapNoun(1), "1 unreachable session")
-	g.Eq(reapNoun(3), "3 unreachable sessions")
-}
-
-// With nothing to reap, a failed attach reports the relay error so the reopened
-// menu explains why the session went away. (The reap-and-remove path is covered
-// end to end by TestMenuReapsUnreachableSession.)
-func TestAfterAttachErrorWithNothingToReap(t *testing.T) {
+// A failed attach goes back to the top-level menu, which says why.
+func TestAfterRelayError(t *testing.T) {
 	g := got.T(t)
 	p := config.Paths{Home: t.TempDir(), Runtime: t.TempDir()}
 	g.E(p.EnsureDirs())
 
-	api := inProcess(g, store.New(p))
-	g.Eq(afterAttachError(api, errors.New("connection refused")), "session ended: connection refused")
+	next, done := afterRelay(inProcess(g, store.New(p)), "", "x", false, attach.OutcomeInputEnded, errors.New("refused"))
+	g.False(done)
+	g.Eq(next, menuState{status: "refused"})
+}
+
+// Leaving tm counts the sessions that run: a stopped one doesn't.
+func TestLiveSessions(t *testing.T) {
+	g := got.T(t)
+	p := config.Paths{Home: t.TempDir(), Runtime: t.TempDir()}
+	g.E(p.EnsureDirs())
+
+	st := store.New(p)
+	ns, err := st.EnsureDefaultNamespace()
+	g.E(err)
+
+	g.E(st.SaveSession(store.Session{ID: "runs", Name: "runs", Namespace: ns.ID}))
+	g.E(st.SaveSession(store.Session{ID: "stopped", Name: "stopped", Namespace: ns.ID, Stopped: "why"}))
+
+	local, remote := liveSessions(inProcess(g, st))
+	g.Eq(local, 1)
+	g.Eq(remote, 0)
 }
 
 // TM_NAMESPACE takes a name or an id prefix; a new name makes the namespace, and

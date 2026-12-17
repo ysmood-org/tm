@@ -179,3 +179,34 @@ func TestServerStopSaysBye(t *testing.T) {
 func storePaths(t *testing.T, rt string) config.Paths {
 	return config.Paths{Home: t.TempDir(), Runtime: rt}
 }
+
+// A restarted session's worker that died again before the server could connect
+// to it leaves no connection whose end would say so: the session is stopped, and
+// the open menus told, all the same.
+func TestServerRestartedWorkerDiesUnwatched(t *testing.T) {
+	ts := setupServer(t)
+
+	const id = "victim"
+
+	events := ts.c.Events()
+	_, err := ts.c.Namespaces() // a round trip, so the subscription is in place
+	ts.E(err)
+
+	ts.E(ts.srv.core.st.SaveSession(store.Session{
+		ID: id, Name: id, Namespace: testNamespace, PID: deadPID, RestartedAt: time.Now(),
+	}))
+
+	ts.srv.core.onRestart(id)
+
+	ts.Eq(ts.nextEvent(events).Kind, proto.EventSessions)
+
+	sess, err := ts.srv.core.st.GetSession(id)
+	ts.E(err)
+	ts.Has(sess.Stopped, "ended again")
+
+	// Attaching tries to start it again, and says why it can't: this server has
+	// no tm to run.
+	_, err = ts.c.Attach("", id, proto.Attach{Cols: 80, Rows: 24})
+	ts.Err(err)
+	ts.Has(err.Error(), "can't start the stopped session")
+}

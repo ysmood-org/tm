@@ -91,7 +91,8 @@ type SessionAPI interface {
 	// SwitchSession asks the relay attached to session from — the one a tm inside
 	// it was launched from — to move to the target session.
 	SwitchSession(from string, to proto.SwitchTarget) error
-	// Reap removes the sessions whose process has died and reports how many.
+	// Reap restarts the sessions whose process has died, and reports how many it
+	// couldn't: those are stopped (see proto.Session.Stopped).
 	Reap() (int, error)
 	// Status is what /status shows, with the rows of namespace ns.
 	Status(ns string) (proto.Status, error)

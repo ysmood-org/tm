@@ -49,6 +49,7 @@ type statRow struct {
 	ns      string
 	pid     int
 	current bool
+	stopped bool
 	created time.Time
 	disk    int64
 }
@@ -97,6 +98,7 @@ func (m Model) showStatus() (Model, tea.Cmd) {
 			ns:      m.nsLabel(r.Namespace),
 			pid:     r.PID,
 			current: r.ID == m.curSessionID,
+			stopped: r.Stopped != "",
 			created: r.CreatedAt,
 			disk:    r.Disk,
 		})
@@ -105,6 +107,19 @@ func (m Model) showStatus() (Model, tea.Cmd) {
 	m.stats = s
 
 	return m.page(m.viewStatus(time.Now()))
+}
+
+// running is how many of the listed sessions run.
+func (s stats) running() int {
+	n := 0
+
+	for _, r := range s.rows {
+		if !r.stopped {
+			n++
+		}
+	}
+
+	return n
 }
 
 // viewStatus renders the /status page: an overview of tm as a whole, then a
@@ -117,7 +132,7 @@ func (m Model) viewStatus(now time.Time) string {
 
 	running := strconv.Itoa(s.total) + " running"
 	if s.ns != proto.AllNamespaces {
-		running += ", " + strconv.Itoa(len(s.rows)) + " in " + s.nsLabel
+		running += ", " + strconv.Itoa(s.running()) + " in " + s.nsLabel
 	}
 
 	overview := [][2]string{
@@ -164,7 +179,8 @@ func (m Model) viewStatus(now time.Time) string {
 // name (and namespace, in the "*" view where names from different namespaces
 // sit side by side), the worker's pid, how long the session has been up, and
 // what its directory holds on disk. The session this menu is framed inside is
-// marked "current", as in the session choosers.
+// marked "current", and one that doesn't run "stopped", as in the session
+// choosers.
 func (m Model) statusTable(now time.Time) string {
 	th := styles()
 	s := m.stats
@@ -186,12 +202,16 @@ func (m Model) statusTable(now time.Time) string {
 			row = append(row, r.ns)
 		}
 
-		mark := ""
-		if r.current {
+		pid, up, mark := strconv.Itoa(r.pid), uptime(r.created, now), ""
+
+		switch {
+		case r.current:
 			mark = currentHint
+		case r.stopped:
+			pid, up, mark = "-", "-", stoppedHint
 		}
 
-		row = append(row, strconv.Itoa(r.pid), uptime(r.created, now), humanBytes(r.disk), mark)
+		row = append(row, pid, up, humanBytes(r.disk), mark)
 		cells = append(cells, row)
 	}
 

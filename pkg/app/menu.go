@@ -324,9 +324,9 @@ type menuState struct {
 // afterRelay folds a relay run's outcome into the menu's next framing; done
 // reports that local input ended (the terminal went away), so tm should leave.
 //
-// A relay error means the worker was unreachable (a dead session): reap it so
-// it stops reappearing in the menu — otherwise re-selecting it bounces back
-// forever — and note it on the reopened top-level menu. OutcomeMenu (Ctrl-\)
+// A relay error means the session couldn't be attached to — its worker was
+// unreachable, or it is stopped and can't be started again — and is noted on the
+// reopened top-level menu, which reaps as it opens. OutcomeMenu (Ctrl-\)
 // reopens the menu framed as in-session, so esc resumes and a pick switches,
 // remembering whether the session left the terminal on the alt screen so a
 // following /detach-session resets it correctly. OutcomeSessionExited falls
@@ -339,7 +339,7 @@ func afterRelay(
 ) (menuState, bool) {
 	switch {
 	case aerr != nil:
-		return menuState{status: afterAttachError(api, aerr)}, false
+		return menuState{status: aerr.Error()}, false
 	case outcome == attach.OutcomeMenu:
 		return menuState{
 			curNS: targetNS, curID: targetID, curName: sessionName(api, targetNS, targetID), curAlt: alt,
@@ -389,7 +389,7 @@ func liveSessions(api client.API) (local, remote int) {
 		}
 
 		sessions, _ := api.Sessions(ns.ID)
-		local += len(sessions)
+		local += proto.CountRunning(sessions)
 	}
 
 	return local, remote
@@ -814,7 +814,7 @@ func currentSession(api client.API) menuState {
 	return cur
 }
 
-// showMenu prunes dead sessions, runs the interactive menu once in namespace ns
+// showMenu restarts dead sessions, runs the interactive menu once in namespace ns
 // ("" for the default), and returns the menu as it ended: what the user chose,
 // the namespace it ended in, and the notices it printed above its picker
 // (renames, kills, cleared histories), which runMenu repositions when the menu
@@ -960,24 +960,4 @@ func sessionName(api client.API, ns, id string) string {
 	l, _ := client.SessionLabel(api, ns, id)
 
 	return l
-}
-
-// afterAttachError reaps the session whose relay just failed to connect and
-// returns the status to show on the reopened menu.
-func afterAttachError(api client.API, relayErr error) string {
-	if n, _ := api.Reap(); n > 0 {
-		return "removed " + reapNoun(n)
-	}
-
-	return "session ended: " + relayErr.Error()
-}
-
-// reapNoun renders a count of removed-because-unreachable sessions for the status
-// line, e.g. "1 unreachable session" or "3 unreachable sessions".
-func reapNoun(n int) string {
-	if n == 1 {
-		return "1 unreachable session"
-	}
-
-	return strconv.Itoa(n) + " unreachable sessions"
 }

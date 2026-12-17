@@ -10,11 +10,13 @@ import (
 	"github.com/ysmood/tm/pkg/store"
 )
 
-// readyTimeout bounds how long a spawner waits for a worker to start serving.
-const readyTimeout = 10 * time.Second
+// readyTimeout bounds how long a spawner waits for a worker to start serving. A
+// var so tests can shorten it.
+var readyTimeout = 10 * time.Second
 
 // Spawn launches a detached worker for sess by re-executing exe — tm's own binary
-// — and returns once that worker is serving (or an error if it fails to start).
+// — and returns once that worker is serving (or an error if it fails to start, in
+// which case none is left running).
 // The worker's shell inherits env (nil: this process's own).
 //
 // The binary is a parameter rather than resolved here: the process doing the
@@ -58,9 +60,24 @@ func Spawn(exe string, p config.Paths, sess store.Session, env []string) error {
 	pid := cmd.Process.Pid
 	// Reap the child in the background so it doesn't linger as a zombie while
 	// this process lives; it reparents to init if this process exits first.
-	go func() { _ = cmd.Wait() }()
+	exited := make(chan struct{})
 
-	return waitReady(p, sess.ID, pid, readyTimeout)
+	go func() {
+		_ = cmd.Wait()
+
+		close(exited)
+	}()
+
+	if err := waitReady(p, sess.ID, pid, readyTimeout); err != nil {
+		// One that is only slow would go on to run a session given up on.
+		_ = cmd.Process.Kill()
+
+		<-exited
+
+		return err
+	}
+
+	return nil
 }
 
 // waitReady polls for the worker's readiness marker, failing early if the

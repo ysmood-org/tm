@@ -674,7 +674,7 @@ func (s *Server) remoteState(id string) string {
 	return r.state
 }
 
-// remoteCount is how many sessions remote namespace id has, when it is
+// remoteCount is how many sessions remote namespace id runs, when it is
 // connected; 0 when it isn't, which it is not brought up to tell.
 func (s *Server) remoteCount(id string) int {
 	s.mu.Lock()
@@ -692,7 +692,7 @@ func (s *Server) remoteCount(id string) int {
 		return 0
 	}
 
-	return len(r.sessions)
+	return proto.CountRunning(r.sessions)
 }
 
 // timed runs a request forwarded to a remote namespace, giving up after

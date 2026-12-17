@@ -230,6 +230,10 @@ const currentHint = "current"
 // another protocol, so it can't be attached to, only killed.
 const incompatibleHint = "incompatible (old tm)"
 
+// stoppedHint marks a session that doesn't run: its worker died and couldn't be
+// restarted (see proto.Session.Stopped). Attaching to it tries again.
+const stoppedHint = "stopped"
+
 type mode int
 
 const (
@@ -623,8 +627,11 @@ func (m *Model) menuItems() []pickerItem {
 		item := m.sessionRow(s, names)
 		item.payload = menuPayload{sess: s}
 
-		if s.Incompatible {
+		switch {
+		case s.Incompatible:
 			item.hint = incompatibleHint
+		case s.Stopped != "":
+			item.hint = stoppedHint
 		}
 
 		items = append(items, item)
@@ -869,8 +876,11 @@ func (m *Model) showSessions(p pickPurpose) bool {
 		item := m.sessionRow(s, names)
 		item.payload = sessPayload{ns: s.Namespace, id: s.ID, name: s.Name, label: names[s.ID]}
 
-		if s.ID == m.curSessionID {
+		switch {
+		case s.ID == m.curSessionID:
 			item.hint = currentHint
+		case s.Stopped != "":
+			item.hint = stoppedHint
 		}
 
 		items = append(items, item)

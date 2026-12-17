@@ -13,6 +13,8 @@ package server
 import (
 	"io"
 	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -304,24 +306,82 @@ func TestControllerKillSessionReusedPID(t *testing.T) {
 	c.Err(err)
 }
 
-// Reap (which the menu runs every time it opens) drops a dead session with a
-// reused PID along with its directory and log, and keeps a live one.
+// Reap (which the menu runs every time it opens) finds a session with a reused
+// PID dead, and leaves a live one alone. The dead one can't be restarted here —
+// this core has no tm to run — so it is stopped: kept, with its history, what its
+// screen last showed at the end, until it is killed.
 func TestControllerReapReusedPID(t *testing.T) {
 	c := setupCtl(t)
 	c.save("ghost", os.Getpid())
 	c.staleLock("ghost")
 	c.plantSecret("ghost")
+	c.E(os.WriteFile(c.paths.ScreenFile("ghost"), []byte("last screen\n"), 0o600))
 
 	c.save("live", os.Getpid())
 	c.startWorker("live")
 
 	c.Eq(c.reap(), 1)
 
-	_, err := os.Stat(c.paths.SessionDir("ghost"))
-	c.True(os.IsNotExist(err))
-
-	_, err = c.st.GetSession("live")
+	ghost, err := c.st.GetSession("ghost")
 	c.E(err)
+	c.Neq(ghost.Stopped, "")
+	c.Eq(ghost.PID, 0)
+
+	history := secretMark + "\nlast screen\n" + restartedHint
+	c.Eq(c.log("ghost"), history)
+
+	live, err := c.st.GetSession("live")
+	c.E(err)
+	c.Eq(live.Stopped, "")
+
+	// Only the user starts it again. Failing as before, it stays as it was: its
+	// history doesn't grow by a note each time.
+	c.Eq(c.reap(), 0)
+
+	started, err := c.Start("ghost")
+	c.Err(err)
+	c.False(started)
+	c.Eq(c.log("ghost"), history)
+
+	started, err = c.Start("live") // not stopped: left alone
+	c.E(err)
+	c.False(started)
+
+	c.E(c.KillSession("", "ghost"))
+
+	_, err = os.Stat(c.paths.SessionDir("ghost"))
+	c.True(os.IsNotExist(err))
+}
+
+// A worker that isn't ready in time is given up on, and ended: left running, it
+// would be a session's second worker once the session is started again.
+func TestControllerReapSlowWorker(t *testing.T) {
+	c := newCtl(t)
+
+	old := readyTimeout
+	readyTimeout = 300 * time.Millisecond
+
+	c.Cleanup(func() { readyTimeout = old })
+
+	pidFile := filepath.Join(c.paths.Home, "slow.pid")
+	c.exe = filepath.Join(c.paths.Home, "slow")
+	c.E(os.WriteFile(c.exe, []byte("#!/bin/sh\necho $$ > "+pidFile+"\nexec sleep 60\n"), 0o700))
+
+	c.save("slow", deadPID)
+	c.plantSecret("slow")
+	c.Eq(c.reap(), 1)
+
+	sess, err := c.st.GetSession("slow")
+	c.E(err)
+	c.Has(sess.Stopped, "timed out")
+	c.Has(c.log("slow"), secretMark)
+
+	data, err := os.ReadFile(pidFile)
+	c.E(err)
+
+	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	c.E(err)
+	c.False(processAlive(pid))
 }
 
 // A live worker that lost its socket (say, to a /tmp cleaner) still holds its

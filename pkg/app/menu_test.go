@@ -106,14 +106,25 @@ func TestMenuReattachCycle(t *testing.T) {
 // (SIGKILL here) is restarted, and stays in an open menu. The server sees the
 // worker's control connection close without an Exit and starts a new worker. A
 // worker that dies again right after a restart can't stay up, so that session is
-// removed instead — and drops out of the menu, so it can't be picked and bounce
-// back to it.
+// left stopped, which the menu says, and keeps its history: picking it starts it
+// again.
 func TestMenuRestartsDeadSession(t *testing.T) {
 	e := setupTM(t)
 	pid := e.spawn("victim")
 
 	tm := e.start()
-	tm.must("victim") // the live session is listed in the menu
+	tm.enter("victim")
+	tm.run("BEFORE")
+	tm.menu()
+	tm.detachToMenu()
+	tm.quiet()
+
+	// The worker saves what its screen shows every few seconds.
+	e.True(gone(func() bool {
+		screen, _ := os.ReadFile(e.paths.ScreenFile("victim"))
+
+		return strings.Contains(string(screen), "BEFORE-42")
+	}))
 
 	e.E(syscall.Kill(pid, syscall.SIGKILL))
 	e.True(pidGone(pid))
@@ -130,13 +141,19 @@ func TestMenuRestartsDeadSession(t *testing.T) {
 
 	e.E(syscall.Kill(restarted, syscall.SIGKILL))
 
-	screen := tm.waitScreen(func(v *vt) bool { return !strings.Contains(v.visible(), "victim") })
-	e.Desc("the dead session is still listed: %s", screen.visible()).
-		False(strings.Contains(screen.visible(), "victim"))
+	tm.mustMenu(func(menu string) bool { return strings.Contains(menu, "stopped") }, "say victim is stopped")
 
-	e.True(e.recordGone("victim"))
+	mark := tm.mark()
+	tm.enter("victim")
+	tm.mustFrom(mark, "BEFORE-42")
+	tm.mustFrom(mark, "[tm restarted this session]")
+	tm.run("AFTER")
 
-	tm.write(keyCtrlC)
+	s, err := e.st.GetSession("victim")
+	e.E(err)
+	e.Eq(s.Stopped, "")
+
+	tm.detach()
 	tm.waitExit()
 }
 

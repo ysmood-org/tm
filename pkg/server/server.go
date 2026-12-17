@@ -159,6 +159,10 @@ func New(core *Core) *Server {
 	core.onRestart = func(id string) {
 		if err := s.connectWorker(id); err != nil {
 			log.Printf("connect restarted session %s: %v", id, err)
+
+			// It may have died already, and there is no connection whose end would
+			// say so. Not from here: the reap this is called from isn't over.
+			go s.reapUnwatched()
 		}
 	}
 
@@ -351,7 +355,7 @@ func (s *Server) takeOver() {
 	if err != nil {
 		log.Printf("reap: %v", err)
 	} else if n > 0 {
-		log.Printf("removed %d dead sessions", n)
+		log.Printf("%d dead sessions can't be restarted", n)
 	}
 
 	sessions, err := s.core.st.ListSessions()
@@ -366,7 +370,7 @@ func (s *Server) takeOver() {
 		_, connected := s.workers[sess.ID] // restarted by the reap above
 		s.mu.Unlock()
 
-		if connected {
+		if connected || sess.Stopped != "" {
 			continue
 		}
 
@@ -447,6 +451,19 @@ func (s *Server) watchWorker(id string, c *proto.Conn) {
 
 		_, _ = s.core.Reap()
 	}
+
+	s.broadcast(proto.Event{Kind: proto.EventSessions})
+}
+
+// reapUnwatched does for a worker that couldn't be watched what watchWorker does
+// for one that died: the session it left behind, if it did die, is restarted or
+// stopped (see Core.Reap), and every subscriber is told.
+func (s *Server) reapUnwatched() {
+	if s.isStopping() {
+		return
+	}
+
+	_, _ = s.core.Reap()
 
 	s.broadcast(proto.Event{Kind: proto.EventSessions})
 }
@@ -548,7 +565,8 @@ func (s *Server) broadcast(ev proto.Event) {
 // worker's side of the stream, then copies frames both ways, holding output
 // back from a client that hasn't shown what it was sent (see window), so a slow
 // client pushes back on the worker. A worker that goes away without saying Exit
-// took its session with it, so the client is told the session exited.
+// took its session with it, so the client is told the session exited. A stopped
+// session is started again first.
 func (s *Server) serveAttach(c *proto.Conn, scope string) {
 	mt, payload, err := c.Read()
 	if err != nil {
@@ -578,6 +596,14 @@ func (s *Server) serveAttach(c *proto.Conn, scope string) {
 		_ = c.WriteString(proto.MsgError, "session "+att.ID+" was started by an older tm: it can only be killed")
 
 		return
+	}
+
+	if started, err := s.core.Start(att.ID); err != nil {
+		_ = c.WriteString(proto.MsgError, "can't start the stopped session: "+err.Error())
+
+		return
+	} else if started {
+		s.broadcast(proto.Event{Kind: proto.EventSessions})
 	}
 
 	wc, err := s.core.Attach(att.NS, att.ID, att)

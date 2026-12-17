@@ -32,7 +32,7 @@ type Core struct {
 	host func() string
 	// reapMu keeps reaps to one at a time (see Reap).
 	reapMu sync.Mutex
-	// onRestart, when set, is told the id of each session Reap restarted.
+	// onRestart, when set, is told the id of each session restarted.
 	onRestart func(id string)
 	// often is the directories the user goes to often (see KnownDirs):
 	// zoxide's.
@@ -71,7 +71,7 @@ func (c *Core) RenameNamespace(id, name string) error { return c.st.RenameNamesp
 // DropNamespace drops a namespace (see store.DeleteNamespace).
 func (c *Core) DropNamespace(id string) error { return c.st.DeleteNamespace(id) }
 
-// Sessions lists the live sessions in ns, removing dead ones first.
+// Sessions lists the sessions in ns, restarting dead ones first (see Reap).
 func (c *Core) Sessions(ns string) ([]proto.Session, error) {
 	if _, err := c.Reap(); err != nil {
 		return nil, err
@@ -376,6 +376,10 @@ func (c *Core) clearUnreachable(id string) error {
 // would keep the session listed (and unkillable) forever. Only when the lock
 // can't tell (a worker from a tm that predates it) does the PID alone decide.
 func (c *Core) sessionLive(s store.Session) bool {
+	if s.Stopped != "" {
+		return false
+	}
+
 	if s.PID <= 0 {
 		return true
 	}
@@ -392,14 +396,13 @@ func (c *Core) sessionLive(s store.Session) bool {
 }
 
 // Reap restarts the sessions whose worker died without ending them — the
-// machine restarted, or the worker was killed — and removes those it can't
-// restart, reporting how many it removed. A session ends only when its shell
-// exits or it is killed, and its worker then removes it itself, so a session
-// still recorded with its worker gone was cut short: it restarts with its
-// history, in the directory its shell last worked in (see restart).
-//
-// Its record must not linger with a stale PID either way: attaching would bounce
-// straight back to the menu, and the user could reselect it and bounce forever.
+// machine restarted, or the worker was killed — and stops those it can't
+// restart (see stop), reporting how many it stopped. A session ends only when
+// its shell exits or it is killed, and its worker then removes it itself, so a
+// session still recorded with its worker gone was cut short: it restarts with
+// its history, in the directory its shell last worked in (see restart). One that
+// can't is kept, as nobody asked for its history to go, and is left alone from
+// then on: the user starts it again (see Start), or kills it.
 func (c *Core) Reap() (int, error) {
 	// One at a time: two reaps restarting the same session would each start a
 	// worker for it, and the one that lost the race would remove it.
@@ -411,40 +414,80 @@ func (c *Core) Reap() (int, error) {
 		return 0, err
 	}
 
-	removed := 0
+	stopped := 0
 
 	for _, sess := range sessions {
-		if c.sessionLive(sess) {
+		if sess.Stopped != "" || c.sessionLive(sess) {
 			continue
 		}
 
-		err := c.restart(sess)
-		if err == nil {
-			log.Printf("restarted session %s", sess.ID)
-
-			if c.onRestart != nil {
-				c.onRestart(sess.ID)
-			}
-
-			continue
+		err := errEndedAgain
+		if sess.RestartedAt.IsZero() || time.Since(sess.RestartedAt) >= restartWindow {
+			err = c.restart(sess)
 		}
 
-		log.Printf("remove session %s: can't restart it: %v", sess.ID, err)
+		if err != nil {
+			c.stop(sess.ID, err)
 
-		if err := c.st.DeleteSession(sess.ID); err != nil {
-			return removed, err
+			stopped++
 		}
-
-		removed++
 	}
 
-	return removed, nil
+	return stopped, nil
+}
+
+// Start restarts session id if it is stopped, reporting whether it was. Unlike
+// Reap it tries however short ago the last restart was: the user asked.
+func (c *Core) Start(id string) (bool, error) {
+	c.reapMu.Lock()
+	defer c.reapMu.Unlock()
+
+	sess, _ := c.st.GetSession(id) // one that can't be read isn't stopped: attaching to it says why
+	if sess.Stopped == "" {
+		return false, nil
+	}
+
+	if err := c.restart(sess); err != nil {
+		c.stop(id, err)
+
+		return false, err
+	}
+
+	return true, nil
+}
+
+// stop records that session id, whose worker is gone, couldn't be restarted, and
+// why. What its screen last showed goes to its history, which is all there is to
+// see of it now. The record is read afresh: the worker may have written to it
+// before it failed, or removed it, its shell having exited.
+func (c *Core) stop(id string, why error) {
+	log.Printf("stopped session %s: can't restart it: %v", id, why)
+
+	sess, err := c.st.GetSession(id)
+	if err != nil {
+		return
+	}
+
+	sess.PID, sess.ShellPID = 0, 0
+	sess.Stopped = why.Error()
+
+	if err := c.st.SaveSession(sess); err != nil {
+		log.Printf("stop session %s: %v", id, err)
+	}
+
+	if err := keepLastScreen(c.st.Paths(), id, ""); err != nil {
+		log.Printf("stop session %s: keep its screen: %v", id, err)
+	}
 }
 
 // restartWindow is how long after a restart a session's worker must stay up for
 // the session to be restarted again, so a session whose worker can't stay up
-// is removed rather than restarted for ever.
+// is stopped rather than restarted for ever.
 const restartWindow = time.Minute
+
+// errEndedAgain is why a session whose worker died within restartWindow isn't
+// restarted.
+var errEndedAgain = errors.New("its worker ended again within " + restartWindow.String() + " of a restart")
 
 // restartedHint is the line a restart adds to a session's history, where its
 // old shell's output ends and the new one's starts; dim, like the other notes tm
@@ -458,26 +501,33 @@ const restartedHint = "\x1b[38;5;245m[tm restarted this session]\x1b[0m\n"
 // isn't kept. Its history carries on in the same log, with what its screen last
 // showed and a note added.
 func (c *Core) restart(sess store.Session) error {
-	if !sess.RestartedAt.IsZero() && time.Since(sess.RestartedAt) < restartWindow {
-		return errors.New("its worker ended again within " + restartWindow.String() + " of a restart")
-	}
-
 	p := c.st.Paths()
 
 	sess.Cwd = restartDir(p, sess)
 	sess.PID, sess.ShellPID = 0, 0 // spawning: counts as live until the worker records itself
 	sess.RestartedAt = time.Now()
+	sess.Stopped = ""
 	sess.Incompatible = false
-
-	if err := keepLastScreen(p, sess.ID); err != nil {
-		return err
-	}
 
 	if err := c.st.SaveSession(sess); err != nil {
 		return err
 	}
 
-	return Spawn(c.exe, p, sess, nil)
+	if err := keepLastScreen(p, sess.ID, restartedHint); err != nil {
+		return err
+	}
+
+	if err := Spawn(c.exe, p, sess, nil); err != nil {
+		return err
+	}
+
+	log.Printf("restarted session %s", sess.ID)
+
+	if c.onRestart != nil {
+		c.onRestart(sess.ID)
+	}
+
+	return nil
 }
 
 // restartDir is where a restarted session's shell starts (see restart).
@@ -496,17 +546,21 @@ func restartDir(p config.Paths, sess store.Session) string {
 }
 
 // keepLastScreen moves what a dead session's screen last showed (see
-// config.Paths.ScreenFile) to the end of its log, followed by restartedHint:
-// the new worker's screen starts blank, and the log is where history lives.
-func keepLastScreen(p config.Paths, id string) error {
+// config.Paths.ScreenFile) to the end of its log, followed by hint: the new
+// worker's screen starts blank, and the log is where history lives. A hint the
+// log already ends with, left by a restart that came to nothing, isn't repeated.
+func keepLastScreen(p config.Paths, id, hint string) error {
+	screen, _ := os.ReadFile(p.ScreenFile(id))
+	if len(screen) == 0 && (hint == "" || endsWith(p.LogFile(id), hint)) {
+		return nil
+	}
+
 	f, err := os.OpenFile(p.LogFile(id), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return err
 	}
 
-	screen, _ := os.ReadFile(p.ScreenFile(id))
-
-	_, err = f.Write(append(screen, restartedHint...))
+	_, err = f.Write(append(screen, hint...))
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
@@ -518,6 +572,24 @@ func keepLastScreen(p config.Paths, id string) error {
 	_ = os.Remove(p.ScreenFile(id))
 
 	return nil
+}
+
+// endsWith reports whether the file at path ends with tail.
+func endsWith(path, tail string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+
+	defer func() { _ = f.Close() }()
+
+	if _, err := f.Seek(-int64(len(tail)), io.SeekEnd); err != nil {
+		return false // shorter than tail
+	}
+
+	end, err := io.ReadAll(f)
+
+	return err == nil && string(end) == tail
 }
 
 // Status snapshots tm as a whole and the sessions of namespace ns, as the store
@@ -536,7 +608,7 @@ func (c *Core) Status(ns string) (proto.Status, error) {
 	p := c.st.Paths()
 
 	s := proto.Status{
-		Sessions:   len(all),
+		Sessions:   proto.CountRunning(all),
 		Namespaces: len(names),
 		Disk:       c.st.DiskUsage(),
 		Home:       p.Home,

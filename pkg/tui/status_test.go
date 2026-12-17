@@ -217,3 +217,28 @@ func TestStatusDiskAccess(t *testing.T) {
 	m.stats.noDiskAccess = true
 	g.Has(m.viewStatus(time.Now()), noDiskAccessHint)
 }
+
+// A session that couldn't be restarted is listed as stopped, in the menu, the
+// choosers and /status, which doesn't count it as running.
+func TestStoppedSession(t *testing.T) {
+	g := got.T(t)
+	st := statusStore(g, t)
+
+	web := mustGet(g, st, "web")
+	web.PID, web.Stopped = 0, "its worker can't start"
+	g.E(st.SaveSession(web))
+
+	menu := func() Model { return send(New(newAPI(st)).WithCurrentSession("", curID, curName), wide) }
+
+	g.Has(rowOf(g, menu().View().Content, sessWeb), stoppedHint)
+
+	kill := send(typeStr(menu(), "/kill"), keyEnterMsg)
+	g.Has(rowOf(g, kill.View().Content, sessWeb), stoppedHint)
+
+	page := ansi.Strip(openStatus(menu()).Result().Page)
+	g.Has(page, "2 running, 1 in "+nsDefault)
+
+	row := strings.Fields(rowOf(g, page, sessWeb))
+	g.Has(row, "-")
+	g.Has(row, stoppedHint)
+}

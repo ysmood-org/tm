@@ -109,8 +109,7 @@ func TestKillCurrentSessionFromMenu(t *testing.T) {
 	e := setupTM(t)
 	pid := e.spawn("aaa")
 
-	tm := e.start()
-	tm.enter("aaa")
+	tm := e.attachRelay("aaa") // up to the prompt: a key typed before the relay runs isn't the menu's
 	tm.menu()
 
 	mark := tm.killCurrent()
