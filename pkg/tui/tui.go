@@ -1330,7 +1330,7 @@ func (m Model) selectPicked(it pickerItem) (tea.Model, tea.Cmd) {
 	case pickRenameNamespace:
 		if p, ok := it.payload.(nsPayload); ok {
 			m.pendingID, m.pendingName = p.id, p.label
-			m.enterInput(inputRenameNamespace, "Rename namespace "+p.label+" to:", m.nsName(p.id))
+			m.enterInput(inputRenameNamespace, "Rename namespace to:", m.nsName(p.id))
 		}
 	}
 
@@ -1354,7 +1354,7 @@ func (m Model) selectSession(p sessPayload) (tea.Model, tea.Cmd) {
 	switch m.pickFor {
 	case pickRenameSession:
 		m.pendingNS, m.pendingID, m.pendingName = p.ns, p.id, p.label
-		m.enterInput(inputRenameSession, "Rename session "+p.label+" to:", p.name)
+		m.enterInput(inputRenameSession, "Rename session to:", p.name)
 	case pickKillSession:
 		return m.killSession(p)
 	case pickClearHistory:

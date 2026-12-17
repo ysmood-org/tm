@@ -43,8 +43,13 @@ func (e *tmEnv) read(path string) string {
 	return string(data)
 }
 
-// thisMachine is what /copy calls this machine.
-const thisMachine = "here"
+const (
+	// thisMachine is what /copy calls this machine.
+	thisMachine = "here"
+	// lab is the name of the other machine's namespace in these tests: one that
+	// shares no letter with what the prompt for it is drawn over.
+	lab = "lab"
+)
 
 // copyMenu opens /copy on a menu that is up and picks the way: from here to
 // the other machine, or from the other machine, by the name its namespace is
@@ -72,8 +77,6 @@ func (tm *term) copyMenu(from string) {
 // scrollback. Something of the name there already is replaced only when asked.
 // The other machine goes by the name its namespace was given here, not its own.
 func TestCopyBetweenMachines(t *testing.T) {
-	const lab = "lab"
-
 	a, b, addr := sharedPair(t)
 
 	a.E(a.client().RenameNamespace(a.ns, lab))
@@ -98,7 +101,7 @@ func TestCopyBetweenMachines(t *testing.T) {
 		mark := tm.mark()
 		tm.send(filepath.Join(src, "notes.txt"))
 		tm.write(keyEnter)
-		tm.mustFrom(mark, "notes.txt to "+lab+":")
+		tm.mustFrom(mark, "to "+lab+":")
 
 		// The other machine's directory is listed once it has answered.
 		mark = tm.mark()
@@ -110,7 +113,7 @@ func TestCopyBetweenMachines(t *testing.T) {
 		tm.write(keyEnter)
 
 		if replace {
-			tm.mustFromRemote(mark, "Replace notes.txt in")
+			tm.mustFromRemote(mark, "txt?") // the end of "Replace .../notes.txt?", past what was typed
 			tm.send(keyDown)
 			tm.write(keyEnter)
 		}
@@ -138,7 +141,7 @@ func TestCopyBetweenMachines(t *testing.T) {
 
 	mark = tm.mark()
 	tm.write(keyEnter)
-	tm.mustFrom(mark, "proj to here:")
+	tm.mustFrom(mark, "to "+thisMachine+":")
 
 	tm.send(back + "/")
 
@@ -165,6 +168,8 @@ func TestCopyBetweenMachines(t *testing.T) {
 func TestCopyStopped(t *testing.T) {
 	a, b, addr := sharedPair(t)
 
+	a.E(a.client().RenameNamespace(a.ns, lab))
+
 	_, err := b.client().Connect(addr)
 	b.E(err)
 
@@ -185,7 +190,7 @@ func TestCopyStopped(t *testing.T) {
 	mark := tm.mark()
 	tm.send(filepath.Join(here, "big"))
 	tm.write(keyEnter)
-	tm.mustFrom(mark, "big to")
+	tm.mustFrom(mark, "to "+lab+":")
 
 	mark = tm.mark()
 	tm.write(there + "/")
@@ -224,6 +229,8 @@ func TestCopyStopped(t *testing.T) {
 func TestCopyFromMenuOverSession(t *testing.T) {
 	a, b, addr := sharedPair(t)
 
+	a.E(a.client().RenameNamespace(a.ns, lab))
+
 	_, err := b.client().Connect(addr)
 	b.E(err)
 
@@ -245,7 +252,7 @@ func TestCopyFromMenuOverSession(t *testing.T) {
 	mark := tm.mark()
 	tm.send(filepath.Join(here, name))
 	tm.write(keyEnter)
-	tm.mustFrom(mark, "s.txt to")
+	tm.mustFrom(mark, "to "+lab+":")
 
 	mark = tm.mark()
 	tm.write(there + "/")

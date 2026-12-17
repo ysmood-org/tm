@@ -15,7 +15,7 @@ import (
 func TestPromptsNameTheAction(t *testing.T) {
 	g := got.T(t)
 
-	const name = "alpha"
+	const name = "my api"
 
 	st := newStore(g, t)
 	seedNamespace(g, st, nsWork)
@@ -58,13 +58,13 @@ func TestPromptsNameTheAction(t *testing.T) {
 	g.Eq(back.pickFor, pickMenu)
 	g.Eq(prompt(back), "> ")
 
-	// A rename asks twice: which, then for its new name.
+	// A rename asks twice: which, then for its new name, the old one filled in.
 	m := send(check("/rename-session", "Rename session:"), keyEnterMsg)
-	g.Eq(prompt(m), "Rename session "+name+" to: ")
+	g.Eq(prompt(m), "Rename session to: ")
 	g.Eq(m.input.Value(), name)
 
 	m = send(typeStr(check("/rename-namespace", "Rename namespace:"), nsWork), keyEnterMsg)
-	g.Eq(prompt(m), "Rename namespace "+nsWork+" to: ")
+	g.Eq(prompt(m), "Rename namespace to: ")
 	g.Eq(m.input.Value(), nsWork)
 
 	// Whatever command is added, what it opens has a prompt of its own.

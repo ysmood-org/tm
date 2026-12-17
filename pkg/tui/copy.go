@@ -136,7 +136,7 @@ func (m Model) selectCopyPath(p dirPayload) (tea.Model, tea.Cmd) {
 			m.dirNS = m.plan.NS
 		}
 
-		m.openDirPicker(pickCopyDest, "Copy "+name+" to "+m.where()+": ")
+		m.openDirPicker(pickCopyDest, "Copy to "+m.where()+": ")
 
 		return m, nil
 	}
@@ -147,10 +147,10 @@ func (m Model) selectCopyPath(p dirPayload) (tea.Model, tea.Cmd) {
 		return m.startCopy()
 	}
 
-	// Keeping is on top: Enter, pressed once too often, replaces nothing. The
-	// name and the directory are in the prompt, which wraps when they are
-	// long, rather than in the rows, which would be cut.
-	m.openPicker(pickCopyOverwrite, "Replace "+m.plan.Name+" in "+m.shortPath(p.path)+"?", []pickerItem{
+	// Keeping is on top: Enter, pressed once too often, replaces nothing. What
+	// would be replaced is in the prompt as one path, at its end: a name with
+	// spaces in it reads as part of the sentence anywhere else.
+	m.openPicker(pickCopyOverwrite, "Replace "+m.shortPath(m.join(p.path, m.plan.Name))+"?", []pickerItem{
 		{label: "keep", desc: "leave the one there as it is", brief: true, payload: false},
 		{label: "replace", desc: "the one there is deleted", brief: true, payload: true},
 	})

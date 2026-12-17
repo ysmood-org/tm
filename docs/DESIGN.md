@@ -189,8 +189,8 @@ what the system has:
   never come first: `/exit`, `/detach-session`, `/stop-server`, rotating or no longer sharing an
   address, and uninstalling the service.
 - What a command opens says in its prompt what is being done (`Rename session:`, then
-  `Rename session <name> to:`), as the command itself is no longer on screen. Only the main menu's
-  prompt is a bare `>`.
+  `Rename session to:`), as the command itself is no longer on screen. Only the main menu's prompt
+  is a bare `>`.
 - Leaving tm prints how many sessions it left running, e.g. `[tm exited, 2 sessions still running]`,
   and apart, when the connected namespaces of other machines have some:
   `[tm exited, 1 local, 2 remote sessions still running]`. A remote namespace is counted only

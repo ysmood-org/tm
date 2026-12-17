@@ -81,7 +81,7 @@ func TestCopyUpload(t *testing.T) {
 	g.False(m.tabbing)
 
 	m = sendFar(m, keyEnterMsg)
-	g.Eq(m.pick.input.Prompt, "Copy "+name+" to "+nsFar+": ")
+	g.Eq(m.pick.input.Prompt, "Copy to "+nsFar+": ")
 	g.Eq(rows(m), []string{farSite, "~", farData, farTools})
 
 	// Only directories are somewhere to copy to.
@@ -90,7 +90,7 @@ func TestCopyUpload(t *testing.T) {
 
 	m = sendFar(m, keyEnterMsg)
 	g.Eq(rows(m), keepOrReplace)
-	g.Eq(m.pick.input.Prompt, "Replace "+name+" in "+farSrv+"? ")
+	g.Eq(m.pick.input.Prompt, "Replace "+farSrv+"/"+name+"? ")
 
 	m = sendFar(m, keyEnterMsg)
 	g.Eq(m.pickFor, pickMenu)
@@ -131,7 +131,7 @@ func TestCopyDownload(t *testing.T) {
 	g.Eq(rows(m), []string{farTodo})
 
 	m = sendFar(m, keyEnterMsg)
-	g.Eq(m.pick.input.Prompt, "Copy "+todo+" to here: ")
+	g.Eq(m.pick.input.Prompt, "Copy to here: ")
 	g.Eq(rows(m)[0], root)
 
 	// It goes into the directory picked; nothing there is called that.
@@ -149,10 +149,11 @@ func TestCopyDownload(t *testing.T) {
 	m = enterFar(m, "/copy")
 	m = sendFar(sendFar(m, keyDownMsg), keyEnterMsg)
 	m = enterFar(m, farSrv+"/app")
-	g.Eq(m.pick.input.Prompt, "Copy app to here: ")
+	g.Eq(m.pick.input.Prompt, "Copy to here: ")
 
 	m = sendFar(m, keyEnterMsg)
 	g.Eq(rows(m), keepOrReplace)
+	g.Eq(m.pick.input.Prompt, "Replace "+app+"? ")
 
 	m = sendFar(sendFar(m, keyDownMsg), keyEnterMsg)
 	g.Eq(m.Result().Copy, Copy{
@@ -192,15 +193,11 @@ func TestCopyLongName(t *testing.T) {
 	m = enterFar(m, "/copy")
 	m = sendFar(m, keyEnterMsg)
 	m = enterFar(m, filepath.Join(root, long))
-	g.Eq(m.pick.input.Prompt, "Copy "+long+" to "+nsFar+": ")
-
 	m = typeFar(m, farSrv+"/")
-	g.Len(inputRows(m), 3)
-	g.Has(plain(m), "Copy "+long+" to "+nsFar+": "+farSrv+"/")
-
 	m = sendFar(m, keyEnterMsg)
 	g.Eq(rows(m), keepOrReplace)
-	g.Has(plain(m), "Replace "+long+" in "+farSrv+"? ")
+	g.Len(inputRows(m), 3)
+	g.Has(plain(m), "Replace "+farSrv+"/"+long+"? ")
 
 	m = sendFar(m, keyEnterMsg)
 	g.Eq(m.status, "kept "+long)

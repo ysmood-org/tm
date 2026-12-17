@@ -104,6 +104,7 @@ const (
 	dirPrompt    = "New session in:"      // the /new-session directory picker
 	namePrompt   = "New session name"     // the /new-session name prompt
 	renamePick   = "Rename session:"      // the /rename-session chooser
+	renameTo     = "to:"                  // its name prompt, "Rename session to:", as drawn over the chooser's
 	enteredMsg   = "[tm entered session"  // a relay attached from the top-level menu
 	switchedMsg  = "[tm switched to sess" // the relay moved to another session
 	exitedSess   = "[tm exited session"   // a session's shell exited
@@ -613,7 +614,7 @@ func (tm *term) rename(name, suffix string) {
 
 	prompt := tm.mark()
 	tm.write(keyEnter) // pick it -> the name prompt, prefilled with the name
-	tm.mustFrom(prompt, name+" to:")
+	tm.mustFrom(prompt, renameTo)
 
 	tm.write(suffix + keyEnter)
 	tm.mustFrom(prompt, name+" -> "+name+suffix)
