@@ -157,6 +157,9 @@ type Options struct {
 
 	// stall is when a stream that stopped answering is said to be stalled.
 	stall stallTiming
+	// dropModeQueries keeps mode queries from a terminal that would print them
+	// (see modeQueries).
+	dropModeQueries bool
 }
 
 // Outcome reports why the relay stopped, so the caller (app.Run) can decide what
@@ -216,6 +219,8 @@ func Run(api client.API, ns, id string, opt Options) (Outcome, bool, error) {
 	rd, cancel := cancelInput(in)
 	defer cancel()
 
+	opt.dropModeQueries = printsModeQueries()
+
 	return runRelay(opt, rd, os.Stdout, int(in.Fd()), true, api.Attach, ns, id)
 }
 
@@ -272,6 +277,10 @@ type relay struct {
 	// stitch costs no allocation in steady state.
 	altScan []byte
 
+	// queries takes out of the output what this terminal would print rather than
+	// answer. Like altCarry, it is only touched by pumpOutput.
+	queries modeQueries
+
 	// outMu is held for each write to the terminal while a session is attached:
 	// its output and the stall label come from different goroutines.
 	outMu sync.Mutex
@@ -307,6 +316,7 @@ func runRelay(
 ) (outcome Outcome, leftAlt bool, err error) {
 	r := &relay{ready: make(chan struct{})}
 	r.alt.Store(opt.InAltScreen) // a replaying attach resets this in dialSession
+	r.queries.drop = opt.dropModeQueries
 
 	// curName tracks the session the relay is currently on (updated as it switches
 	// internally), so the exit notice below names the right session.
@@ -549,6 +559,8 @@ func (r *relay) dialSession(dial Dialer, ns, id string, opt Options) (*proto.Con
 		r.resetAlt()
 	}
 
+	r.queries.reset()
+
 	return c, nil
 }
 
@@ -574,8 +586,9 @@ func (r *relay) pumpOutput(c *proto.Conn, out io.Writer, watch *stallWatch) stre
 			// output it would sit in, and the screen it covered is asked for.
 			r.outMu.Lock()
 			cleared := watch.clear()
-			_, _ = out.Write(payload)
-			watch.wrote(payload)
+			shown := r.queries.strip(payload)
+			_, _ = out.Write(shown)
+			watch.wrote(shown)
 			r.outMu.Unlock()
 
 			if cleared {
@@ -611,6 +624,7 @@ func (r *relay) pumpOutput(c *proto.Conn, out io.Writer, watch *stallWatch) stre
 			r.outMu.Unlock()
 
 			r.resetAlt()
+			r.queries.reset()
 		}
 	}
 }

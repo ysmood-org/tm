@@ -238,6 +238,10 @@ what the system has:
   Terminal.app's `/etc/zshrc_Apple_Terminal`, which would save and restore the tab's state from
   every session started in it, overwriting each other's. The `TMUX` of a tmux tm was started in is
   dropped, so tmux run in a session isn't nested in it.
+- Terminal.app prints the last character of a query it doesn't know, whether it supports a mode
+  (`ESC [ ? 2048 $ p`), and programs spare it those by its `TERM_PROGRAM`, which a session hides.
+  So the tm attached in Terminal.app keeps them from it; every other terminal gets them, and answers
+  for itself.
 - Exiting the shell (`exit`, `Ctrl-D`) ends the session for good and returns you to the menu rather
   than out of tm. `/detach-session` leaves it running.
 - `/kill-session` terminates the shell and removes the session, scrollback and all. The session you
