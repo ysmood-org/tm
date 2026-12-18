@@ -67,6 +67,14 @@ func (id *Identity) Public() string {
 	return base64.RawURLEncoding.EncodeToString(pub)
 }
 
+// ValidPublic reports whether s is the public half of an identity, as Public
+// writes it.
+func ValidPublic(s string) bool {
+	pub, err := base64.RawURLEncoding.DecodeString(s)
+
+	return err == nil && len(pub) == ed25519.PublicKeySize
+}
+
 // proofContext is signed along with a tunnel's key, so a proof is good for
 // nothing else.
 const proofContext = "tm: stream from the machine with this tailcat key\x00"

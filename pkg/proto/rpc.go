@@ -55,6 +55,19 @@ const (
 	OpNamespacesRotate  = "namespaces.rotate"
 	// OpNamespacesConnect adds the remote namespace shared at Args.Addr.
 	OpNamespacesConnect = "namespaces.connect"
+	// OpNamespacesImport adds every namespace the machine of remote namespace
+	// Args.ID has connected itself, to be used from here without that machine
+	// (a []Imported). Only for the machine's own clients. It is made of the two
+	// below, which that machine answers.
+	OpNamespacesImport = "namespaces.import"
+	// OpNamespacesBeyond lists the namespaces this machine has connected from
+	// other machines, without their addresses.
+	OpNamespacesBeyond = "namespaces.beyond"
+	// OpNamespacesLetIn lets the machine with public key Args.Key into shared
+	// namespace Args.ID for good, and returns the namespace's address. A machine
+	// let in itself asks it for another; asked of a machine that only connected
+	// the namespace, it is passed on to the one sharing it.
+	OpNamespacesLetIn = "namespaces.letin"
 
 	OpSessionsList    = "sessions.list"
 	OpSessionsGet     = "sessions.get"
@@ -94,6 +107,7 @@ type Args struct {
 	Name   string         `json:"name,omitempty"`
 	Cwd    string         `json:"cwd,omitempty"`
 	Addr   string         `json:"addr,omitempty"`
+	Key    string         `json:"key,omitempty"`
 	Target *SwitchTarget  `json:"target,omitempty"`
 	Create *CreateSession `json:"create,omitempty"`
 }

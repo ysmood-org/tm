@@ -384,6 +384,27 @@ reached; a namespace's name in the header, and in the `*` view, is marked the sa
 - The `*` namespace lists their sessions beside this machine's, bringing up the connections it
   needs; an offline namespace adds none.
 
+### Importing namespaces
+
+`/import-namespaces` adds every namespace a connected machine has connected itself, all at once.
+Say `w` connected a namespace of `x`, and `x` connected namespaces of `y` and `z`: run on `w`, it
+leaves those of `y` and `z` connected on `w` too, like ones `/connect` added — and reached without
+`x`, so they still work while `x` is down. It is listed once a namespace of another machine is
+connected, and asks which machine to import from when there is more than one.
+
+- No address is typed and no window opened: `w` makes a key for each namespace, `x` asks `y`, over
+  the connection `y` let it in on, to let that key in too, and `y` answers with its address
+  (`namespaces.letin`). `x` only passes the request on; it never sees a key of `w`'s but the public
+  half, and is in none of the connections that follow.
+- This gives `w` nothing it couldn't take: a machine let into a namespace has shells there, `w` on
+  `x` and `x` on `y` (see Reaching further). So neither `x` nor `y` is asked.
+- A namespace `x` can't reach just then — its machine is off, its address was rotated — is left
+  out, with a line that says why; so is one whose machine runs a tm too old to be asked. What was
+  added, and what wasn't, stays in the scrollback, a line each. Running the command again adds
+  what is new since, and skips what is connected already.
+- Rotating a namespace's address still cuts off every machine let in, whichever way it came.
+  Dropping a namespace on `x` doesn't take it from `w`.
+
 ### Copying files
 
 `/copy` copies one file or folder between this machine and the machine of a connected namespace,

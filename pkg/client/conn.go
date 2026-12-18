@@ -440,6 +440,29 @@ func (c *Client) Connect(addr string) (proto.Namespace, error) {
 	return out, c.call(proto.OpNamespacesConnect, proto.Args{Addr: addr}, &out)
 }
 
+// ImportNamespaces adds the namespaces the machine of remote namespace id has
+// connected.
+func (c *Client) ImportNamespaces(id string) ([]proto.Imported, error) {
+	var out []proto.Imported
+
+	return out, c.call(proto.OpNamespacesImport, proto.Args{ID: id}, &out)
+}
+
+// Beyond lists the namespaces the server's machine has connected from others.
+func (c *Client) Beyond() ([]proto.Namespace, error) {
+	var out []proto.Namespace
+
+	return out, c.call(proto.OpNamespacesBeyond, proto.Args{}, &out)
+}
+
+// LetIn has the machine with public key let into shared namespace id, and
+// returns the namespace's address.
+func (c *Client) LetIn(id, key string) (string, error) {
+	var out string
+
+	return out, c.call(proto.OpNamespacesLetIn, proto.Args{ID: id, Key: key}, &out)
+}
+
 // Sessions lists the sessions in namespace ns.
 func (c *Client) Sessions(ns string) ([]proto.Session, error) {
 	var out []proto.Session

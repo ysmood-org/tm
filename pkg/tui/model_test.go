@@ -52,6 +52,8 @@ type fakeAPI struct {
 	// far, when set, stands in for the directories of another machine (see
 	// farMachine).
 	far *farMachine
+	// imports, when set, stands in for /import-namespaces's request.
+	imports func(id string) ([]proto.Imported, error)
 }
 
 // farMachine is the directories of another machine, as its server says
@@ -121,6 +123,14 @@ func (f fakeAPI) serverReq(req string) error {
 	}
 
 	return nil
+}
+
+func (f fakeAPI) ImportNamespaces(id string) ([]proto.Imported, error) {
+	if f.imports != nil {
+		return f.imports(id)
+	}
+
+	return nil, nil
 }
 
 func (fakeAPI) Connect(string) (proto.Namespace, error) {

@@ -87,6 +87,18 @@ const (
 	StateOffline = "offline"
 )
 
+// Imported is how /import-namespaces went for one namespace the machine
+// imported from has connected.
+type Imported struct {
+	// Namespace is the namespace, as that machine knows it: its id, its name
+	// and the host it lives on.
+	Namespace Namespace `json:"namespace"`
+	// Already says this machine had it connected before, and Error why it
+	// wasn't connected now; with neither, it was.
+	Already bool   `json:"already,omitempty"`
+	Error   string `json:"error,omitempty"`
+}
+
 // Remote locates a namespace hosted by another server.
 type Remote struct {
 	// Addr is the namespace's tailcat address. It is what a machine needs to

@@ -125,6 +125,7 @@ const (
 	cmdRenameNamespace
 	cmdShareNamespace
 	cmdConnect
+	cmdImportNamespaces
 	cmdCopy
 	cmdStatus
 	cmdService
@@ -163,6 +164,7 @@ var palette = []paletteCmd{
 	{cmdRenameNamespace, "/rename-namespace", "", "", "rename a namespace"},
 	{cmdShareNamespace, "/share-namespace", "", "", "share this namespace with another machine"},
 	{cmdConnect, "/connect", "", "", "add a namespace another machine shared"},
+	{cmdImportNamespaces, "/import-namespaces", "", "", "add the namespaces a connected machine has connected"},
 	{cmdCopy, "/copy", "", "", "copy a file or folder to or from another machine"},
 	{cmdStatus, "/status", "", "", "sessions, disk use and the server"},
 	{cmdService, "/service", "", "", "start the server at login"},
@@ -256,6 +258,7 @@ const (
 	pickDropNamespace
 	pickRenameNamespace
 	pickShare
+	pickImport
 	pickService
 	pickNewSessionDir
 	pickCopyWay
@@ -640,16 +643,7 @@ func (m *Model) menuItems() []pickerItem {
 	alignDescs(items)
 
 	for _, c := range palette {
-		// /detach-session only makes sense from within a session: at the top level
-		// there is nothing to detach from, so the row is dropped and its Ctrl-\ key
-		// acts as /exit instead (see cmdForKey's caller), advertised on that row.
-		if c.id == cmdDetachSession && m.curSession == "" {
-			continue
-		}
-
-		// /copy is between this machine and another: with no namespace of
-		// another machine connected there is nowhere to copy to or from.
-		if c.id == cmdCopy && len(m.copyTargets()) == 0 {
+		if !m.offers(c.id) {
 			continue
 		}
 
@@ -724,6 +718,26 @@ func (m *Model) sessionName(ns, id, name string) string {
 	}
 
 	return name
+}
+
+// offers reports whether the menu lists command id as things are.
+func (m *Model) offers(id cmdID) bool {
+	switch id {
+	case cmdDetachSession:
+		// /detach-session only makes sense from within a session: at the top level
+		// there is nothing to detach from, so the row is dropped and its Ctrl-\ key
+		// acts as /exit instead (see cmdForKey's caller), advertised on that row.
+		return m.curSession != ""
+	case cmdCopy:
+		// /copy is between this machine and another: with no namespace of
+		// another machine connected there is nowhere to copy to or from.
+		return len(m.copyTargets()) > 0
+	case cmdImportNamespaces:
+		// /import-namespaces takes from another machine, likewise.
+		return len(m.remotes()) > 0
+	default:
+		return true
+	}
 }
 
 // namespaces lists every namespace, refreshing the labels they are shown with.
@@ -992,6 +1006,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.onUpgradeDone(msg)
 	case connectDone:
 		return m.onConnectDone(msg)
+	case importDone:
+		return m.onImportDone(msg)
 	case addressDone:
 		return m.onAddressDone(msg)
 	case farMsg:
@@ -1321,7 +1337,7 @@ func (m Model) selectPicked(it pickerItem) (tea.Model, tea.Cmd) {
 		if p, ok := it.payload.(sessPayload); ok {
 			return m.selectSession(p)
 		}
-	case pickUseNamespace:
+	case pickUseNamespace, pickImport:
 		return m.selectNamespace(it.payload)
 	case pickDropNamespace:
 		if p, ok := it.payload.(nsPayload); ok {
@@ -1371,7 +1387,7 @@ func (m Model) selectSession(p sessPayload) (tea.Model, tea.Cmd) {
 		return m.clearHistory(p)
 	case pickHistory:
 		return m.viewHistory(p)
-	case pickMenu, pickUseNamespace, pickDropNamespace, pickRenameNamespace, pickShare, pickService,
+	case pickMenu, pickUseNamespace, pickDropNamespace, pickRenameNamespace, pickShare, pickImport, pickService,
 		pickNewSessionDir, pickCopyWay, pickCopySource, pickCopyDest, pickCopyOverwrite:
 		// Not session choosers; selectPicked never routes them here.
 	}
@@ -1381,12 +1397,17 @@ func (m Model) selectSession(p sessPayload) (tea.Model, tea.Cmd) {
 
 // selectNamespace handles a row picked from the /use-namespace chooser: the
 // create row makes the typed namespace and switches to it, an existing name
-// just switches.
+// just switches. A namespace picked in /import-namespaces's chooser is
+// imported from instead.
 func (m Model) selectNamespace(payload any) (tea.Model, tea.Cmd) {
 	switch pl := payload.(type) {
 	case newNamespacePayload:
 		return m.createNamespace(pl.name)
 	case nsPayload:
+		if m.pickFor == pickImport {
+			return m.importNamespaces(pl)
+		}
+
 		m.useNamespace(pl.id)
 		m.status = "" // the header names the namespace now
 		m.showMenu()
@@ -1442,6 +1463,8 @@ func (m Model) selectMenu(p menuPayload) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	case cmdUseNamespace, cmdDropNamespace, cmdRenameNamespace, cmdShareNamespace, cmdConnect:
 		m.selectNamespaceCmd(p.cmdID)
+	case cmdImportNamespaces:
+		return m.showImport()
 	case cmdCopy:
 		m.showCopyWays()
 	case cmdStatus, cmdService, cmdStopServer, cmdUpgrade:
@@ -2061,6 +2084,8 @@ func (m Model) viewHelp() string {
 		{"/rename-namespace", "rename a namespace"},
 		{"/share-namespace", "share this namespace with another machine, rotate its address, or stop"},
 		{"/connect", "add a namespace another machine shared, from its address"},
+		{"/import-namespaces", "add every namespace a connected machine has connected itself, to use " +
+			"them while that machine is down (shown once one is connected)"},
 		{"/copy", "copy a file or folder to the machine of a connected namespace, or from it " +
 			"(shown once one is connected)"},
 		{"/status", "show how many sessions run and how much disk they use"},

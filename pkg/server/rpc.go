@@ -216,8 +216,10 @@ var errOutOfScope = errors.New("not allowed through a shared namespace")
 // the user on this machine.
 func (s *Server) narrow(op string, a *proto.Args, scope string) error {
 	switch op {
-	case proto.OpSubscribe, proto.OpSessionsReap, proto.OpNamespacesList:
+	case proto.OpSubscribe, proto.OpSessionsReap, proto.OpNamespacesList, proto.OpNamespacesBeyond:
 		return nil
+	case proto.OpNamespacesLetIn:
+		return s.narrowLetIn(a, scope)
 	case proto.OpStatus, proto.OpSessionsList, proto.OpDirsKnown, proto.OpDirsList:
 		a.NS = scope
 
@@ -249,6 +251,22 @@ func (s *Server) narrow(op string, a *proto.Args, scope string) error {
 	}
 
 	return errOutOfScope
+}
+
+// narrowLetIn checks a request to let a machine into a namespace, from a
+// caller scoped to namespace scope: it may ask for the namespace it came in
+// through, as one let into it, and for the namespaces this machine connected
+// from others, which this machine is let into (see import.go).
+func (s *Server) narrowLetIn(a *proto.Args, scope string) error {
+	if a.ID == scope {
+		return nil
+	}
+
+	if ns, err := s.core.st.GetNamespace(a.ID); err != nil || !ns.IsRemote() {
+		return errOutOfScope
+	}
+
+	return nil
 }
 
 // narrowCreate fills in a session created from another machine. Its shell
@@ -329,6 +347,12 @@ func (s *Server) handleNamespaces(op string, a proto.Args) (res any, ok bool, er
 		err = s.Unshare(a.ID)
 	case proto.OpNamespacesConnect:
 		res, err = s.Connect(a.Addr)
+	case proto.OpNamespacesImport:
+		res, err = s.ImportNamespaces(a.ID)
+	case proto.OpNamespacesBeyond:
+		res, err = s.Beyond()
+	case proto.OpNamespacesLetIn:
+		res, err = s.LetIn(a.ID, a.Key)
 	default:
 		return nil, false, nil
 	}

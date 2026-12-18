@@ -697,7 +697,10 @@ func (s *Server) remoteCount(id string) int {
 
 // timed runs a request forwarded to a remote namespace, giving up after
 // remoteTimeout.
-func timed[T any](fn func() (T, error)) (T, error) {
+func timed[T any](fn func() (T, error)) (T, error) { return timedFor(remoteTimeout, fn) }
+
+// timedFor runs a request to another machine's server, giving up after d.
+func timedFor[T any](d time.Duration, fn func() (T, error)) (T, error) {
 	type result struct {
 		v   T
 		err error
@@ -713,7 +716,7 @@ func timed[T any](fn func() (T, error)) (T, error) {
 	select {
 	case res := <-done:
 		return res.v, res.err
-	case <-time.After(remoteTimeout):
+	case <-time.After(d):
 		var zero T
 
 		return zero, errors.New("the namespace's server did not answer")

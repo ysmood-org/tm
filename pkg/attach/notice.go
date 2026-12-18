@@ -125,6 +125,18 @@ func CopyingNotice(name, progress string) string {
 	return noticeLine("[tm copying ", name, " "+progress+"]")
 }
 
+// ImportedNotice is shown after /import-namespaces added namespace name, which
+// the machine of via had connected. Like RenamedSessionNotice it is a string.
+func ImportedNotice(name, via string) string {
+	return noticeLine("[tm imported ", name, " from "+via+"]")
+}
+
+// NotImportedNotice is shown when /import-namespaces could not add namespace
+// name, with why.
+func NotImportedNotice(name, via, reason string) string {
+	return noticeLine("[tm did not import ", name, " from "+via+": "+reason+"]")
+}
+
 // ReconnectingNotice is shown when the relay lost its stream — the server
 // crashed — and is reconnecting to the same session.
 func ReconnectingNotice() []byte { return notice("[tm reconnecting...]", "", "") }
