@@ -104,16 +104,6 @@ func (m Model) showRemoteUpgrade() (tea.Model, tea.Cmd) {
 	return m, tea.Batch(cmds...)
 }
 
-// upgradesKey handles a key pressed while a /remote-upgrade is waited
-// for: esc gives up asking which machines there are. The upgrades under way
-// are waited out — what was asked of other machines can't be taken back.
-func (m *Model) upgradesKey(msg tea.KeyPressMsg) {
-	if msg.String() == keyEsc && m.upgrades != nil && m.upgrades.jobs == nil {
-		m.upgrades = nil
-		m.showMenu()
-	}
-}
-
 // onUpgradeMachine notes which machine a namespace is on, and once every one
 // has answered, or failed to, asks each machine found to upgrade.
 func (m Model) onUpgradeMachine(msg upgradeMachineMsg) (tea.Model, tea.Cmd) {

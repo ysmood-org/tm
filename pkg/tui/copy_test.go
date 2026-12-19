@@ -109,6 +109,62 @@ func TestCopyUpload(t *testing.T) {
 	}})
 }
 
+// Esc goes back a step from each of /copy's: from whether to replace to where
+// to, from there to what, then to which way, and from that to the main menu.
+// A step gone back to is as /copy first opened it, and goes on from there.
+func TestCopyEscGoesBackAStep(t *testing.T) {
+	g := got.T(t)
+	root := dirTree(t)
+	notes := filepath.Join(root, "notes")
+	name := filepath.Base(notes)
+
+	far := devboxDirs()
+	srv := far.lists[farSrv]
+	srv.Files = append(srv.Files, name)
+	far.lists[farSrv] = srv
+
+	m, _ := farMenu(g, t, root, far)
+
+	m = sendFar(enterFar(m, "/copy"), keyEnterMsg)
+	m = enterFar(enterFar(m, notes), farSrv+"/")
+	g.Eq(rows(m), keepOrReplace)
+
+	m = sendFar(m, keyEscMsg)
+	g.Eq(m.pickFor, pickCopyDest)
+	g.Eq(m.pick.input.Prompt, "Copy to "+nsFar+": ")
+	g.Eq(m.pick.input.Value(), "")
+	g.Eq(rows(m), []string{farSite, "~", farData, farTools})
+
+	m = sendFar(m, keyEscMsg)
+	g.Eq(m.pickFor, pickCopySource)
+	g.Eq(m.pick.input.Prompt, "Copy from here: ")
+	g.Eq(rows(m)[0], root+"/")
+
+	// Files are listed again, as they are where something is copied from.
+	g.Eq(rows(typeFar(m, root+"/no")), []string{notes})
+
+	m = sendFar(m, keyEscMsg)
+	g.Eq(m.pickFor, pickCopyWay)
+	g.Eq(rows(m), []string{"to " + nsFar, "from " + nsFar})
+
+	g.Eq(sendFar(m, keyEscMsg).pickFor, pickMenu)
+
+	// The other way from here, and all the way through.
+	m = sendFar(sendFar(m, keyDownMsg), keyEnterMsg)
+	g.Eq(m.pick.input.Prompt, "Copy from "+nsFar+": ")
+
+	m = enterFar(m, farTodo)
+	g.Eq(m.pick.input.Prompt, "Copy to here: ")
+
+	m = sendFar(m, keyEscMsg)
+	g.Eq(m.pick.input.Prompt, "Copy from "+nsFar+": ")
+
+	m = enterFar(enterFar(m, farTodo), filepath.Join(root, "app"))
+	g.Eq(m.Result(), Result{Action: ActionCopy, Copy: Copy{
+		NS: nsFar, Label: nsFar, Src: farTodo, Dir: filepath.Join(root, "app"), Name: filepath.Base(farTodo),
+	}})
+}
+
 // Copying from another machine picks what on that one, its files listed too,
 // then where on this one.
 func TestCopyDownload(t *testing.T) {

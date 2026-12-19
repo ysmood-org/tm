@@ -1103,8 +1103,10 @@ func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.showMenu()
 		}
 	case modeProgress:
-		m.passKey(msg)
-		m.upgradesKey(msg)
+		// What is waited for on other machines takes no key but esc.
+		if msg.String() == keyEsc {
+			return m.back()
+		}
 	}
 
 	return m, nil
@@ -1355,17 +1357,7 @@ func (m Model) updatePick(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 	switch action {
 	case pickCanceled:
-		// On the main menu esc leaves tm (sessions keep running); in a
-		// sub-menu it backs out to the main menu.
-		if m.pickFor == pickMenu {
-			m.quit = true
-
-			return m, tea.Quit
-		}
-
-		m.showMenu()
-
-		return m, nil
+		return m.back()
 	case pickSelected:
 		it, ok := m.pick.selected()
 		if !ok {
@@ -1716,16 +1708,107 @@ func (m *Model) enterInput(p inputPurpose, prompt, value string) {
 	_ = m.input.Focus()
 }
 
-// leaveInput backs out of the prompt: to the step before it, in a command
-// made of steps — the directory picker from a new session's name, the prompt
-// before from one of /forward-port's — else to the main menu.
-func (m *Model) leaveInput() {
+// back is esc, and Ctrl-D on an empty line, which do the same on every screen
+// that takes them: they go back one step. In a command made of steps that is
+// the step before the one shown, opened as the command first opened it — a
+// prompt of /forward-port's with what was typed there. From a command's first
+// step it is the main menu, and from the main menu it is out of it: the
+// session the menu is open over resumes, or tm ends, its sessions still
+// running.
+func (m Model) back() (tea.Model, tea.Cmd) {
+	if m.mode == modePick && m.pickFor == pickMenu {
+		m.quit = true
+
+		return m, tea.Quit
+	}
+
+	// What the header said was about the step left.
+	m.status = ""
+
+	switch m.mode {
+	case modePick:
+		m.pickBack()
+	case modeInput:
+		m.inputBack()
+	case modeProgress:
+		m.progressBack()
+	case modeService, modeUpgrade:
+		// What a command did: any key leaves these (see onKey).
+	}
+
+	return m, nil
+}
+
+// progressBack gives up what is waited for on other machines (see back),
+// while that is still finding out what there is: what a /remote-upgrade's
+// machines are, or what those in reach of a /pass-namespaces have connected.
+// Once the upgrades or the passes are under way they are waited out: what was
+// asked of other machines can't be taken back.
+func (m *Model) progressBack() {
+	// The one shown (see viewProgress).
+	if w := m.upgrades; w != nil {
+		if w.jobs == nil {
+			m.upgrades = nil
+			m.showMenu()
+		}
+
+		return
+	}
+
+	if m.pass != nil && m.pass.jobs == nil {
+		m.pass = nil
+		m.showMenu()
+	}
+}
+
+// pickBack opens the step before the list shown (see back).
+func (m *Model) pickBack() {
+	switch m.pickFor {
+	case pickCopySource:
+		m.showCopyWays()
+	case pickCopyDest:
+		m.showCopySource()
+	case pickCopyOverwrite:
+		m.showCopyDest()
+	case pickPassNamespaces:
+		if m.pass == nil {
+			m.showMenu()
+
+			return
+		}
+
+		m.showPassTo()
+	case pickPassTo:
+		// The step before looked at what there is, which the next
+		// /pass-namespaces does anew.
+		m.pass = nil
+		m.showMenu()
+	case pickMenu, pickRenameSession, pickKillSession, pickClearHistory, pickHistory, pickUseNamespace,
+		pickDropNamespace, pickRenameNamespace, pickShare, pickService, pickNewSessionDir, pickCopyWay,
+		pickForwardWay:
+		m.showMenu()
+	}
+}
+
+// inputBack opens the step before the prompt shown (see back).
+func (m *Model) inputBack() {
 	switch m.inputPurpose {
 	case inputNewSession:
 		m.showNewSessionDir()
-	case inputForwardListen, inputForwardTarget, inputForwardName:
-		m.leaveForward()
-	case inputRenameSession, inputRenameNamespace, inputConnect:
+	case inputForwardName:
+		m.askForward(inputForwardTarget)
+	case inputForwardTarget:
+		m.askForward(inputForwardListen)
+	case inputForwardListen:
+		m.showForwardWays()
+	case inputRenameSession:
+		// The sessions may all have ended since one was picked.
+		if !m.showSessions(pickRenameSession) {
+			m.showMenu()
+		}
+	case inputRenameNamespace:
+		m.showNamespaces(pickRenameNamespace)
+	case inputConnect:
 		m.showMenu()
 	}
 }
@@ -1733,14 +1816,12 @@ func (m *Model) leaveInput() {
 func (m Model) updateInput(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case keyEsc:
-		m.leaveInput()
-
-		return m, nil
+		return m.back()
 	case keyCtrlD:
 		// Ctrl-D (VEOF) backs out like esc, but only on an empty prompt; with text
 		// typed it does nothing.
 		if m.input.Value() == "" {
-			m.leaveInput()
+			return m.back()
 		}
 
 		return m, nil
@@ -2163,7 +2244,7 @@ func (m Model) viewHelp() string {
 		{"type", "fuzzy-filter the list"},
 		{"/", "as the first letter: list only the commands"},
 		{"enter", "select the highlighted row"},
-		{"esc", "resume the session, or leave tm from the main menu"},
+		{"esc", "go back a step; from the main menu: resume the session, or leave tm"},
 		{"Ctrl-C", "quit"},
 		{`Ctrl-\`, "open this menu from a session; detach back to the menu; at the top level: leave tm"},
 		{"Ctrl-T", "new session (from the main menu): pick where it starts, then name it"},

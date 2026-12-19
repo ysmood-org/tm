@@ -14,8 +14,8 @@ import (
 // connected namespace, in four steps: which way and which machine, what — a
 // picker of that machine's directories that lists their files too — where to
 // — a picker of the other machine's directories — and, when something of that
-// name is there already, whether to replace it. The menu then quits and
-// app.Run copies (see ActionCopy).
+// name is there already, whether to replace it. Esc goes back a step (see
+// back). The menu then quits and app.Run copies (see ActionCopy).
 
 // Copy is one copy as the menu put it together.
 type Copy struct {
@@ -79,20 +79,34 @@ func (m *Model) showCopyWays() {
 	m.openPicker(pickCopyWay, "Copy:", items)
 }
 
+// showCopySource opens /copy's second step: what is copied, which is on this
+// machine for a copy to the other, and the other way around.
+func (m *Model) showCopySource() {
+	m.dirNS, m.pickFiles = "", true
+	if !m.plan.Upload {
+		m.dirNS = m.plan.NS
+	}
+
+	m.openDirPicker(pickCopySource, "Copy from "+m.where()+": ")
+}
+
+// showCopyDest opens /copy's third step: where it goes, a directory of the
+// other machine.
+func (m *Model) showCopyDest() {
+	m.dirNS, m.pickFiles = "", false
+	if m.plan.Upload {
+		m.dirNS = m.plan.NS
+	}
+
+	m.openDirPicker(pickCopyDest, "Copy to "+m.where()+": ")
+}
+
 // selectCopy takes the row picked in one of /copy's steps and opens the next.
 func (m Model) selectCopy(payload any) (tea.Model, tea.Cmd) {
 	switch p := payload.(type) {
 	case copyWay:
 		m.plan = Copy{NS: p.ns, Label: m.nsLabel(p.ns), Upload: p.upload}
-
-		// What is copied is on this machine for a copy to the other, and the
-		// other way around.
-		m.dirNS, m.pickFiles = "", true
-		if !p.upload {
-			m.dirNS = p.ns
-		}
-
-		m.openDirPicker(pickCopySource, "Copy from "+m.where()+": ")
+		m.showCopySource()
 	case dirPayload:
 		return m.selectCopyPath(p)
 	case bool:
@@ -129,14 +143,7 @@ func (m Model) selectCopyPath(p dirPayload) (tea.Model, tea.Cmd) {
 		}
 
 		m.plan.Src, m.plan.Name = p.path, name
-
-		// Where it goes is on the other machine.
-		m.dirNS, m.pickFiles = "", false
-		if m.plan.Upload {
-			m.dirNS = m.plan.NS
-		}
-
-		m.openDirPicker(pickCopyDest, "Copy to "+m.where()+": ")
+		m.showCopyDest()
 
 		return m, nil
 	}

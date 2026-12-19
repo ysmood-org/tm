@@ -26,6 +26,7 @@ import (
 // which passing shares, and those out of reach. Enter passes what is
 // selected, again behind a line that says how far it is, and how it went is
 // said for each namespace on a line of its own, which stays in the scrollback.
+// Esc goes back a step (see back): from the namespaces to the machines.
 
 // passMachine is a machine a /pass-namespaces found.
 type passMachine struct {
@@ -131,16 +132,6 @@ func (m Model) showPass() (tea.Model, tea.Cmd) {
 	m.status = ""
 
 	return m, m.askMachine(nil)
-}
-
-// passKey handles a key pressed while a /pass-namespaces is waited for: esc
-// gives up looking at what there is. A pass under way is waited out — what
-// was asked of other machines can't be taken back.
-func (m *Model) passKey(msg tea.KeyPressMsg) {
-	if msg.String() == keyEsc && m.pass != nil && m.pass.jobs == nil {
-		m.pass = nil
-		m.showMenu()
-	}
 }
 
 // onPassMachine takes a machine's answer: the machine and what it has

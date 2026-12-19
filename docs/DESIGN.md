@@ -178,6 +178,10 @@ what the system has:
 - Inside a session, `Ctrl-\` opens the menu over it. `esc` resumes the session right where you
   left off; `Ctrl-\` again (`/detach-session`) detaches back to the top-level menu, the session
   still running. At the top level, `esc`, `Ctrl-D` or `Ctrl-\` leave tm (`/exit`).
+- Anywhere else in the menu, `esc` goes back one step, and so does `Ctrl-D` on an empty line. In a
+  command that asks a step at a time that is the step before, opened as the command first opened
+  it — `/rename-session`'s name goes back to its sessions, `/copy`'s destination to what is
+  copied; from a command's first step it is the main menu.
 - `tm` run inside a session opens its menu inline there, framed in that session. While it runs,
   `Ctrl-\` is its: the key goes to the innermost tm, so it closes that menu rather than opening the
   outer one.
@@ -424,7 +428,8 @@ another machine is connected.
   that selects several (see The menu): all selected, but those out of reach just then — their
   machine is off, their address was rotated — and this machine's own, which passing shares.
   Enter passes what is selected, the rows the filter hides too, behind a line with a bar again:
-  what was asked of other machines can't be taken back, so it is waited out.
+  what was asked of other machines can't be taken back, so it is waited out. `esc` in the list
+  goes back to the machines, and from there to the main menu.
 - No address is typed and no window opened. The machine that is to connect makes a key and says
   its public half (`namespaces.offer`); the machine sharing the namespace lets it in, asked by one
   it let in before (`namespaces.letin`), and answers with its address, which the first is told
@@ -448,6 +453,7 @@ another machine is connected.
 with no rsync or ssh on either. It is listed once a namespace of another machine is connected, and
 asks, a step at a time: to or from which machine, what — the directory picker, on the machine it
 is copied from, listing files beside the directories — and where to, a directory of the other.
+`esc` goes back a step.
 The menu then gives way to one line that says how far the copy is, and comes back when it is done;
 what was copied, or why it wasn't, stays in the scrollback. `Ctrl-C` stops a copy.
 

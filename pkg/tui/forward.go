@@ -14,7 +14,7 @@ import (
 // to call it. What forwards is a session of this machine listed in that
 // namespace (see proto.Session.Forward), which the last step starts and
 // attaches to: its screen says whether the port is listened on, and what it
-// carries. Esc goes back a step.
+// carries. Esc goes back a step (see back).
 
 // forwardPlan is the /forward-port being put together.
 type forwardPlan struct {
@@ -106,19 +106,6 @@ func (m *Model) forwardName() string {
 	}
 
 	return from + " -> " + m.fwd.label + ":" + to
-}
-
-// leaveForward backs out of one of /forward-port's prompts, to the step
-// before it.
-func (m *Model) leaveForward() {
-	switch m.inputPurpose {
-	case inputForwardName:
-		m.askForward(inputForwardTarget)
-	case inputForwardTarget:
-		m.askForward(inputForwardListen)
-	case inputForwardListen, inputNewSession, inputRenameSession, inputRenameNamespace, inputConnect:
-		m.showForwardWays()
-	}
 }
 
 // submitForward takes what was typed in one of /forward-port's prompts and

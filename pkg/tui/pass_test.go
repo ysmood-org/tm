@@ -285,6 +285,42 @@ func TestPassToThisMachine(t *testing.T) {
 		"[tm passed yard @ ybox to default]\n[tm passed quay @ qbox to default]")
 }
 
+// Esc in the list of namespaces goes back a step, to the machines, where
+// another can be picked; from there it is the main menu, and the next
+// /pass-namespaces looks at what there is anew.
+func TestPassEscGoesBackAStep(t *testing.T) {
+	g := got.T(t)
+	r := fleet()
+
+	m := passTo(passMenu(g, t, r), nsDefault)
+	g.Eq(m.pickFor, pickPassNamespaces)
+
+	m = send(m, keyEscMsg)
+	g.Eq(m.mode, modePick)
+	g.Eq(m.pickFor, pickPassTo)
+	g.Eq(m.pick.input.Prompt, "Pass namespaces to: ")
+	g.Eq(rows(m), []string{nsDefault, nsFar, nsYard, nsQuay})
+	g.Eq(m.status, "")
+	g.False(m.pick.multi)
+
+	// Another machine, picked from there, is listed what it hasn't got.
+	m = send(typeStr(m, nsYard), keyEnterMsg)
+	g.Eq(m.pick.input.Prompt, "Pass to "+nsYard+": ")
+	g.Eq(rows(m), []string{off(nsDefault), off(nsVault)})
+
+	asked := len(r.asked)
+
+	m = send(send(m, keyEscMsg), keyEscMsg)
+	g.Eq(m.pickFor, pickMenu)
+	g.Len(r.asked, asked)
+	g.Len(r.passed, 0)
+
+	next, cmd := typeStr(m, "/pass").Update(keyEnterMsg)
+	g.Eq(next.(Model).mode, modeProgress)
+	g.Eq(settle(next.(Model), cmd).pickFor, pickPassTo)
+	g.Gt(len(r.asked), asked)
+}
+
 // To another machine: what it has, and its own, are left out, and this
 // machine's own namespaces are listed, not selected: passing one shares it.
 // What couldn't be passed is said with why.

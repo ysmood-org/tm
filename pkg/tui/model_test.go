@@ -483,10 +483,36 @@ func TestModelRenameSessionCollision(t *testing.T) {
 	g.Has(m.headerTitle(), "already in use")
 	g.Eq(mustGet(g, st, id).Name, keep)
 
-	// esc backs out to the main menu without renaming.
+	// esc goes back a step without renaming: to the sessions, with nothing of
+	// the refusal left in the header, then to the main menu.
+	m = send(m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	g.Eq(m.mode, modePick)
+	g.Eq(m.pickFor, pickRenameSession)
+	g.Eq(m.pick.input.Prompt, "Rename session: ")
+	g.Eq(m.status, "")
+	g.Eq(rows(m), []string{keep, taken})
+
 	m = send(m, tea.KeyPressMsg{Code: tea.KeyEscape})
 	g.Eq(m.pickFor, pickMenu)
 	g.Eq(mustGet(g, st, id).Name, keep)
+}
+
+// Esc on a session's new name goes to the main menu once no session is left
+// to pick: the one being renamed ended meanwhile.
+func TestModelRenameSessionBackToNone(t *testing.T) {
+	g := got.T(t)
+	st := newStore(g, t)
+	g.E(st.SaveSession(store.Session{ID: "x1", Name: "gamma", Namespace: nsDefault}))
+
+	m := New(newAPI(st))
+	m = send(send(typeStr(m, "rs"), keyEnterMsg), keyEnterMsg)
+	g.Eq(m.mode, modeInput)
+
+	g.E(st.DeleteSession("x1"))
+
+	m = send(m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	g.Eq(m.mode, modePick)
+	g.Eq(m.pickFor, pickMenu)
 }
 
 // Of two sessions that share a name, the one renamed is named by the start of its
@@ -1189,6 +1215,18 @@ func TestModelRenameNamespace(t *testing.T) {
 	m = send(m, keyEnterMsg)
 	g.Eq(m.mode, modeInput) // taken: the prompt stays open
 	g.Has(m.status, "already in use")
+
+	// Esc goes back a step, to the namespaces, as Ctrl-D does on an empty
+	// line; from there it is the main menu.
+	back := send(m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	g.Eq(back.mode, modePick)
+	g.Eq(back.pickFor, pickRenameNamespace)
+	g.Eq(back.pick.input.Prompt, "Rename namespace: ")
+	g.Eq(back.status, "")
+	g.Eq(send(back, tea.KeyPressMsg{Code: tea.KeyEscape}).pickFor, pickMenu)
+
+	m.input.SetValue("")
+	g.Eq(send(m, ctrlKey('d')).pickFor, pickRenameNamespace)
 
 	m.input.SetValue("job")
 	m = send(m, keyEnterMsg)
