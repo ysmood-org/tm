@@ -27,29 +27,28 @@ the address it shows into `/connect` there.
 
 Everything else is a command in the menu: type a few letters to fuzzy match it, then hit enter.
 
-| Command              | What it does                                            |
-| -------------------- | ------------------------------------------------------- |
-| `<session name>`     | attach to a session                                     |
-| `/new-session`       | start a new session (`Ctrl-T`)                          |
-| `/rename-session`    | rename a session (`Ctrl-R`)                             |
-| `/kill-session`      | end a session and delete it                             |
-| `/history`           | page a session's scrollback                             |
-| `/clear-history`     | wipe a session's scrollback                             |
-| `/detach-session`    | back to the menu, the session keeps running (`Ctrl-\`)  |
-| `/exit`              | leave tm, sessions keep running                         |
-| `/use-namespace`     | switch to a group of sessions, or create one (`Ctrl-G`) |
-| `/rename-namespace`  | rename a namespace                                      |
-| `/drop-namespace`    | delete a namespace                                      |
-| `/share-namespace`   | share this namespace with another machine               |
-| `/connect`           | add a namespace another machine shared                  |
-| `/import-namespaces` | add the namespaces a connected machine has connected    |
-| `/export-namespaces` | have a connected machine connect namespaces of yours    |
-| `/copy`              | copy a file or folder to or from another machine        |
-| `/status`            | sessions, disk use and the server                       |
-| `/service`           | start tm at login                                       |
-| `/stop-server`       | stop tm's server, sessions keep running                 |
-| `/self-upgrade`      | upgrade tm                                              |
-| `/help`              | all keys and commands                                   |
+| Command             | What it does                                            |
+| ------------------- | ------------------------------------------------------- |
+| `<session name>`    | attach to a session                                     |
+| `/new-session`      | start a new session (`Ctrl-T`)                          |
+| `/rename-session`   | rename a session (`Ctrl-R`)                             |
+| `/kill-session`     | end a session and delete it                             |
+| `/history`          | page a session's scrollback                             |
+| `/clear-history`    | wipe a session's scrollback                             |
+| `/detach-session`   | back to the menu, the session keeps running (`Ctrl-\`)  |
+| `/exit`             | leave tm, sessions keep running                         |
+| `/use-namespace`    | switch to a group of sessions, or create one (`Ctrl-G`) |
+| `/rename-namespace` | rename a namespace                                      |
+| `/drop-namespace`   | delete a namespace                                      |
+| `/share-namespace`  | share this namespace with another machine               |
+| `/connect`          | add a namespace another machine shared                  |
+| `/pass-namespaces`  | have a machine connect namespaces another has           |
+| `/copy`             | copy a file or folder to or from another machine        |
+| `/status`           | sessions, disk use and the server                       |
+| `/service`          | start tm at login                                       |
+| `/stop-server`      | stop tm's server, sessions keep running                 |
+| `/self-upgrade`     | upgrade tm                                              |
+| `/help`             | all keys and commands                                   |
 
 A machine you share with can use those shells as you, so keep the address private.
 

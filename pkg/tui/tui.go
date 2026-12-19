@@ -125,8 +125,7 @@ const (
 	cmdRenameNamespace
 	cmdShareNamespace
 	cmdConnect
-	cmdImportNamespaces
-	cmdExportNamespaces
+	cmdPassNamespaces
 	cmdCopy
 	cmdStatus
 	cmdService
@@ -165,8 +164,7 @@ var palette = []paletteCmd{
 	{cmdRenameNamespace, "/rename-namespace", "", "", "rename a namespace"},
 	{cmdShareNamespace, "/share-namespace", "", "", "share this namespace with another machine"},
 	{cmdConnect, "/connect", "", "", "add a namespace another machine shared"},
-	{cmdImportNamespaces, "/import-namespaces", "", "", "add the namespaces a connected machine has connected"},
-	{cmdExportNamespaces, "/export-namespaces", "", "", "have a connected machine connect namespaces connected here"},
+	{cmdPassNamespaces, "/pass-namespaces", "", "", "have a machine connect namespaces another has"},
 	{cmdCopy, "/copy", "", "", "copy a file or folder to or from another machine"},
 	{cmdStatus, "/status", "", "", "sessions, disk use and the server"},
 	{cmdService, "/service", "", "", "start the server at login"},
@@ -245,6 +243,7 @@ const (
 	modeInput               // a free-text prompt
 	modeService             // what a /service action did
 	modeUpgrade             // what /self-upgrade did, or that it is running
+	modeProgress            // how far a /pass-namespaces is, which is waited out
 )
 
 // pickPurpose says what the active picker selects, so Enter dispatches correctly.
@@ -260,8 +259,8 @@ const (
 	pickDropNamespace
 	pickRenameNamespace
 	pickShare
-	pickImport
-	pickImportNamespaces
+	pickPassTo
+	pickPassNamespaces
 	pickService
 	pickNewSessionDir
 	pickCopyWay
@@ -344,9 +343,10 @@ type Model struct {
 	far       *farDirs
 	// plan is the /copy being put together (see copy.go).
 	plan Copy
-	// imp is the /import-namespaces, or the /export-namespaces, being put
-	// together (see import.go).
-	imp importPlan
+	// pass is the /pass-namespaces under way (see pass.go), and passGen
+	// counts them, so what one that was given up still answers is told apart.
+	pass    *passWalk
+	passGen int
 
 	// pendingName is that session's (or namespace's) label as the rename prompt
 	// opened, kept so the notice printed afterwards can name both sides of the
@@ -393,8 +393,7 @@ type Model struct {
 	serviceLines  []string
 	serviceBusy   bool
 
-	// connecting is set while a /connect runs (see connect), or a step of an
-	// /import-namespaces that asks another machine.
+	// connecting is set while a /connect runs (see connect).
 	connecting bool
 
 	// upgrader is what /self-upgrade installs the latest release with, nil when this
@@ -739,12 +738,9 @@ func (m *Model) offers(id cmdID) bool {
 		// /copy is between this machine and another: with no namespace of
 		// another machine connected there is nowhere to copy to or from.
 		return len(m.copyTargets()) > 0
-	case cmdImportNamespaces:
-		// /import-namespaces takes from another machine, likewise.
+	case cmdPassNamespaces:
+		// /pass-namespaces is between machines, likewise.
 		return len(m.remotes()) > 0
-	case cmdExportNamespaces:
-		// /export-namespaces gives a machine what is connected of another.
-		return len(m.remotes()) > 1
 	default:
 		return true
 	}
@@ -1016,10 +1012,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.onUpgradeDone(msg)
 	case connectDone:
 		return m.onConnectDone(msg)
-	case importableDone:
-		return m.onImportable(msg)
-	case importDone:
-		return m.onImportDone(msg)
+	case passMachineMsg:
+		return m.onPassMachine(msg)
+	case passDoneMsg:
+		return m.onPassDone(msg)
 	case addressDone:
 		return m.onAddressDone(msg)
 	case farMsg:
@@ -1064,6 +1060,8 @@ func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if !m.upgradeBusy {
 			m.showMenu()
 		}
+	case modeProgress:
+		m.passKey(msg)
 	}
 
 	return m, nil
@@ -1093,7 +1091,7 @@ func (m Model) onPaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 		}
 
 		m.input.InsertString(text)
-	case modeService, modeUpgrade:
+	case modeService, modeUpgrade, modeProgress:
 	}
 
 	return m, nil
@@ -1368,7 +1366,7 @@ func (m Model) selectPicked(it pickerItem) (tea.Model, tea.Cmd) {
 			return m.selectService(a)
 		}
 	case pickNewSessionDir, pickCopyWay, pickCopySource, pickCopyDest, pickCopyOverwrite,
-		pickImport, pickImportNamespaces:
+		pickPassTo, pickPassNamespaces:
 		return m.selectStep(it.payload)
 	case pickRenameNamespace:
 		if p, ok := it.payload.(nsPayload); ok {
@@ -1381,13 +1379,13 @@ func (m Model) selectPicked(it pickerItem) (tea.Model, tea.Cmd) {
 }
 
 // selectStep takes the row picked in a step of /new-session, /copy or
-// /import-namespaces, and opens the next.
+// /pass-namespaces, and opens the next.
 func (m Model) selectStep(payload any) (tea.Model, tea.Cmd) {
 	switch m.pickFor {
 	case pickNewSessionDir:
 		return m.selectNewSessionDir(payload)
-	case pickImport, pickImportNamespaces:
-		return m.selectImport(payload)
+	case pickPassTo, pickPassNamespaces:
+		return m.selectPass(payload)
 	default:
 		return m.selectCopy(payload)
 	}
@@ -1408,7 +1406,7 @@ func (m Model) selectSession(p sessPayload) (tea.Model, tea.Cmd) {
 	case pickHistory:
 		return m.viewHistory(p)
 	case pickMenu, pickUseNamespace, pickDropNamespace, pickRenameNamespace, pickShare, pickService,
-		pickImport, pickImportNamespaces,
+		pickPassTo, pickPassNamespaces,
 		pickNewSessionDir, pickCopyWay, pickCopySource, pickCopyDest, pickCopyOverwrite:
 		// Not session choosers; selectPicked never routes them here.
 	}
@@ -1479,10 +1477,8 @@ func (m Model) selectMenu(p menuPayload) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	case cmdUseNamespace, cmdDropNamespace, cmdRenameNamespace, cmdShareNamespace, cmdConnect:
 		m.selectNamespaceCmd(p.cmdID)
-	case cmdImportNamespaces:
-		return m.showImport(importing)
-	case cmdExportNamespaces:
-		return m.showImport(exporting)
+	case cmdPassNamespaces:
+		return m.showPass()
 	case cmdCopy:
 		m.showCopyWays()
 	case cmdStatus, cmdService, cmdStopServer, cmdUpgrade:
@@ -1876,6 +1872,8 @@ func (m Model) View() tea.View {
 		content = m.viewService()
 	case modeUpgrade:
 		content = m.viewUpgrade()
+	case modeProgress:
+		content = m.viewProgress()
 	}
 
 	return tea.View{Content: content, AltScreen: false}
@@ -2073,10 +2071,8 @@ func helpCommands(switchHint string) [][2]string {
 		{"/rename-namespace", "rename a namespace"},
 		{"/share-namespace", "share this namespace with another machine, rotate its address, or stop"},
 		{"/connect", "add a namespace another machine shared, from its address"},
-		{"/import-namespaces", "add namespaces a connected machine has connected, to use while it is down: " +
-			"space selects, tab starts a range for it, enter imports (shown once one is connected)"},
-		{"/export-namespaces", "have a connected machine connect namespaces connected here, picked the same way " +
-			"(shown once two machines' are connected)"},
+		{"/pass-namespaces", "have a machine connect namespaces another has, to use them without the machines " +
+			"between: pick the machine, then the namespaces (space selects, tab starts a range for it)"},
 		{"/copy", "copy a file or folder to the machine of a connected namespace, or from it " +
 			"(shown once one is connected)"},
 		{"/status", "show how many sessions run and how much disk they use"},

@@ -52,13 +52,10 @@ type fakeAPI struct {
 	// far, when set, stands in for the directories of another machine (see
 	// farMachine).
 	far *farMachine
-	// importable and imports, when set, stand in for /import-namespaces's
-	// requests: what there is to import, and importing it.
-	importable func(id string) ([]proto.Imported, error)
-	imports    func(id string, ids []string) ([]proto.Imported, error)
-	// exportable and exports stand in for /export-namespaces's, likewise.
-	exportable func(id string) ([]proto.Imported, error)
-	exports    func(id string, ids []string) ([]proto.Imported, error)
+	// machine and pass, when set, stand in for /pass-namespaces's requests:
+	// what a machine has connected, and passing a namespace.
+	machine func(via []string) (proto.Machine, error)
+	pass    func(p proto.Pass) (bool, error)
 }
 
 // farMachine is the directories of another machine, as its server says
@@ -130,36 +127,20 @@ func (f fakeAPI) serverReq(req string) error {
 	return nil
 }
 
-func (f fakeAPI) Importable(id string) ([]proto.Imported, error) {
-	if f.importable != nil {
-		return f.importable(id)
+func (f fakeAPI) Machine(via []string) (proto.Machine, error) {
+	if f.machine != nil {
+		return f.machine(via)
 	}
 
-	return nil, nil
+	return proto.Machine{}, nil
 }
 
-func (f fakeAPI) Exportable(id string) ([]proto.Imported, error) {
-	if f.exportable != nil {
-		return f.exportable(id)
+func (f fakeAPI) PassNamespace(p proto.Pass) (bool, error) {
+	if f.pass != nil {
+		return f.pass(p)
 	}
 
-	return nil, nil
-}
-
-func (f fakeAPI) ExportNamespaces(id string, ids []string) ([]proto.Imported, error) {
-	if f.exports != nil {
-		return f.exports(id, ids)
-	}
-
-	return nil, nil
-}
-
-func (f fakeAPI) ImportNamespaces(id string, ids []string) ([]proto.Imported, error) {
-	if f.imports != nil {
-		return f.imports(id, ids)
-	}
-
-	return nil, nil
+	return false, nil
 }
 
 func (fakeAPI) Connect(string) (proto.Namespace, error) {

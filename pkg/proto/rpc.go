@@ -55,23 +55,20 @@ const (
 	OpNamespacesRotate  = "namespaces.rotate"
 	// OpNamespacesConnect adds the remote namespace shared at Args.Addr.
 	OpNamespacesConnect = "namespaces.connect"
-	// OpNamespacesImportable lists the namespaces the machine of remote
-	// namespace Args.ID has connected itself (a []Imported), and
-	// OpNamespacesImport adds them — those of Args.IDs, or every one without —
-	// to be used from here without that machine, saying how it went for each
-	// (a []Imported). Only for the machine's own clients. They are made of the
-	// two below, which that machine answers.
-	OpNamespacesImportable = "namespaces.importable"
-	OpNamespacesImport     = "namespaces.import"
-	// OpNamespacesExportable lists the namespaces connected here that the
-	// machine of remote namespace Args.ID could connect too (a []Imported), and
-	// OpNamespacesExport has it connect them — those of Args.IDs, or every one
-	// without — saying how it went for each (a []Imported). Only for the
-	// machine's own clients. They are made of OpNamespacesLetIn, which the
-	// machine sharing a namespace answers, and of the two below, which the
-	// machine exported to does.
-	OpNamespacesExportable = "namespaces.exportable"
-	OpNamespacesExport     = "namespaces.export"
+	// OpNamespacesPass has the machine at the end of path Args.To — this one,
+	// with no path — connect namespace Args.ID, called Args.Name on Args.Host,
+	// which the machine at the end of path Args.From has: connected, or, when
+	// it is this machine, as its own. Only for the machine's own clients. It is
+	// made of the three below, each of which may be asked of a machine further
+	// on: a request with Args.Via is passed on to the machine of the namespace
+	// it starts with, which this machine has connected, with the rest of the
+	// path, at most MaxHops namespaces in all.
+	OpNamespacesPass = "namespaces.pass"
+	// OpNamespacesLetIn lets the machine with public key Args.Key into shared
+	// namespace Args.ID for good, and returns the namespace's address. A machine
+	// let in itself asks it for another; asked of a machine that only connected
+	// the namespace, it is passed on to the one sharing it.
+	OpNamespacesLetIn = "namespaces.letin"
 	// OpNamespacesOffer asks this machine about namespaces Args.IDs, which the
 	// caller would have it connect (a []Offer): whether it has each already,
 	// and for one it hasn't, the public half of a key it makes to connect it
@@ -80,14 +77,9 @@ const (
 	// the namespace's machine let in.
 	OpNamespacesOffer = "namespaces.offer"
 	OpNamespacesAdopt = "namespaces.adopt"
-	// OpNamespacesBeyond lists the namespaces this machine has connected from
-	// other machines, without their addresses.
-	OpNamespacesBeyond = "namespaces.beyond"
-	// OpNamespacesLetIn lets the machine with public key Args.Key into shared
-	// namespace Args.ID for good, and returns the namespace's address. A machine
-	// let in itself asks it for another; asked of a machine that only connected
-	// the namespace, it is passed on to the one sharing it.
-	OpNamespacesLetIn = "namespaces.letin"
+	// OpMachine asks which machine this is, and what it has connected from
+	// other machines (a Machine).
+	OpMachine = "machine"
 
 	OpSessionsList    = "sessions.list"
 	OpSessionsGet     = "sessions.get"
@@ -119,6 +111,10 @@ const (
 	OpServerAccess = "server.access"
 )
 
+// MaxHops is the most namespaces a request is passed on through: how far
+// from a machine /pass-namespaces looks.
+const MaxHops = 5
+
 // Args is the argument object rpc operations share: each reads the fields it
 // needs.
 type Args struct {
@@ -130,6 +126,12 @@ type Args struct {
 	Host   string         `json:"host,omitempty"`
 	Key    string         `json:"key,omitempty"`
 	IDs    []string       `json:"ids,omitempty"`
+	// Via is the namespaces a request is passed on through, each connected on
+	// the machine of the one before it (see OpNamespacesPass); From and To
+	// are such paths, to the two machines a pass is between.
+	Via  []string `json:"via,omitempty"`
+	From []string `json:"from,omitempty"`
+	To   []string `json:"to,omitempty"`
 	Target *SwitchTarget  `json:"target,omitempty"`
 	Create *CreateSession `json:"create,omitempty"`
 }

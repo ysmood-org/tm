@@ -125,29 +125,16 @@ func CopyingNotice(name, progress string) string {
 	return noticeLine("[tm copying ", name, " "+progress+"]")
 }
 
-// ImportedNotice is shown after /import-namespaces added namespace name, which
-// the machine of via had connected. Like RenamedSessionNotice it is a string.
-func ImportedNotice(name, via string) string {
-	return noticeLine("[tm imported ", name, " from "+via+"]")
+// PassedNotice is shown after /pass-namespaces had the machine called to
+// connect namespace name. Like RenamedSessionNotice it is a string.
+func PassedNotice(name, to string) string {
+	return noticeLine("[tm passed ", name, " to "+to+"]")
 }
 
-// NotImportedNotice is shown when /import-namespaces could not add namespace
-// name, with why.
-func NotImportedNotice(name, via, reason string) string {
-	return noticeLine("[tm did not import ", name, " from "+via+": "+reason+"]")
-}
-
-// ExportedNotice is shown after /export-namespaces had the machine of to
-// connect namespace name, which is connected here. Like RenamedSessionNotice
-// it is a string.
-func ExportedNotice(name, to string) string {
-	return noticeLine("[tm exported ", name, " to "+to+"]")
-}
-
-// NotExportedNotice is shown when /export-namespaces could not have that
-// machine connect namespace name, with why.
-func NotExportedNotice(name, to, reason string) string {
-	return noticeLine("[tm did not export ", name, " to "+to+": "+reason+"]")
+// NotPassedNotice is shown when /pass-namespaces could not have that machine
+// connect namespace name, with why.
+func NotPassedNotice(name, to, reason string) string {
+	return noticeLine("[tm did not pass ", name, " to "+to+": "+reason+"]")
 }
 
 // ReconnectingNotice is shown when the relay lost its stream — the server

@@ -392,52 +392,45 @@ reached; a namespace's name in the header, and in the `*` view, is marked the sa
 - The `*` namespace lists their sessions beside this machine's, bringing up the connections it
   needs; an offline namespace adds none.
 
-### Importing namespaces
+### Passing namespaces
 
-`/import-namespaces` adds the namespaces a connected machine has connected itself, all at once.
-Say `w` connected a namespace of `x`, and `x` connected namespaces of `y` and `z`: run on `w`, it
-leaves those of `y` and `z` connected on `w` too, like ones `/connect` added — and reached without
-`x`, so they still work while `x` is down. It is listed once a namespace of another machine is
-connected, and asks which machine to import from when there is more than one.
+`/pass-namespaces` has a machine connect namespaces another machine has, so that it reaches them
+without the machines in between. Say `w` connected a namespace of `x`, and `x` one of `y`: run on
+`w`, it leaves `y`'s connected on `w` too, like one `/connect` added, and reached without `x` — so
+it still works while `x` is down. Or it leaves it connected on any other machine in reach, as it
+does what `w` has connected itself, and `w`'s own namespaces. It is listed once a namespace of
+another machine is connected.
 
-It then lists what that machine has connected and this one hasn't, each with the machine it lives
-on, in a list that selects several: all of it selected, but what that machine can't reach just then
-— its machine is off, its address was rotated. Space selects or deselects a row, or the range
-Tab turns on (see The menu), typing filters the rows, and Enter imports what is selected, the rows the
-filter hides too.
-
-- No address is typed and no window opened: `w` makes a key for each namespace, `x` asks `y`, over
-  the connection `y` let it in on, to let that key in too, and `y` answers with its address
-  (`namespaces.letin`). `x` only passes the request on; it never sees a key of `w`'s but the public
-  half, and is in none of the connections that follow.
+- It first looks at what there is. This machine says what it has connected; each of those
+  machines is asked the same through it, and theirs in turn, up to five machines away. A machine
+  met twice — two namespaces of one, a machine that connected one back — is asked once. That can
+  take a while: a machine wakes its connections to answer, and one that is off is waited for. So
+  the menu gives way to a line with a bar that says how many of the machines asked have answered;
+  `esc` gives up.
+- It then asks which machine is to connect: the machine of the namespace the menu is in comes
+  first, then this one, then the others as they were found, each called by the namespace it was
+  reached by.
+- It lists the namespaces that machine hasn't got, each with the machine it lives on, in a list
+  that selects several (see The menu): all selected, but those out of reach just then — their
+  machine is off, their address was rotated — and this machine's own, which passing shares.
+  Enter passes what is selected, the rows the filter hides too, behind a line with a bar again:
+  what was asked of other machines can't be taken back, so it is waited out.
+- No address is typed and no window opened. The machine that is to connect makes a key and says
+  its public half (`namespaces.offer`); the machine sharing the namespace lets it in, asked by one
+  it let in before (`namespaces.letin`), and answers with its address, which the first is told
+  (`namespaces.adopt`). `w` arranges it and is in none of the connections that follow; no private
+  key leaves the machine that made it. A request for a machine further on carries the path to it,
+  and each machine passes it on to the next, over the connection it has.
 - This gives `w` nothing it couldn't take: a machine let into a namespace has shells there, `w` on
-  `x` and `x` on `y` (see Reaching further). So neither `x` nor `y` is asked.
-- A selected namespace that can't be imported — `x` can't reach it, or its machine runs a tm too
-  old to be asked — is left out, with a line that says why. What was added, and what wasn't, stays
-  in the scrollback, a line each. Running the command again lists what is new since, without what
-  is connected already.
+  `x` and `x` on `y` (see Reaching further), and could run a tm in each. So none of them is asked.
+  A namespace of `w`'s own is the exception — passing it gives another machine shells here — and
+  is never selected to begin with; it is shared as `/share-namespace` would, but lets in that
+  machine's key only.
+- A namespace that can't be passed — its machine can't be reached, or one on the way runs a tm
+  too old to be asked — is left out, with a line that says why. What was passed, and what wasn't,
+  stays in the scrollback, a line each.
 - Rotating a namespace's address still cuts off every machine let in, whichever way it came.
-  Dropping a namespace on `x` doesn't take it from `w`.
-
-### Exporting namespaces
-
-`/export-namespaces` is `/import-namespaces` the other way around: it has a connected machine
-connect namespaces that are connected here. Say `w` connected a namespace of `x`, and one of `y`:
-run on `w`, it leaves `y`'s connected on `x` too, reached from there without `w`. It is listed
-once namespaces of two machines are connected, asks which machine to export to, and then lists
-what is connected here that that machine hasn't — never what is its own — to select from as
-`/import-namespaces` does, all of it selected but what this machine can't reach just then.
-
-- `x` makes the key: asked about a namespace it hasn't got (`namespaces.offer`), it answers the
-  public half of a new one. `w` has `y` let that key in, as it would one of its own, and tells
-  `x` the address `y` answers (`namespaces.adopt`), which `x` connects with from then on. `w` is
-  in none of those connections, and holds no key of `x`'s.
-- Only namespaces connected here are exported, not this machine's own: for those there is
-  `/share-namespace`, which lets a machine in on purpose.
-- `x` isn't asked: `w`, let into its namespace, has a shell there, and could have typed the
-  address into a tm on `x`. `y` isn't either, as with an import; rotating the address there cuts
-  off `x` with every other machine.
-- What was exported, and what wasn't, stays in the scrollback, a line each, as with an import.
+  Dropping a namespace on one machine doesn't take it from another.
 
 ### Copying files
 

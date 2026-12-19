@@ -43,7 +43,9 @@ reopens the menu. Cover such a page with a test on a short terminal (set `e.rows
 
 A list to pick several rows from is the same picker with `setMulti` (`pkg/tui/picker.go`): it
 draws the boxes, takes space to select a row, and says what is selected (`checked`). Don't give a
-command rows and keys of its own for it.
+command rows and keys of its own for it. What makes the user wait on other machines, and can't be
+left to finish behind the menu, shows how far it is on a screen of its own (`viewProgress`,
+`pkg/tui/pass.go`): two lines, never the menu frozen.
 
 ## Linting
 

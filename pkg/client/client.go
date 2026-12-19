@@ -16,7 +16,7 @@ import (
 // API is everything a client can ask of tm.
 type API interface {
 	NamespaceAPI
-	ImportAPI
+	PassAPI
 	SessionAPI
 	DirAPI
 	StreamAPI
@@ -70,24 +70,18 @@ type NamespaceAPI interface {
 	Connect(addr string) (proto.Namespace, error)
 }
 
-// ImportAPI has machines connect what another has connected (see
-// /import-namespaces and /export-namespaces).
-type ImportAPI interface {
-	// Importable lists the namespaces the machine of connected namespace id
-	// has connected itself, with how each is doing there and whether it is
-	// connected here already.
-	Importable(id string) ([]proto.Imported, error)
-	// ImportNamespaces adds those of them named by ids — every one, without
-	// ids — so they can be used from here while that machine is down, and
-	// says how it went for each.
-	ImportNamespaces(id string, ids []string) ([]proto.Imported, error)
-	// Exportable lists the namespaces connected here that the machine of
-	// connected namespace id could connect too, with how each is doing here
-	// and whether that machine has it connected already.
-	Exportable(id string) ([]proto.Imported, error)
-	// ExportNamespaces has that machine connect those of them named by ids —
-	// every one, without ids — and says how it went for each.
-	ExportNamespaces(id string, ids []string) ([]proto.Imported, error)
+// PassAPI has machines connect what another has connected (see
+// /pass-namespaces).
+type PassAPI interface {
+	// Machine asks a machine which it is and what it has connected from other
+	// machines: this machine, or the one at the end of path via — the
+	// namespaces to go through, each connected on the machine of the one
+	// before it.
+	Machine(via []string) (proto.Machine, error)
+	// PassNamespace has the machine at the end of path p.To connect namespace
+	// p.ID, which the one at the end of p.From has; either is this machine
+	// with no path. already reports that it had it connected.
+	PassNamespace(p proto.Pass) (already bool, err error)
 }
 
 // SessionAPI manages sessions.

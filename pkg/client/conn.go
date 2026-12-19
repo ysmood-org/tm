@@ -440,70 +440,33 @@ func (c *Client) Connect(addr string) (proto.Namespace, error) {
 	return out, c.call(proto.OpNamespacesConnect, proto.Args{Addr: addr}, &out)
 }
 
-// Importable lists the namespaces the machine of remote namespace id has
+// Machine asks the machine at the end of path via — the server's own, with
+// no path — which it is and what it has connected.
+func (c *Client) Machine(via []string) (proto.Machine, error) {
+	var out proto.Machine
+
+	return out, c.call(proto.OpMachine, proto.Args{Via: via}, &out)
+}
+
+// PassNamespace has the machine at the end of p.To connect namespace p.ID,
+// which the one at the end of p.From has. already reports that it had it
 // connected.
-func (c *Client) Importable(id string) ([]proto.Imported, error) {
-	var out []proto.Imported
+func (c *Client) PassNamespace(p proto.Pass) (already bool, err error) {
+	a := proto.Args{ID: p.ID, Name: p.Name, Host: p.Host, From: p.From, To: p.To}
 
-	return out, c.call(proto.OpNamespacesImportable, proto.Args{ID: id}, &out)
+	return already, c.call(proto.OpNamespacesPass, a, &already)
 }
 
-// ImportNamespaces adds the namespaces ids that the machine of remote
-// namespace id has connected, or all of them without ids.
-func (c *Client) ImportNamespaces(id string, ids []string) ([]proto.Imported, error) {
-	var out []proto.Imported
+// Call makes the request op with args and decodes its result into out, when
+// not nil: for the requests one server makes of another.
+func (c *Client) Call(op string, args proto.Args, out any) error { return c.call(op, args, out) }
 
-	return out, c.call(proto.OpNamespacesImport, proto.Args{ID: id, IDs: ids}, &out)
-}
+// Raw makes the request op with args and returns its result as it came, for
+// a server that passes a request on.
+func (c *Client) Raw(op string, args proto.Args) (json.RawMessage, error) {
+	var out json.RawMessage
 
-// Exportable lists the namespaces connected here that the machine of remote
-// namespace id could connect too.
-func (c *Client) Exportable(id string) ([]proto.Imported, error) {
-	var out []proto.Imported
-
-	return out, c.call(proto.OpNamespacesExportable, proto.Args{ID: id}, &out)
-}
-
-// ExportNamespaces has the machine of remote namespace id connect the
-// namespaces ids that are connected here, or all of them without ids.
-func (c *Client) ExportNamespaces(id string, ids []string) ([]proto.Imported, error) {
-	var out []proto.Imported
-
-	return out, c.call(proto.OpNamespacesExport, proto.Args{ID: id, IDs: ids}, &out)
-}
-
-// Offer asks the server's machine about namespaces ids, which the caller
-// would have it connect.
-func (c *Client) Offer(ids []string) ([]proto.Offer, error) {
-	var out []proto.Offer
-
-	return out, c.call(proto.OpNamespacesOffer, proto.Args{IDs: ids}, &out)
-}
-
-// Adopt has the server's machine connect namespace ns, offered before, at
-// its address.
-func (c *Client) Adopt(ns proto.Namespace) error {
-	a := proto.Args{ID: ns.ID, Name: ns.Name}
-	if ns.Remote != nil {
-		a.Addr, a.Host = ns.Remote.Addr, ns.Remote.Host
-	}
-
-	return c.call(proto.OpNamespacesAdopt, a, nil)
-}
-
-// Beyond lists the namespaces the server's machine has connected from others.
-func (c *Client) Beyond() ([]proto.Namespace, error) {
-	var out []proto.Namespace
-
-	return out, c.call(proto.OpNamespacesBeyond, proto.Args{}, &out)
-}
-
-// LetIn has the machine with public key let into shared namespace id, and
-// returns the namespace's address.
-func (c *Client) LetIn(id, key string) (string, error) {
-	var out string
-
-	return out, c.call(proto.OpNamespacesLetIn, proto.Args{ID: id, Key: key}, &out)
+	return out, c.call(op, args, &out)
 }
 
 // Sessions lists the sessions in namespace ns.

@@ -91,8 +91,17 @@ func (s *Server) handle(c *proto.Conn, req proto.Request, scope string) (any, er
 		if err := s.narrow(req.Op, &a, scope); err != nil {
 			return nil, err
 		}
-	} else if res, ok, err := s.forward(req.Op, a); ok {
-		return res, err
+	}
+
+	// A request with a path is another machine's to answer (see pass.go).
+	if len(a.Via) > 0 {
+		return s.passOn(req.Op, a)
+	}
+
+	if scope == "" {
+		if res, ok, err := s.forward(req.Op, a); ok {
+			return res, err
+		}
 	}
 
 	switch req.Op {
@@ -216,8 +225,8 @@ var errOutOfScope = errors.New("not allowed through a shared namespace")
 // the user on this machine.
 func (s *Server) narrow(op string, a *proto.Args, scope string) error {
 	switch op {
-	case proto.OpSubscribe, proto.OpSessionsReap, proto.OpNamespacesList, proto.OpNamespacesBeyond,
-		proto.OpNamespacesOffer, proto.OpNamespacesAdopt:
+	case proto.OpSubscribe, proto.OpSessionsReap, proto.OpNamespacesList,
+		proto.OpMachine, proto.OpNamespacesOffer, proto.OpNamespacesAdopt:
 		return nil
 	case proto.OpNamespacesLetIn:
 		return s.narrowLetIn(a, scope)
@@ -257,9 +266,10 @@ func (s *Server) narrow(op string, a *proto.Args, scope string) error {
 // narrowLetIn checks a request to let a machine into a namespace, from a
 // caller scoped to namespace scope: it may ask for the namespace it came in
 // through, as one let into it, and for the namespaces this machine connected
-// from others, which this machine is let into (see import.go).
+// from others, which this machine is let into (see pass.go). One with a path
+// is checked by the machine at its end.
 func (s *Server) narrowLetIn(a *proto.Args, scope string) error {
-	if a.ID == scope {
+	if a.ID == scope || len(a.Via) > 0 {
 		return nil
 	}
 
@@ -348,36 +358,8 @@ func (s *Server) handleNamespaces(op string, a proto.Args) (res any, ok bool, er
 		err = s.Unshare(a.ID)
 	case proto.OpNamespacesConnect:
 		res, err = s.Connect(a.Addr)
-	case proto.OpNamespacesImportable:
-		res, err = s.Importable(a.ID)
-	case proto.OpNamespacesImport:
-		res, err = s.ImportNamespaces(a.ID, a.IDs)
-	case proto.OpNamespacesBeyond:
-		res, err = s.Beyond()
 	default:
-		return s.handleExport(op, a)
-	}
-
-	return res, true, err
-}
-
-// handleExport carries out the requests of an export of namespaces, on the
-// machine exporting them and on the one they are exported to, reporting
-// ok=false for any other.
-func (s *Server) handleExport(op string, a proto.Args) (res any, ok bool, err error) {
-	switch op {
-	case proto.OpNamespacesExportable:
-		res, err = s.Exportable(a.ID)
-	case proto.OpNamespacesExport:
-		res, err = s.ExportNamespaces(a.ID, a.IDs)
-	case proto.OpNamespacesOffer:
-		res, err = s.Offer(a.IDs)
-	case proto.OpNamespacesAdopt:
-		err = s.Adopt(proto.Namespace{ID: a.ID, Name: a.Name, Remote: &proto.Remote{Addr: a.Addr, Host: a.Host}})
-	case proto.OpNamespacesLetIn:
-		res, err = s.LetIn(a.ID, a.Key)
-	default:
-		return nil, false, nil
+		return s.handlePass(op, a)
 	}
 
 	return res, true, err

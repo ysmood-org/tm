@@ -87,18 +87,29 @@ const (
 	StateOffline = "offline"
 )
 
-// Imported is one namespace that /import-namespaces would have this machine
-// connect, as another has, or /export-namespaces another, as this one has:
-// what there is to import, and then how importing it went.
-type Imported struct {
-	// Namespace is the namespace, as the machine that has it connected knows
-	// it: its id, its name, the host it lives on and, before it is imported,
-	// its state there.
-	Namespace Namespace `json:"namespace"`
-	// Already says the machine importing it had it connected before, and Error
-	// why it wasn't connected now; with neither, it can be, or was.
-	Already bool   `json:"already,omitempty"`
-	Error   string `json:"error,omitempty"`
+// Machine is a machine as it tells of itself to one that would pass
+// namespaces to it, or on from it.
+type Machine struct {
+	// ID tells the machine from every other: the id of its default namespace,
+	// which each installation has one of. Host is its hostname.
+	ID   string `json:"id"`
+	Host string `json:"host"`
+	// Connected is the namespaces it has connected from other machines, with
+	// how each is doing there and without its address.
+	Connected []Namespace `json:"connected,omitempty"`
+}
+
+// Pass is one namespace to pass to a machine (see OpNamespacesPass).
+type Pass struct {
+	// ID, Name and Host are the namespace: its id, and what it is called on
+	// which host, as the machine that has it knows.
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Host string `json:"host"`
+	// From is the path to the machine that has the namespace, and To the one
+	// to the machine that is to connect it; empty, it is this machine.
+	From []string `json:"from,omitempty"`
+	To   []string `json:"to,omitempty"`
 }
 
 // Offer is what a machine answers about a namespace another would have it

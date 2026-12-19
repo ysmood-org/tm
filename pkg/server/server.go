@@ -50,7 +50,7 @@ type Server struct {
 	remotes map[string]*remote
 	// offered is the keys this machine made for namespaces another would
 	// have it connect, by namespace id, until it is told their addresses
-	// (see export.go).
+	// (see pass.go).
 	offered map[string]*transport.Identity
 	// terms is the terminals attached to each local session and the tms
 	// running inside it, by session id (see terms.go). innerMu keeps the news
