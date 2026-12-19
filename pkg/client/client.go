@@ -19,6 +19,7 @@ type API interface {
 	PassAPI
 	SessionAPI
 	DirAPI
+	PortAPI
 	StreamAPI
 	ServerAPI
 }
@@ -32,6 +33,14 @@ type DirAPI interface {
 	// ListDir is what directory dir of namespace ns's machine holds; "~" is
 	// the home directory there.
 	ListDir(ns, dir string) (proto.DirList, error)
+}
+
+// PortAPI looks at what listens on a machine.
+type PortAPI interface {
+	// Ports is the ports something listens on at namespace ns's machine —
+	// this machine, for "" — each with the process that does, as far as that
+	// machine's tm may see it.
+	Ports(ns string) ([]proto.Port, error)
 }
 
 // ServerAPI manages the server itself.

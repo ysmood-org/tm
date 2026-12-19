@@ -616,6 +616,14 @@ func (c *Client) ListDir(ns, dir string) (proto.DirList, error) {
 	return out, c.call(proto.OpDirsList, proto.Args{NS: ns, Cwd: dir}, &out)
 }
 
+// Ports is the ports something listens on at namespace ns's machine, this
+// machine for "".
+func (c *Client) Ports(ns string) ([]proto.Port, error) {
+	var out []proto.Port
+
+	return out, c.call(proto.OpPortsList, proto.Args{NS: ns}, &out)
+}
+
 // RestartServer asks the server to restart, from its binary — a new one, after
 // an upgrade. Its workers, and their shells, keep running, and so does this
 // client: it reconnects.

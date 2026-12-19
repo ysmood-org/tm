@@ -62,11 +62,33 @@ type fakeAPI struct {
 }
 
 // farMachine is the directories of another machine, as its server says
-// them, and the directories it was asked to list.
+// them, and the directories it was asked to list. ports is what listens on a
+// machine — the other one by its namespace, this one by "" —, portsErr why it
+// can't say, and portsAsked how often it was asked.
 type farMachine struct {
 	known proto.Dirs
 	lists map[string]proto.DirList
 	asked []string
+
+	ports      map[string][]proto.Port
+	portsErr   error
+	portsAsked int
+}
+
+// Ports is what the test says listens: never what does on the machine the
+// tests run on.
+func (f fakeAPI) Ports(ns string) ([]proto.Port, error) {
+	if f.far == nil {
+		return nil, nil
+	}
+
+	f.far.portsAsked++
+
+	if f.far.portsErr != nil {
+		return nil, f.far.portsErr
+	}
+
+	return f.far.ports[ns], nil
 }
 
 func (f fakeAPI) KnownDirs(ns string) (proto.Dirs, error) {

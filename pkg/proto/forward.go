@@ -46,6 +46,23 @@ type Forward struct {
 	Target string `json:"target"`
 }
 
+// Port is a port of a machine that something there listens on: what
+// /forward-port lists to forward to (see OpPortsList).
+type Port struct {
+	// Host is where the machine reaches the port itself: "localhost" for one
+	// listened on at its loopback address or at every address it has, else the
+	// one address it is listened on at.
+	Host string `json:"host"`
+	Port int    `json:"port"`
+	// TCP and UDP say which of the two the port takes.
+	TCP bool `json:"tcp,omitempty"`
+	UDP bool `json:"udp,omitempty"`
+	// PID is the process that listens, and Args its command line: 0 and ""
+	// for one the machine's tm may not look at, as another user's.
+	PID  int    `json:"pid,omitempty"`
+	Args string `json:"args,omitempty"`
+}
+
 // ForwardReq is the payload of a MsgForward frame, in JSON.
 type ForwardReq struct {
 	// NS is the connected namespace whose machine is the other end.

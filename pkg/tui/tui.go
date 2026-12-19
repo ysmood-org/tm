@@ -273,6 +273,7 @@ const (
 	pickCopyDest
 	pickCopyOverwrite
 	pickForwardWay
+	pickForwardTarget
 )
 
 type inputPurpose int
@@ -283,7 +284,6 @@ const (
 	inputRenameNamespace
 	inputConnect
 	inputForwardListen
-	inputForwardTarget
 	inputForwardName
 )
 
@@ -1005,9 +1005,8 @@ func (m *Model) showNamespaces(p pickPurpose) {
 	}
 }
 
-// Update satisfies tea.Model. Whatever the directory picker found it has to
-// ask another machine, handling the message, is asked once it is handled (see
-// farDirs).
+// Update satisfies tea.Model. Whatever a picker found it has to ask a
+// machine, handling the message, is asked once it is handled (see farDirs).
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	next, cmd := m.update(msg)
 
@@ -1361,6 +1360,8 @@ func (m Model) updatePick(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case pickSelected:
 		it, ok := m.pick.selected()
 		if !ok {
+			m.noRow()
+
 			return m, nil
 		}
 
@@ -1401,7 +1402,7 @@ func (m Model) selectPicked(it pickerItem) (tea.Model, tea.Cmd) {
 			return m.selectService(a)
 		}
 	case pickNewSessionDir, pickCopyWay, pickCopySource, pickCopyDest, pickCopyOverwrite,
-		pickPassTo, pickPassNamespaces, pickForwardWay:
+		pickPassTo, pickPassNamespaces, pickForwardWay, pickForwardTarget:
 		return m.selectStep(it.payload)
 	case pickRenameNamespace:
 		if p, ok := it.payload.(nsPayload); ok {
@@ -1421,10 +1422,8 @@ func (m Model) selectStep(payload any) (tea.Model, tea.Cmd) {
 		return m.selectNewSessionDir(payload)
 	case pickPassTo, pickPassNamespaces:
 		return m.selectPass(payload)
-	case pickForwardWay:
-		if w, ok := payload.(forwardWay); ok {
-			m.selectForwardWay(w)
-		}
+	case pickForwardWay, pickForwardTarget:
+		m.selectForward(payload)
 
 		return m, nil
 	default:
@@ -1447,7 +1446,7 @@ func (m Model) selectSession(p sessPayload) (tea.Model, tea.Cmd) {
 	case pickHistory:
 		return m.viewHistory(p)
 	case pickMenu, pickUseNamespace, pickDropNamespace, pickRenameNamespace, pickShare, pickService,
-		pickPassTo, pickPassNamespaces, pickForwardWay,
+		pickPassTo, pickPassNamespaces, pickForwardWay, pickForwardTarget,
 		pickNewSessionDir, pickCopyWay, pickCopySource, pickCopyDest, pickCopyOverwrite:
 		// Not session choosers; selectPicked never routes them here.
 	}
@@ -1783,6 +1782,8 @@ func (m *Model) pickBack() {
 		// /pass-namespaces does anew.
 		m.pass = nil
 		m.showMenu()
+	case pickForwardTarget:
+		m.showForwardWays()
 	case pickMenu, pickRenameSession, pickKillSession, pickClearHistory, pickHistory, pickUseNamespace,
 		pickDropNamespace, pickRenameNamespace, pickShare, pickService, pickNewSessionDir, pickCopyWay,
 		pickForwardWay:
@@ -1796,11 +1797,9 @@ func (m *Model) inputBack() {
 	case inputNewSession:
 		m.showNewSessionDir()
 	case inputForwardName:
-		m.askForward(inputForwardTarget)
-	case inputForwardTarget:
 		m.askForward(inputForwardListen)
 	case inputForwardListen:
-		m.showForwardWays()
+		m.showForwardTargets()
 	case inputRenameSession:
 		// The sessions may all have ended since one was picked.
 		if !m.showSessions(pickRenameSession) {
@@ -1900,7 +1899,7 @@ func (m Model) submitInput(val string) (tea.Model, tea.Cmd) {
 		return m.renameNamespace(val)
 	case inputConnect:
 		return m.connect(val)
-	case inputForwardListen, inputForwardTarget, inputForwardName:
+	case inputForwardListen, inputForwardName:
 		return m.submitForward(val)
 	}
 
@@ -2007,7 +2006,7 @@ func (m Model) View() tea.View {
 		switch m.inputPurpose {
 		case inputNewSession:
 			content = m.viewNewSessionName()
-		case inputForwardListen, inputForwardTarget, inputForwardName:
+		case inputForwardListen, inputForwardName:
 			content = m.viewForward()
 		case inputRenameSession, inputRenameNamespace, inputConnect:
 		}
@@ -2218,8 +2217,9 @@ func helpCommands(switchHint string) [][2]string {
 			"between: pick the machine, then the namespaces (space selects, tab starts a range for it)"},
 		{"/copy", "copy a file or folder to the machine of a connected namespace, or from it " +
 			"(shown once one is connected)"},
-		{"/forward-port", "forward a port, tcp and udp, to the machine of a connected namespace, or from it: " +
-			"a session listed in that namespace does it, and its screen says what the port carries"},
+		{"/forward-port", "forward a port, tcp and udp, to the machine of a connected namespace, or from it, " +
+			"picked from what listens there or typed: a session listed in that namespace does it, and its " +
+			"screen says what the port carries"},
 		{"/status", "show how many sessions run and how much disk they use"},
 		{"/service", "start the server at login, stop doing so, or see whether it does"},
 		{"/stop-server", "stop tm's server and leave; sessions keep running, and tm starts it again"},

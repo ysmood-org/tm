@@ -1,6 +1,6 @@
 // Package proc reads what the standard library can't tell about another
-// process — where in the file system it is working — and the login shell of
-// the user running tm.
+// process — where in the file system it is working, and which ports it
+// listens on (see Listeners) — and the login shell of the user running tm.
 package proc
 
 // ForegroundCwd is the working directory of whatever runs in the foreground of

@@ -107,6 +107,10 @@ const (
 	// namespace on another machine.
 	OpDirsKnown = "dirs.known"
 	OpDirsList  = "dirs.list"
+	// OpPortsList asks for the ports something listens on at namespace
+	// Args.NS's machine — this one, with none — each with the process that
+	// does (a []Port): what /forward-port lists to forward to.
+	OpPortsList = "ports.list"
 
 	OpStatus        = "status"
 	OpServerStop    = "server.stop"

@@ -5,11 +5,14 @@ package app_test
 import (
 	"io"
 	"net"
+	"os"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/ysmood/tm/pkg/proto"
 )
 
@@ -138,10 +141,11 @@ func (e *tmEnv) overUDP(addr, text string) string {
 }
 
 // forwardMenu runs /forward-port on a menu that is up, answering each of its
-// steps: the way — to the other machine, or from it —, the port to listen on,
-// where it goes, and the name. Each answer is typed once its prompt is up,
-// over what the prompt proposes. It returns the mark from which the terminal
-// shows the session that forwards.
+// steps: the way — to the other machine, or from it —, where the port goes,
+// typed as an address into the list of what listens there, the port to listen
+// on, and the name. Each answer is typed once its step is up, over what it
+// proposes. It returns the mark from which the terminal shows the session that
+// forwards.
 func (tm *term) forwardMenu(fromThere bool, listen, target, name string) int {
 	tm.Helper()
 
@@ -153,7 +157,15 @@ func (tm *term) forwardMenu(fromThere bool, listen, target, name string) int {
 		tm.send(keyDown)
 	}
 
-	for _, step := range [][2]string{{"listen on", listen}, {"Forward it to", target}, {"Name it:", name}} {
+	mark = tm.mark()
+	tm.write(keyEnter)
+	tm.mustFrom(mark, "forward to")
+
+	mark = tm.mark()
+	tm.write(target)
+	tm.mustFrom(mark, "as typed")
+
+	for _, step := range [][2]string{{"listen on", listen}, {"Name it:", name}} {
 		mark = tm.mark()
 		tm.write(keyEnter)
 		tm.mustFrom(mark, step[0])
@@ -165,6 +177,77 @@ func (tm *term) forwardMenu(fromThere bool, listen, target, name string) int {
 	tm.mustFrom(mark, enteredMsg)
 
 	return mark
+}
+
+// drewRow reports whether the terminal comes to draw a row that reads text
+// after mark, wherever the row was wrapped: what a row too long for the
+// terminal holds. hint is what the row has at the right of its first line,
+// which is then in the middle of what it reads.
+func (tm *term) drewRow(mark int, text, hint string) bool {
+	tm.Helper()
+
+	squash := strings.NewReplacer(hint, "", " ", "", "\r", "", "\n", "", "|", "")
+	drawn := func() string { return squash.Replace(ansi.Strip(tm.since(mark))) }
+
+	ok := gone(func() bool { return strings.Contains(drawn(), text) })
+	if !ok {
+		tm.Logf("never saw a row that reads %q; drawn since the mark: %q", text, drawn())
+	}
+
+	return ok
+}
+
+// /forward-port lists what listens on the machine the port goes to, each
+// port with the command line of its process, and forwards to the one picked:
+// the same port is proposed to listen on.
+func TestForwardPortListsWhatListens(t *testing.T) {
+	a, b, addr := sharedPair(t)
+
+	a.E(a.client().RenameNamespace(a.ns, lab))
+
+	_, err := b.client().Connect(addr)
+	b.E(err)
+
+	// The other machine is this one, in a test, and what listens there is
+	// this process.
+	port, target := b.freePort(), a.echoPort()
+	_, there, err := net.SplitHostPort(target)
+	b.E(err)
+
+	tm := b.start()
+	tm.must(menuRow)
+
+	mark := tm.mark()
+	tm.write("/forward-port" + keyEnter)
+	tm.mustFrom(mark, "port:")
+
+	mark = tm.mark()
+	tm.write(keyEnter)
+	tm.mustFrom(mark, "forward to, on "+lab)
+
+	// Its port finds the row, which names this process: the test's binary.
+	tm.send(there)
+	b.True(tm.drewRow(mark, there+filepath.Dir(os.Args[0]), "tcp udp"))
+
+	mark = tm.mark()
+	tm.write(keyEnter)
+	tm.mustFrom(mark, "listen on here")
+	tm.mustFrom(mark, "127.0.0.1:"+there)
+	tm.mustFrom(mark, "localhost:"+there+" on "+lab)
+
+	// The same port is taken here, in a test: another is typed.
+	tm.send(port)
+
+	mark = tm.mark()
+	tm.write(keyEnter)
+	tm.mustFrom(mark, "Name it:")
+
+	mark = tm.mark()
+	tm.write(keyEnter)
+	tm.mustFrom(mark, "forwarding "+port+" here -> localhost:"+there+" on "+lab)
+	tm.mustFrom(mark, "tcp: listening on "+port)
+
+	b.Eq(b.overTCP(port, "hello"), "hello")
 }
 
 // A port of this machine is forwarded to the machine of a connected

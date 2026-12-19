@@ -12,14 +12,19 @@ import (
 // the background and lists what it has heard: each answer is kept for as long
 // as the menu is open, and a directory asked about once is browsed and
 // filtered from there, with no wait for a key.
+//
+// /forward-port asks the same way what listens on a machine, this one too:
+// finding out takes a moment anywhere (see showForwardTargets).
 
 // farAsk is one question to another machine: what the directory dir of
 // namespace ns's machine holds, or — known — which directories its user goes
-// to often.
+// to often, or — ports — what listens there, which is asked of this machine
+// too, with no namespace.
 type farAsk struct {
 	ns    string
 	dir   string
 	known bool
+	ports bool
 }
 
 // farAnswer is what is known of a farAsk: nothing until it is done, then what
@@ -29,6 +34,7 @@ type farAnswer struct {
 	err   error
 	dirs  proto.Dirs
 	list  proto.DirList
+	ports []proto.Port
 	asked bool
 }
 
@@ -69,6 +75,10 @@ func (f *farDirs) peek(ask farAsk) farAnswer {
 	return farAnswer{}
 }
 
+// forget drops what is known of ask, so it is asked again: what listens on a
+// machine changes.
+func (f *farDirs) forget(ask farAsk) { delete(f.answers, ask) }
+
 // retry forgets the questions that failed, so the picker opening now asks
 // them again: the other machine may be back.
 func (f *farDirs) retry() {
@@ -81,10 +91,11 @@ func (f *farDirs) retry() {
 
 // farMsg carries the answer to a farAsk back into the menu.
 type farMsg struct {
-	ask  farAsk
-	dirs proto.Dirs
-	list proto.DirList
-	err  error
+	ask   farAsk
+	dirs  proto.Dirs
+	list  proto.DirList
+	ports []proto.Port
+	err   error
 }
 
 // send is the command that asks what has yet to be asked, or nil.
@@ -99,9 +110,12 @@ func (f *farDirs) send(api client.API) tea.Cmd {
 		cmds = append(cmds, func() tea.Msg {
 			msg := farMsg{ask: ask}
 
-			if ask.known {
+			switch {
+			case ask.ports:
+				msg.ports, msg.err = api.Ports(ask.ns)
+			case ask.known:
 				msg.dirs, msg.err = api.KnownDirs(ask.ns)
-			} else {
+			default:
 				msg.list, msg.err = api.ListDir(ask.ns, ask.dir)
 			}
 
@@ -114,16 +128,23 @@ func (f *farDirs) send(api client.API) tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-// onFar takes the answer to a question the directory picker asked, and lists
-// it when that picker is still the one open. While Tab steps through the rows
-// they stay as they are; what was learned is there for the next query.
+// onFar takes the answer to a question a picker asked, and lists it when
+// that picker is still the one open. While Tab steps through the directory
+// picker's rows they stay as they are; what was learned is there for the next
+// query.
 func (m Model) onFar(msg farMsg) (tea.Model, tea.Cmd) {
 	a := m.far.answers[msg.ask]
 	if a == nil {
 		return m, nil
 	}
 
-	a.done, a.err, a.dirs, a.list = true, msg.err, msg.dirs, msg.list
+	a.done, a.err, a.dirs, a.list, a.ports = true, msg.err, msg.dirs, msg.list, msg.ports
+
+	if msg.ask.ports {
+		m.onPorts(msg)
+
+		return m, nil
+	}
 
 	if m.mode != modePick || !m.dirPicking() || m.dirNS != msg.ask.ns || m.tabbing {
 		return m, nil

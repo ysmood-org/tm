@@ -82,8 +82,9 @@ func (r *remote) await() (*client.Client, error) {
 }
 
 // errTooOld stands in for errOutOfScope from a machine whose tm doesn't know
-// a request this file makes: that is how such a tm refuses what it doesn't
-// let a machine it shares with do.
+// a request this file makes, or the one for what listens on it (see
+// forward): that is how such a tm refuses what it doesn't let a machine it
+// shares with do.
 var errTooOld = errors.New("tm there is too old for this: run /self-upgrade there")
 
 // newer makes a refusal by an older tm of a request it doesn't know say so.

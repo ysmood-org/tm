@@ -482,13 +482,26 @@ other. It is listed once a namespace of another machine is connected, and asks, 
 
 1. Which way: `from here to devbox` listens here and reaches an address from `devbox`, as
    `ssh -L` does; `from devbox to here` listens there and reaches one from here, as `ssh -R`.
-2. The port to listen on. `8080` listens on that machine's loopback address, so only that machine
-   reaches it; `:8080` listens on every address it has, and `10.0.0.5:8080` on that one.
-3. Where it goes: `localhost` and the same port unless you type another, a `host:port` the
-   reaching machine can connect to.
+2. Where it goes: a list of the ports something listens on at the machine that reaches it, each
+   with the command line of its process and whether it takes tcp, udp or both. Typing narrows it
+   by either — `node`, `30` — and a port typed in full is that port's row. Or type what isn't
+   listed: a port of that machine, or a `host:port` it can connect to.
+3. The port to listen on: the same port unless you type another. `8080` listens on that machine's
+   loopback address, so only that machine reaches it; `:8080` listens on every address it has,
+   and `10.0.0.5:8080` on that one.
 4. A name, proposed from the two ports: `8080 -> devbox:3000`.
 
 `esc` goes back a step, with what was answered there.
+
+- The list is what the reaching machine's tm sees when the step opens, asked for again each time
+  it does: on Linux every port, with the process of those the user's own processes listen on; on
+  macOS the ports of the user's own processes alone, the others being root's to see. A port
+  listened on at every address or at the loopback one goes to `localhost`, one listened on at a
+  single other address to that address. A port is listed once however many sockets and processes
+  take it, with the process started first; one too long a command line has its middle left out.
+  Of UDP, the sockets bound to a port and connected to nothing are listed, after the ports that
+  take TCP. A machine that can't say — its tm is from before the list — is said to, and the
+  address is typed.
 
 - What forwards is a session, listed among that namespace's — and in `*` — with what it forwards
   where the others show their directory. It is the one session there that runs on this machine: in

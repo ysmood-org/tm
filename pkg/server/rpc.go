@@ -174,15 +174,17 @@ func (s *Server) handleServer(op string, a proto.Args, scope string) (res any, o
 	return res, true, err
 }
 
-// handleDirs carries out the requests about this machine's directories,
-// which another machine's directory picker makes, reporting ok=false for any
-// other.
+// handleDirs carries out the requests about this machine's directories and
+// about what listens on it, which another machine's pickers make, reporting
+// ok=false for any other.
 func (s *Server) handleDirs(op string, a proto.Args) (res any, ok bool, err error) {
 	switch op {
 	case proto.OpDirsKnown:
 		res, err = s.core.KnownDirs(a.NS)
 	case proto.OpDirsList:
 		res, err = s.core.ListDir(a.NS, a.Cwd)
+	case proto.OpPortsList:
+		res, err = s.core.Ports(a.NS)
 	default:
 		return nil, false, nil
 	}
@@ -248,7 +250,7 @@ func (s *Server) narrow(op string, a *proto.Args, scope string) error {
 		return nil
 	case proto.OpNamespacesLetIn:
 		return s.narrowLetIn(a, scope)
-	case proto.OpStatus, proto.OpSessionsList, proto.OpDirsKnown, proto.OpDirsList:
+	case proto.OpStatus, proto.OpSessionsList, proto.OpDirsKnown, proto.OpDirsList, proto.OpPortsList:
 		a.NS = scope
 
 		return nil

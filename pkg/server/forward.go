@@ -5,6 +5,7 @@ import (
 	"net"
 	"sync/atomic"
 
+	"github.com/ysmood/tm/pkg/client"
 	"github.com/ysmood/tm/pkg/proto"
 )
 
@@ -18,7 +19,7 @@ func forwardTarget(op string, a proto.Args) string {
 			return a.Create.NS
 		}
 	case proto.OpSessionsList, proto.OpSessionsGet, proto.OpSessionsPropose, proto.OpSessionsRename,
-		proto.OpSessionsKill, proto.OpSessionsClear, proto.OpDirsKnown, proto.OpDirsList:
+		proto.OpSessionsKill, proto.OpSessionsClear, proto.OpDirsKnown, proto.OpDirsList, proto.OpPortsList:
 		return a.NS
 	}
 
@@ -78,13 +79,28 @@ func (s *Server) forward(op string, a proto.Args) (res any, ok bool, err error) 
 		}
 	case proto.OpSessionsClear:
 		_, err = timed(func() (any, error) { return nil, c.ClearHistory(a.NS, a.ID) })
+	case proto.OpDirsKnown, proto.OpDirsList, proto.OpPortsList:
+		res, err = forwardLook(c, op, a)
+	}
+
+	return res, true, err
+}
+
+// forwardLook relays the requests a picker makes to look at the machine of
+// a remote namespace, whose server c reaches: at its directories, and at what
+// listens on it.
+func forwardLook(c *client.Client, op string, a proto.Args) (res any, err error) {
+	switch op {
 	case proto.OpDirsKnown:
 		res, err = timed(func() (proto.Dirs, error) { return c.KnownDirs(a.NS) })
 	case proto.OpDirsList:
 		res, err = timed(func() (proto.DirList, error) { return c.ListDir(a.NS, a.Cwd) })
+	case proto.OpPortsList:
+		res, err = timed(func() ([]proto.Port, error) { return c.Ports(a.NS) })
+		err = newer(err)
 	}
 
-	return res, true, err
+	return res, err
 }
 
 // forwardsPort reports whether request op is about a session of this machine
