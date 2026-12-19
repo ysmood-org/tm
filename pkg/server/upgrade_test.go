@@ -33,6 +33,16 @@ func (f *fakeUpgrader) Upgrade(context.Context) (string, string, error) {
 	return f.from, f.to, f.err
 }
 
+// upgradesWith has e's server install releases with u. The server reads what
+// it installs with under upgradeMu, and a request it has answered may still be
+// on its way out of there when the test goes on.
+func (e *shareEnv) upgradesWith(u Upgrader) {
+	e.srv.upgradeMu.Lock()
+	defer e.srv.upgradeMu.Unlock()
+
+	e.srv.upgrader = u
+}
+
 // A machine has another upgrade its tm through a namespace it connected from
 // it, and one further on through the machines between: that machine installs
 // the latest release and restarts its server from it, and no other does. One
@@ -49,12 +59,12 @@ func TestUpgradeMachine(t *testing.T) {
 	_, err := w.c.UpgradeMachine([]string{hub.ID})
 	w.Has(err.Error(), "tm there can't upgrade itself")
 
-	x.srv.upgrader = &fakeUpgrader{err: upgrade.ErrDevBuild}
+	x.upgradesWith(&fakeUpgrader{err: upgrade.ErrDevBuild})
 
 	_, err = w.c.UpgradeMachine([]string{hub.ID})
 	w.Has(err.Error(), "tm there isn't a release build")
 
-	x.srv.upgrader = &fakeUpgrader{err: errors.New("download v1.1.0: no route")}
+	x.upgradesWith(&fakeUpgrader{err: errors.New("download v1.1.0: no route")})
 
 	_, err = w.c.UpgradeMachine([]string{hub.ID})
 	w.Has(err.Error(), "no route")
@@ -62,7 +72,7 @@ func TestUpgradeMachine(t *testing.T) {
 
 	// On the latest release already: nothing restarts.
 	latest := &fakeUpgrader{from: relNew, to: relNew}
-	x.srv.upgrader = latest
+	x.upgradesWith(latest)
 
 	up, err := w.c.UpgradeMachine([]string{hub.ID})
 	w.E(err)
@@ -71,7 +81,7 @@ func TestUpgradeMachine(t *testing.T) {
 
 	// Two machines away: y upgrades and restarts, x and w don't.
 	far := &fakeUpgrader{from: relOld, to: relNew}
-	y.srv.upgrader = far
+	y.upgradesWith(far)
 
 	up, err = w.c.UpgradeMachine([]string{hub.ID, yard.ID})
 	w.E(err)
@@ -94,7 +104,7 @@ func TestUpgradeMachineOnce(t *testing.T) {
 	x := setupShare(t)
 
 	up := &fakeUpgrader{from: relOld, to: relNew}
-	x.srv.upgrader = up
+	x.upgradesWith(up)
 
 	var wg sync.WaitGroup
 

@@ -29,7 +29,9 @@ func TestRemoteUpgradeDevBuild(t *testing.T) {
 	tm.write("/remote-upgrade" + keyEnter)
 	tm.mustFromRemote(mark, "[tm did not upgrade ")
 	tm.mustFrom(mark, "rack @ ")
-	tm.mustFrom(mark, "isn't a release build")
+	// After the machine's name, which is as long as that of the machine the
+	// test runs on: on the next row, or over two.
+	tm.mustWrapped("isn't a release build")
 	tm.mustScreen("upgraded tm on no machine, 1 not upgraded")
 
 	// x's server was left running: its session is still listed.

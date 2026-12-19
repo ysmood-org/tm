@@ -19,6 +19,21 @@ func (tm *term) mustScreen(want string) {
 	tm.Desc("the screen must show %q: %q", want, screen).Has(screen, want)
 }
 
+// mustWrapped is mustScreen for text that may go over several rows, as a
+// notice does whose line is longer than the terminal is wide — one that names
+// a machine, whose name is as long as it is: it is looked for with the rows
+// joined, and without the spaces, which a row doesn't end with on a screen.
+func (tm *term) mustWrapped(want string) {
+	tm.Helper()
+
+	squash := strings.NewReplacer(" ", "", "\n", "")
+	shown := func(v *vt) string { return squash.Replace(v.visible()) }
+	want = squash.Replace(want)
+
+	screen := shown(tm.waitScreen(func(v *vt) bool { return strings.Contains(shown(v), want) }))
+	tm.Desc("the screen must show %q, on however many rows: %q", want, screen).Has(screen, want)
+}
+
 // startInNS runs tm in namespace ns, as TM_NAMESPACE picks it.
 func (e *tmEnv) startInNS(ns string) *term {
 	e.Helper()
