@@ -577,12 +577,15 @@ func (m Model) waitEvent() tea.Cmd {
 }
 
 // Close stops the menu waiting for change events, once its program has
-// returned. The events come on the API's one channel, which every menu tm opens
-// reads in turn, and Bubble Tea leaves a command running when its program
-// quits: without this, the wait of a menu that was left for a session would
-// take the next event from the menu opened after it, which would then miss the
-// change — a session that ended while attached, say.
+// returned, and tells the server it shows no namespace any more. The events
+// come on the API's one channel, which every menu tm opens reads in turn, and
+// Bubble Tea leaves a command running when its program quits: without this,
+// the wait of a menu that was left for a session would take the next event
+// from the menu opened after it, which would then miss the change — a session
+// that ended while attached, say.
 func (m Model) Close() {
+	m.watch("")
+
 	if m.closed == nil {
 		return
 	}
@@ -816,12 +819,22 @@ func (m *Model) sessionDir(s proto.Session) string {
 
 // showMenu returns to the main command/session list.
 func (m *Model) showMenu() {
+	m.watch(m.ns)
 	m.namespaces()
 	m.refreshCurrent()
 	m.mode = modePick
 	m.pickFor = pickMenu
 	m.pick.setItems(m.menuItems())
 	m.pick.setNarrow(commandsOnly)
+}
+
+// watch tells the server which namespace the menu shows, ns, or "" that it
+// shows none any more (see Close): a namespace of another machine stays
+// connected while a menu shows it, and is let go a while after.
+func (m *Model) watch(ns string) {
+	if sub, ok := m.api.(client.Subscriber); ok {
+		sub.Watch(ns)
+	}
 }
 
 // commandsOnly narrows the main menu to its commands once the query starts

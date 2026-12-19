@@ -62,7 +62,7 @@ func (r *remote) await() (*client.Client, error) {
 	for {
 		r.mu.Lock()
 		// With no state yet it is between two connections.
-		c, connecting := r.c, r.state == "" || r.state == proto.StateConnecting
+		c, connecting := r.c, r.state == "" || r.state == proto.StateConnecting || r.state == proto.StateIdle
 		r.mu.Unlock()
 
 		if c != nil {

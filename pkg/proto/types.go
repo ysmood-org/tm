@@ -85,6 +85,9 @@ const (
 	StateConnecting = "connecting"
 	// StateOffline: a remote namespace can't be reached.
 	StateOffline = "offline"
+	// StateIdle: a remote namespace isn't connected, as nothing needs it: it
+	// connects when something does.
+	StateIdle = "idle"
 )
 
 // Machine is a machine as it tells of itself to one that would pass

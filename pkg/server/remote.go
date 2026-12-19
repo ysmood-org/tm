@@ -23,7 +23,8 @@ const (
 	// remoteTimeout bounds a request forwarded to a remote namespace, so an
 	// unreachable one fails the request instead of hanging the menu.
 	remoteTimeout = 10 * time.Second
-	// remoteCheck is how often a connected remote namespace is checked on.
+	// remoteCheck is how often a connected remote namespace is checked on:
+	// whether it is still needed, and, while a menu shows it, what it holds.
 	remoteCheck = 15 * time.Second
 	// remoteIdle is how long a remote namespace's tunnel stays up with nothing
 	// using it: no open menu, no attached terminal.
@@ -140,7 +141,7 @@ func (s *Server) use(r *remote) {
 
 	if start {
 		r.running = true
-		if r.state == "" {
+		if r.state == "" || r.state == proto.StateIdle {
 			r.state = proto.StateConnecting
 		}
 	}
@@ -150,7 +151,79 @@ func (s *Server) use(r *remote) {
 		go s.watchRemote(r)
 	}
 
-	r.dialAhead()
+	s.spare(r)
+}
+
+// watch notes that the menu of the client on rpc stream c shows namespace ns
+// — proto.AllNamespaces for every one, "" for no menu. A namespace of another
+// machine stays connected while a menu shows it; the one it showed before is
+// needed no more, from now.
+func (s *Server) watch(c *proto.Conn, ns string) {
+	s.mu.Lock()
+	before := s.views[c]
+
+	if ns == "" {
+		delete(s.views, c)
+	} else {
+		s.views[c] = ns
+	}
+	s.mu.Unlock()
+
+	if before != ns {
+		s.unshown(before)
+	}
+}
+
+// shown reports whether a menu shows remote namespace id: that one itself
+// when only is set, otherwise among every namespace too, in the "*" view.
+func (s *Server) shown(id string, only bool) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for _, ns := range s.views {
+		if ns == id || (ns == proto.AllNamespaces && !only) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// unshown is told that a menu no longer shows namespace ns, or every one for
+// proto.AllNamespaces: the namespaces of other machines among them count as
+// used until now, so they stay connected for idleAfter from here. The stream
+// dialed ahead stays too — the menu may have closed to attach with it — but
+// no other is dialed in its place (see spare).
+func (s *Server) unshown(ns string) {
+	if ns == "" {
+		return
+	}
+
+	s.mu.Lock()
+
+	var left []*remote
+
+	for id, r := range s.remotes {
+		if ns == id || ns == proto.AllNamespaces {
+			left = append(left, r)
+		}
+	}
+	s.mu.Unlock()
+
+	for _, r := range left {
+		r.mu.Lock()
+		r.lastUse = time.Now()
+		r.mu.Unlock()
+	}
+}
+
+// spare has a stream dialed ahead for remote namespace r (see dialAhead),
+// while a menu shows that namespace: its next attach is what the stream is
+// for. Not in the "*" view, which would keep one open to every namespace.
+func (s *Server) spare(r *remote) {
+	if s.shown(r.id, true) {
+		r.dialAhead()
+	}
 }
 
 // dialAhead has a spare stream dialed, when the namespace is connected and has
@@ -383,7 +456,7 @@ func (s *Server) watchRemote(r *remote) {
 		r.c = c
 		r.mu.Unlock()
 
-		r.dialAhead()
+		s.spare(r)
 
 		stop := s.followRemote(r, c)
 
@@ -414,7 +487,7 @@ func (s *Server) followRemote(r *remote, c *client.Client) (stop bool) {
 		return false
 	}
 
-	tick := time.NewTicker(remoteCheck)
+	tick := time.NewTicker(s.checkEvery)
 	defer tick.Stop()
 
 	for {
@@ -429,7 +502,12 @@ func (s *Server) followRemote(r *remote, c *client.Client) (stop bool) {
 			}
 		case <-tick.C:
 			if s.idle(r) {
-				s.setRemoteState(r, "")
+				s.setRemoteState(r, proto.StateIdle)
+
+				// The client first: one that lost its stream to the tunnel
+				// closing would dial again, through a tunnel made anew, which
+				// nothing would close.
+				_ = c.Close()
 
 				r.mu.Lock()
 				r.closeTunnel()
@@ -438,7 +516,14 @@ func (s *Server) followRemote(r *remote, c *client.Client) (stop bool) {
 				return true
 			}
 
-			if s.refreshRemote(r, c) != nil {
+			// What it holds is asked only for a menu to show: a change comes as
+			// an event anyway. For one no menu shows, the stream's own
+			// keep-alive says whether it is still there.
+			if s.shown(r.id, false) {
+				if s.refreshRemote(r, c) != nil {
+					return false
+				}
+			} else if !c.Alive() {
 				return false
 			}
 		case <-r.closed:
@@ -476,17 +561,17 @@ func (s *Server) remoteBye(r *remote, reason string) (stop bool) {
 	return true
 }
 
-// idle reports whether nothing has needed r for remoteIdle: no menu open, no
-// terminal attached through it, no request.
+// idle reports whether nothing has needed r for idleAfter: no menu shows it,
+// no terminal is attached through it, and no request was about it.
 func (s *Server) idle(r *remote) bool {
-	s.mu.Lock()
-	subs := len(s.subs)
-	s.mu.Unlock()
+	if s.shown(r.id, false) {
+		return false
+	}
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	return subs == 0 && r.attaches == 0 && time.Since(r.lastUse) > remoteIdle
+	return r.attaches == 0 && time.Since(r.lastUse) > s.idleAfter
 }
 
 // wait sleeps for d, reporting false if r was dropped or the server is
@@ -665,7 +750,7 @@ func (s *Server) remoteState(id string) string {
 	s.mu.Unlock()
 
 	if r == nil {
-		return ""
+		return proto.StateIdle
 	}
 
 	r.mu.Lock()
@@ -729,7 +814,7 @@ func (r *remote) client() (*client.Client, error) {
 	defer r.mu.Unlock()
 
 	if r.c == nil {
-		if r.state == "" || r.state == proto.StateConnecting {
+		if r.state == "" || r.state == proto.StateConnecting || r.state == proto.StateIdle {
 			return nil, errors.New("namespace " + r.ns.Name + " is connecting")
 		}
 

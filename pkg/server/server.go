@@ -33,8 +33,10 @@ type Server struct {
 	mu sync.Mutex
 	// streams is every open client stream, so stopping can say Bye on each.
 	streams map[*proto.Conn]struct{}
-	// subs is the rpc streams that subscribed to events.
-	subs map[*proto.Conn]struct{}
+	// subs is the rpc streams that subscribed to events, and views the
+	// namespace the menu of the client on an rpc stream shows (see watch).
+	subs  map[*proto.Conn]struct{}
+	views map[*proto.Conn]string
 	// workers is the control connection to each session's worker, by id.
 	workers map[string]*proto.Conn
 	// incompatible is the sessions whose worker speaks another worker protocol.
@@ -46,6 +48,11 @@ type Server struct {
 	// window is how long a shared namespace lets the next machine in, from when
 	// its address is shown: letInWindow, but tests can't wait that long.
 	window time.Duration
+	// idleAfter is how long a namespace of another machine stays connected
+	// with nothing needing it, and checkEvery how often that is looked at:
+	// remoteIdle and remoteCheck, but tests can't wait that long.
+	idleAfter  time.Duration
+	checkEvery time.Duration
 	// remotes is each remote namespace being followed, by id (see remote.go).
 	remotes map[string]*remote
 	// offered is the keys this machine made for namespaces another would
@@ -150,10 +157,13 @@ func New(core *Core) *Server {
 		access:       func() proto.Access { return proto.Access{} },
 		streams:      map[*proto.Conn]struct{}{},
 		subs:         map[*proto.Conn]struct{}{},
+		views:        map[*proto.Conn]string{},
 		workers:      map[string]*proto.Conn{},
 		incompatible: map[string]bool{},
 		shares:       map[string]*share{},
 		window:       letInWindow,
+		idleAfter:    remoteIdle,
+		checkEvery:   remoteCheck,
 		remotes:      map[string]*remote{},
 		terms:        map[string]*terms{},
 		stopped:      make(chan struct{}),
@@ -533,14 +543,20 @@ func (s *Server) addStream(c *proto.Conn, scope string) bool {
 
 func (s *Server) dropStream(c *proto.Conn, scope string) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 
 	delete(s.streams, c)
+
 	delete(s.subs, c)
+
+	shown := s.views[c]
+	delete(s.views, c)
 
 	if sh := s.shares[scope]; sh != nil {
 		delete(sh.streams, c)
 	}
+	s.mu.Unlock()
+
+	s.unshown(shown)
 }
 
 // broadcast pushes ev to every subscribed rpc stream.

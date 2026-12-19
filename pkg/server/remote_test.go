@@ -288,10 +288,14 @@ func (e *shareEnv) history(ns, id string) string {
 	return string(all)
 }
 
-// A stream to a remote namespace opens on a connection dialed ahead of it, and
-// has the next one dialed; one that died while it waited costs only a retry.
+// A stream to a remote namespace a menu shows opens on a connection dialed
+// ahead of it, and has the next one dialed; one that died while it waited
+// costs only a retry.
 func TestRemoteStreamUsesSpare(t *testing.T) {
 	_, b, ns := connected(t, "what the session printed\n")
+
+	// A stream is dialed ahead for a menu that shows the namespace.
+	b.c.Watch(ns)
 
 	first := b.spare(ns, nil)
 	b.Eq(b.history(ns, "w1"), "what the session printed\n")
@@ -307,4 +311,111 @@ func TestRemoteStreamUsesSpare(t *testing.T) {
 	// A refusal is the remote server's answer, not a dead connection.
 	_, err := b.c.History(ns, "nope")
 	b.Err(err)
+}
+
+// held is what e's server holds of remote namespace ns: whether its tunnel is
+// up, whether a stream is dialed ahead, and the sessions it last heard of.
+func (e *shareEnv) held(ns string) (tunnel, spare bool, sessions int) {
+	e.srv.mu.Lock()
+	r := e.srv.remotes[ns]
+	e.srv.mu.Unlock()
+
+	if r == nil {
+		return false, false, 0
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return r.tun != nil, r.spare != nil, len(r.sessions)
+}
+
+// stays checks that remote namespace ns keeps state for longer than it takes
+// one that nothing needs to be let go.
+func (e *shareEnv) stays(ns, state string) {
+	e.Helper()
+
+	for until := time.Now().Add(3 * e.srv.idleAfter); time.Now().Before(until); time.Sleep(e.srv.checkEvery) {
+		e.Eq(e.stateOf(ns), state)
+	}
+}
+
+// A namespace of another machine costs what a menu needs of it only while one
+// shows it: it stays connected, is asked what it holds, and has a stream
+// dialed ahead. Once none does it is let go after a while, tunnel and all, and
+// comes back when it is used — then without the asking and the stream, and
+// only for a while. The "*" view shows every namespace, with no stream dialed
+// ahead to each.
+func TestRemoteIdle(t *testing.T) {
+	a := setupShare(t)
+	b := a.second(t)
+	b.srv.idleAfter, b.srv.checkEvery = 300*time.Millisecond, 50*time.Millisecond
+
+	work := a.work()
+	ns := work.ID
+
+	addr, err := a.c.ShareNamespace(ns)
+	a.E(err)
+
+	b.c.Watch(ns)
+
+	_, err = b.c.Connect(addr)
+	b.E(err)
+
+	connected := func() bool { return b.stateOf(ns) == "" }
+	save := func(id string) { a.E(a.st.SaveSession(store.Session{ID: id, Name: id, Namespace: ns})) }
+
+	// Shown: it stays, and what changed there with no event to say so is
+	// found by asking.
+	b.eventually("the namespace is connected", connected)
+	b.spare(ns, nil)
+	b.stays(ns, "")
+
+	save("w1")
+	b.eventually("the session is found by asking", func() bool {
+		_, _, sessions := b.held(ns)
+
+		return sessions == 1
+	})
+
+	// Not shown any more: it is let go, though the client is still there.
+	b.c.Watch("")
+	b.eventually("the namespace is let go", func() bool {
+		tunnel, spare, _ := b.held(ns)
+
+		return b.stateOf(ns) == proto.StateIdle && !tunnel && !spare
+	})
+	b.stays(ns, proto.StateIdle)
+
+	// Used, it comes back, but isn't asked what it holds, has no stream
+	// dialed ahead, and is let go again.
+	_, err = b.c.Sessions(ns)
+	b.E(err)
+	b.eventually("the namespace is connected again", connected)
+
+	save("w2")
+	b.eventually("the namespace is let go again", func() bool { return b.stateOf(ns) == proto.StateIdle })
+
+	_, spare, sessions := b.held(ns)
+	b.False(spare)
+	b.Eq(sessions, 1)
+
+	// The "*" view shows it too: it stays, without a stream dialed ahead.
+	b.c.Watch(proto.AllNamespaces)
+
+	_, err = b.c.Sessions(proto.AllNamespaces)
+	b.E(err)
+	b.eventually("the namespace is connected for the * view", connected)
+	b.stays(ns, "")
+
+	_, spare, _ = b.held(ns)
+	b.False(spare)
+
+	// A client that is gone shows nothing.
+	b.E(b.c.Close())
+	b.eventually("the namespace is let go with the client", func() bool {
+		tunnel, _, _ := b.held(ns)
+
+		return !tunnel
+	})
 }

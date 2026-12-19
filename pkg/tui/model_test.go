@@ -1489,3 +1489,43 @@ func TestModelCommandLabelColor(t *testing.T) {
 	g.Has(view, styles().item.Render("/rename-session"))
 	g.Has(view, styles().dim.Render("rename a session"))
 }
+
+// watchingAPI is an API that is told which namespace the menu shows, as a
+// server is, and keeps what it was told.
+type watchingAPI struct {
+	fakeAPI
+
+	shown *[]string
+}
+
+func (watchingAPI) Events() <-chan proto.Event { return nil }
+func (w watchingAPI) Watch(ns string)          { *w.shown = append(*w.shown, ns) }
+
+// The menu tells the server which namespace it shows, as it changes, and
+// that it shows none once it is closed: that is what keeps a namespace of
+// another machine connected. One nothing needs is marked dim, and says no
+// more: it connects when picked.
+func TestModelWatchesNamespace(t *testing.T) {
+	g := got.T(t)
+
+	st := newStore(g, t)
+	g.E(st.SaveNamespace(store.Namespace{ID: nsFar, Name: nsFar, Remote: &store.Remote{Host: devbox}}))
+
+	var shown []string
+
+	m := New(watchingAPI{fakeAPI: newAPI(st), shown: &shown})
+	g.Eq(shown[len(shown)-1], nsDefault)
+
+	m = m.WithNamespace(nsFar)
+	g.Eq(shown[len(shown)-1], nsFar)
+
+	m = m.WithNamespace(proto.AllNamespaces)
+	g.Eq(shown[len(shown)-1], proto.AllNamespaces)
+
+	m.Close()
+	g.Eq(shown[len(shown)-1], "")
+
+	idle := proto.Namespace{ID: nsFar, Name: nsFar, State: proto.StateIdle, Remote: &proto.Remote{Host: devbox}}
+	g.Eq(markOf(idle), markConnecting)
+	g.Eq(nsHint(idle), "@ "+devbox)
+}

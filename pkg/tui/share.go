@@ -253,7 +253,8 @@ func (m Model) nsByID(id string) (proto.Namespace, bool) {
 // remoteMark is the mark a namespace on another machine is shown with, before
 // its name or its machine's: "@", green while the machine is connected, and a
 // dim "x" in its place while it can't be reached. Until that is known — the
-// connection is coming up — the "@" is dim.
+// connection is coming up, or was let go, as nothing needed it — the "@" is
+// dim.
 type remoteMark int
 
 const (
@@ -271,7 +272,7 @@ func markOf(n proto.Namespace) remoteMark {
 		return markNone
 	case n.State == "":
 		return markOnline
-	case n.State == proto.StateConnecting:
+	case n.State == proto.StateConnecting, n.State == proto.StateIdle:
 		return markConnecting
 	default:
 		return markOffline
@@ -328,7 +329,9 @@ func nsNote(n proto.Namespace) string {
 		parts = append(parts, "shared")
 	}
 
-	if n.State != "" {
+	// One that isn't connected because nothing needs it has nothing to say:
+	// it connects when picked.
+	if n.State != "" && n.State != proto.StateIdle {
 		parts = append(parts, n.State)
 	}
 

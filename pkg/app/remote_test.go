@@ -147,8 +147,8 @@ func TestAllSessionsViewShowsRemote(t *testing.T) {
 }
 
 // When the sharing machine's server crashes, the namespace shows offline on the
-// other machine, and comes back once the server does — its worker restarts it
-// with the same address.
+// other machine, where a menu shows it, and comes back once the server does —
+// its worker restarts it with the same address.
 func TestRemoteServerCrash(t *testing.T) {
 	if testing.Short() {
 		t.Skip("waits out a dead tunnel")
@@ -158,6 +158,10 @@ func TestRemoteServerCrash(t *testing.T) {
 
 	far, err := b.client().Connect(addr)
 	b.E(err)
+
+	// A menu shows the namespace: that is what has its server asked, and the
+	// answer missed. One nothing shows comes back without a word.
+	b.client().Watch(far.ID)
 
 	b.True(gone(func() bool {
 		list, _ := b.client().Sessions(far.ID)

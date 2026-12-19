@@ -104,23 +104,12 @@ func (s *Server) handle(c *proto.Conn, req proto.Request, scope string) (any, er
 		}
 	}
 
-	switch req.Op {
-	case proto.OpSubscribe:
-		s.mu.Lock()
-		s.subs[c] = struct{}{}
-		s.mu.Unlock()
-
+	if s.handleStream(c, req.Op, a) {
 		return true, nil
-	case proto.OpNamespacesList:
+	}
+
+	if req.Op == proto.OpNamespacesList {
 		return s.namespaces(scope)
-	case proto.OpSessionsHold:
-		s.hold(a.ID, c)
-
-		return true, nil
-	case proto.OpSessionsRelease:
-		s.release(a.ID, c)
-
-		return true, nil
 	}
 
 	if res, ok, err := s.handleServer(req.Op, a, scope); ok {
@@ -139,6 +128,28 @@ func (s *Server) handle(c *proto.Conn, req proto.Request, scope string) (any, er
 	s.noteCreated(scope, req.Op, a, err)
 
 	return res, err
+}
+
+// handleStream carries out the requests that are about the rpc stream c
+// they come on — what it is sent, and what the client on it shows or runs
+// inside — reporting false for any other.
+func (s *Server) handleStream(c *proto.Conn, op string, a proto.Args) bool {
+	switch op {
+	case proto.OpSubscribe:
+		s.mu.Lock()
+		s.subs[c] = struct{}{}
+		s.mu.Unlock()
+	case proto.OpWatch:
+		s.watch(c, a.NS)
+	case proto.OpSessionsHold:
+		s.hold(a.ID, c)
+	case proto.OpSessionsRelease:
+		s.release(a.ID, c)
+	default:
+		return false
+	}
+
+	return true
 }
 
 // handleServer carries out the requests about the server itself, from a

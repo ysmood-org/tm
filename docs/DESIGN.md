@@ -381,16 +381,26 @@ breaks a copy picked up are ignored).
 
 A connected namespace is listed in `/use-namespace` with the machine it lives on, e.g.
 `work  @ devbox`, and its address is kept, in a file only you can read, until you drop it. The `@`
-is green while that machine is connected, and a dim `x` stands in its place while it can't be
-reached; a namespace's name in the header, and in the `*` view, is marked the same way.
+is green while that machine is connected, dim while it isn't — nothing needs it, or the connection
+is coming up — and a dim `x` stands in its place while it can't be reached; a namespace's name in
+the header, and in the `*` view, is marked the same way.
 
-- The server keeps one connection to each such namespace for every `tm` you open, so the menu shows
-  its sessions at once and updates as they change.
+- The server keeps one connection to such a namespace for every `tm` you open, so the menu shows
+  its sessions at once and updates as they change. It keeps it only while it is needed: while a
+  menu shows the namespace — each menu tells the server which it shows — or a terminal is attached
+  to a session of it, and for five minutes after. Then the connection is let go, tunnel and all,
+  and comes back, in about a second, when the namespace is picked or used again. So a hundred
+  connected namespaces cost what the few in use do.
+- While a menu shows a namespace, the server also asks it every 15 seconds what it holds, though a
+  change comes as an event anyway, and keeps a connection dialed ahead for the next attach. One
+  nothing shows is neither asked nor dialed ahead for: the pings that keep its connection alive
+  are what says it was lost.
 - While the other machine can't be reached the namespace shows `offline` and tm keeps trying; if its
   address was rotated or it stopped being shared, it stays offline until you `/connect` again with
   the new address. If the other machine didn't let this one in, `/connect` says so.
 - The `*` namespace lists their sessions beside this machine's, bringing up the connections it
-  needs; an offline namespace adds none.
+  needs, and keeps them all while it is shown; an offline namespace adds none. It dials none ahead,
+  so attaching from it takes one more round trip.
 
 ### Passing namespaces
 

@@ -93,7 +93,7 @@ func (s *Server) forward(op string, a proto.Args) (res any, ok bool, err error) 
 // It returns the stream and what the remote server's OK carried.
 func (s *Server) openRemote(r *remote, kind string, t proto.MsgType, payload []byte) (*proto.Conn, []byte, error) {
 	if nc := r.takeSpare(); nc != nil {
-		r.dialAhead()
+		s.spare(r)
 
 		rc, ok, err := openOn(nc, kind, t, payload)
 		if err == nil || answered(err) {
@@ -106,7 +106,7 @@ func (s *Server) openRemote(r *remote, kind string, t proto.MsgType, payload []b
 		return nil, nil, errors.New("namespace " + r.ns.Name + " can't be reached: " + err.Error())
 	}
 
-	r.dialAhead()
+	s.spare(r)
 
 	return openOn(nc, kind, t, payload)
 }

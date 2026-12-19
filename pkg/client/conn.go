@@ -21,6 +21,10 @@ type Subscriber interface {
 	// coalesces: a reader that falls behind gets one pending event, which is all
 	// a refetch needs.
 	Events() <-chan proto.Event
+	// Watch tells the server which namespace this client's menu shows: its id,
+	// proto.AllNamespaces for every one, or "" once no menu is open. A
+	// namespace of another machine stays connected while one shows it.
+	Watch(ns string)
 }
 
 // Client is the API spoken to a server over its streams: one long-lived rpc
@@ -39,8 +43,10 @@ type Client struct {
 	events  chan proto.Event
 	stopped error
 	// held is the session this client told the server it runs inside (see
-	// Hold), told again whenever the rpc stream is reopened.
-	held string
+	// Hold), told again whenever the rpc stream is reopened; so is watching,
+	// the namespace its menu shows (see Watch).
+	held     string
+	watching string
 }
 
 var (
@@ -73,6 +79,24 @@ func (c *Client) Close() error {
 	}
 
 	return nil
+}
+
+// Alive reports whether the client's rpc stream is up: it was not lost —
+// which its keep-alive finds out with no request made — or was opened anew.
+func (c *Client) Alive() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if c.rpc == nil {
+		return false
+	}
+
+	select {
+	case <-c.rpc.done:
+		return false
+	default:
+		return true
+	}
 }
 
 // rpcStream is one rpc stream and the requests waiting on it.
@@ -136,6 +160,10 @@ func (c *Client) stream() (*rpcStream, error) {
 
 	if c.events != nil {
 		_, _ = r.send(proto.OpSubscribe, proto.Args{})
+	}
+
+	if c.watching != "" {
+		_, _ = r.send(proto.OpWatch, proto.Args{NS: c.watching})
 	}
 
 	if c.held != "" {
@@ -266,6 +294,21 @@ func (c *Client) Events() <-chan proto.Event {
 	}
 
 	return ch
+}
+
+// Watch tells the server which namespace this client's menu shows, when that
+// changed, and waits for it to know: what is asked next is asked of a
+// namespace that is shown. It is told again when the rpc stream is opened
+// anew.
+func (c *Client) Watch(ns string) {
+	c.mu.Lock()
+	changed := c.watching != ns
+	c.watching = ns
+	c.mu.Unlock()
+
+	if changed {
+		_ = c.call(proto.OpWatch, proto.Args{NS: ns}, nil)
+	}
 }
 
 // send writes a request without waiting for its reply, returning the channel

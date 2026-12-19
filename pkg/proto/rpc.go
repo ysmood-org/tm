@@ -42,6 +42,11 @@ const (
 // Rpc operations.
 const (
 	OpSubscribe = "subscribe"
+	// OpWatch tells the server which namespace the menu of the client on the
+	// rpc stream shows: Args.NS, AllNamespaces for every one, none for no
+	// menu. That is what keeps a namespace of another machine connected. Only
+	// for the machine's own clients.
+	OpWatch = "watch"
 
 	OpNamespacesList   = "namespaces.list"
 	OpNamespacesCreate = "namespaces.create"

@@ -283,4 +283,7 @@ func TestPassScope(t *testing.T) {
 
 	_, err = r.Raw(proto.OpSessionsList, proto.Args{Via: []string{yard.ID}})
 	x.Has(err.Error(), "not allowed")
+
+	// What its own menu shows is nothing x keeps connected for it.
+	x.Has(r.Call(proto.OpWatch, proto.Args{NS: yard.ID}, nil).Error(), "not allowed")
 }
