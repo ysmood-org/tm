@@ -122,6 +122,9 @@ const (
 	// MsgDone ends what a copy sends. Payload is a JSON CopyStat of what was
 	// sent, which the receiving end checks against what arrived.
 	MsgDone
+	// MsgForward opens a forward stream (see forward.go). Payload is a JSON
+	// ForwardReq.
+	MsgForward
 )
 
 // Flow control of an attach stream (see MsgAck).

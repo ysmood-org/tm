@@ -60,6 +60,9 @@ type remote struct {
 	running  bool
 	attaches int
 	lastUse  time.Time
+	// forwards counts, among those streams, the ones of forwarded ports (see
+	// relayRemote).
+	forwards int
 	// spare is a stream dialed ahead of need, so the next attach or history
 	// doesn't wait a round trip for its connection: it is taken by openRemote,
 	// which has another dialed, and goes with the tunnel it was dialed through.

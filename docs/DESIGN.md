@@ -133,7 +133,7 @@ directory per session:
 ~/.tm/last-namespace                       # the namespace tm opens in, the one last switched to
 ~/.tm/recent                               # the menu rows used last, newest first
 ~/.tm/namespaces/<namespace_id>/meta.json  # the namespace's name
-~/.tm/sessions/<session_id>/meta.json      # name, namespace id, shell, cwd, pids
+~/.tm/sessions/<session_id>/meta.json      # name, namespace id, shell, cwd, pids, forwarded port
 ~/.tm/sessions/<session_id>/std.log        # the session's history: every line that scrolled off its screen
 ~/.tm/sessions/<session_id>/worker.log     # the session's background process's own diagnostics
 ~/.tm/sessions/<session_id>/worker.lock    # locked while the background process runs
@@ -467,6 +467,57 @@ what was copied, or why it wasn't, stays in the scrollback. `Ctrl-C` stops a cop
   they share the link: over a slow one, typing is slower while a large copy runs. What is copied
   is compressed like everything else between machines — looking further back than a terminal's
   stream does, since one file is often like the one before it.
+
+### Forwarding ports
+
+`/forward-port` forwards a port between this machine and the machine of a connected namespace,
+with no ssh on either: what connects to the port on one machine reaches an address from the
+other. It is listed once a namespace of another machine is connected, and asks, a step at a time:
+
+1. Which way: `from here to devbox` listens here and reaches an address from `devbox`, as
+   `ssh -L` does; `from devbox to here` listens there and reaches one from here, as `ssh -R`.
+2. The port to listen on. `8080` listens on that machine's loopback address, so only that machine
+   reaches it; `:8080` listens on every address it has, and `10.0.0.5:8080` on that one.
+3. Where it goes: `localhost` and the same port unless you type another, a `host:port` the
+   reaching machine can connect to.
+4. A name, proposed from the two ports: `8080 -> devbox:3000`.
+
+`esc` goes back a step, with what was answered there.
+
+- What forwards is a session, listed among that namespace's — and in `*` — with what it forwards
+  where the others show their directory. It is the one session there that runs on this machine: in
+  place of a shell it runs tm itself, as the port's proxy (`tm __proxy`, kept in the session's
+  `meta.json`). So a forwarded port is renamed, killed and looked at as any session is, and is
+  [restarted](#restarting-sessions) with the others after a reboot. The other machine doesn't
+  list it.
+- Attaching to it shows what the port is doing, a line each: where it listens, each connection as
+  it opens and closes with how much it carried, and what failed. That is the session's history too
+  (`/history`). `Ctrl-C` in it stops forwarding and ends the session, as `exit` ends a shell;
+  `/kill-session` does the same from the menu.
+- Both TCP and UDP of the port are forwarded. Each TCP connection is a stream of its own between
+  the machines, so one that stalls holds up no other, and a connection half closed at one end is
+  half closed at the other.
+- UDP has no connections, so the datagrams of one sender are a *flow*: they leave the other
+  machine from a socket of their own, where the answers come back to. A flow that carried nothing
+  for a minute is forgotten at both ends, as a NAT forgets one. What crosses between the machines
+  is ordered and loses nothing, which UDP is not: a datagram a slow link holds up delays the ones
+  behind it. So only a few wait for the link, and what arrives meanwhile is dropped, as a full
+  buffer on the way would: a program gets its datagrams a little late or not at all, never minutes
+  old. A name with both an IPv4 and an IPv6 address is sent to at its IPv4 one.
+- Nothing ends a forwarded port but stopping it. A port that is taken is said to be, once, and
+  tried again every few seconds — for TCP and UDP apart, so one is forwarded while the other
+  waits. While the other machine can't be reached, the session says so and keeps trying.
+- A port listened on here keeps no connection to the other machine while nothing uses it: the
+  namespace is [let go](#the-connecting-side) like any other, and comes back with the next
+  connection or datagram. A port listened on there needs the connection, and keeps it.
+- Only the machine that connected forwards a port, either way: its session opens every stream.
+  The sharing machine connects where it is told and listens where it is told, as its user: no more
+  than the shells of the namespace give. It lets go of a port as soon as the session ends, and of
+  everything when the connection is lost.
+- Dropping the namespace ends the ports forwarded to and from its machine.
+- While tm's server is stopped (`tm server --stop`) nothing is forwarded: the session doesn't
+  start it again, the next `tm` does. A machine running a tm from before `/forward-port` says so
+  when asked to forward.
 
 ### Reaching further
 

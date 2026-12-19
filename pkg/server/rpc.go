@@ -98,7 +98,7 @@ func (s *Server) handle(c *proto.Conn, req proto.Request, scope string) (any, er
 		return s.passOn(req.Op, a)
 	}
 
-	if scope == "" {
+	if scope == "" && !s.forwardsPort(req.Op, a) {
 		if res, ok, err := s.forward(req.Op, a); ok {
 			return res, err
 		}
@@ -213,7 +213,10 @@ func (s *Server) namespaces(scope string) ([]proto.Namespace, error) {
 		}
 
 		if ns.IsRemote() {
-			ns.State, ns.Sessions = s.remoteState(ns.ID), s.remoteCount(ns.ID)
+			// Its sessions, and the ports this machine forwards to or from it.
+			own, _ := s.core.st.ListByNamespace(ns.ID)
+
+			ns.State, ns.Sessions = s.remoteState(ns.ID), s.remoteCount(ns.ID)+proto.CountRunning(own)
 		} else {
 			ns.State = s.shareState(ns.ID)
 		}
@@ -386,6 +389,10 @@ func (s *Server) drop(id string) error {
 		}
 	}
 
+	if ns, err := s.core.st.GetNamespace(id); err == nil && ns.IsRemote() {
+		s.endForwards(id)
+	}
+
 	if err := s.core.DropNamespace(id); err != nil {
 		return err
 	}
@@ -454,6 +461,12 @@ func (s *Server) handleSessions(op string, a proto.Args) (any, error) {
 func (s *Server) create(req *proto.CreateSession) (any, error) {
 	if req == nil {
 		return nil, errors.New("create: no session")
+	}
+
+	if req.Forward != nil {
+		if err := s.checkForward(req); err != nil {
+			return nil, err
+		}
 	}
 
 	sess, err := s.core.CreateSession(*req)

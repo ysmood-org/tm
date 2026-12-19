@@ -50,7 +50,8 @@ func (m *Model) dirPicking() bool {
 	case pickNewSessionDir, pickCopySource, pickCopyDest:
 		return true
 	case pickMenu, pickRenameSession, pickKillSession, pickClearHistory, pickHistory, pickUseNamespace,
-		pickDropNamespace, pickRenameNamespace, pickShare, pickService, pickCopyWay, pickCopyOverwrite:
+		pickDropNamespace, pickRenameNamespace, pickShare, pickService, pickCopyWay, pickCopyOverwrite,
+		pickForwardWay:
 	}
 
 	return false
@@ -507,7 +508,10 @@ func (m *Model) shortPath(path string) string {
 	return path
 }
 
-// where names the machine the picker looks at: "here", or what the other
+// here is what this machine is called, where another is named beside it.
+const here = "here"
+
+// where names the machine the picker looks at: here, or what the other
 // machine's namespace is shown as — the name the user gave it, not the
 // machine's own, once they renamed it.
 func (m *Model) where() string {
@@ -515,7 +519,7 @@ func (m *Model) where() string {
 		return m.nsLabel(n.ID)
 	}
 
-	return "here"
+	return here
 }
 
 // dirPickKey handles the keys the directory picker has of its own: Tab,
@@ -692,13 +696,20 @@ func (m *Model) selectionKey(msg tea.KeyPressMsg) bool {
 func (m Model) viewNewSessionName() string {
 	th := styles()
 
-	line := m.inputView(m.input)
-	if m.nameSelected {
-		line = m.wrapInput([]span{
-			{text: m.input.Prompt, style: m.input.Styles().Focused.Prompt},
-			{text: m.input.Value(), style: cursorStyle, cursor: true},
-		})
+	return m.headerBox([]string{
+		m.selectableInput() + "\n" + th.dim.Render("in ") + th.desc.Render(m.shortPath(m.newDir)),
+	})
+}
+
+// selectableInput is the prompt's line, what it proposes drawn selected
+// while it is (see selectionKey).
+func (m Model) selectableInput() string {
+	if !m.nameSelected {
+		return m.inputView(m.input)
 	}
 
-	return m.headerBox([]string{line + "\n" + th.dim.Render("in ") + th.desc.Render(m.shortPath(m.newDir))})
+	return m.wrapInput([]span{
+		{text: m.input.Prompt, style: m.input.Styles().Focused.Prompt},
+		{text: m.input.Value(), style: cursorStyle, cursor: true},
+	})
 }

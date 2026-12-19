@@ -36,7 +36,8 @@ func (s *Server) status(ns, scope string) (proto.Status, error) {
 	if r := s.remote(ns); r != nil {
 		if c, err := r.client(); err == nil {
 			if far, err := timed(func() (proto.Status, error) { return c.Status(ns) }); err == nil {
-				st.Rows = far.Rows
+				// Before the ports this machine forwards to or from it.
+				st.Rows = append(far.Rows, st.Rows...)
 			}
 		}
 	}

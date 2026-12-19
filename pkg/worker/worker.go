@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/ysmood/tm/pkg/config"
+	"github.com/ysmood/tm/pkg/launch"
 	"github.com/ysmood/tm/pkg/lock"
 	"github.com/ysmood/tm/pkg/proc"
 	"github.com/ysmood/tm/pkg/proto"
@@ -122,12 +123,9 @@ func Start(p config.Paths, sess store.Session) (*Worker, error) {
 		return nil, err
 	}
 
-	shell := sess.Shell
-	if shell == "" {
-		shell = proc.LoginShell()
-	}
+	name, args := program(sess)
 
-	tp, err := pty.Start(shell, nil, sessionEnv(sess), sess.Cwd, defaultCols, defaultRows)
+	tp, err := pty.Start(name, args, sessionEnv(sess), sess.Cwd, defaultCols, defaultRows)
 	if err != nil {
 		_ = sb.Close()
 		_ = lk.Close()
@@ -161,6 +159,28 @@ func Start(p config.Paths, sess store.Session) (*Worker, error) {
 	go w.keep()
 
 	return w, nil
+}
+
+// ProxyCommand is the hidden tm subcommand a session that forwards a port
+// runs in place of a shell (see proto.Session.Forward).
+const ProxyCommand = "__proxy"
+
+// program is what session sess runs in its terminal: its shell — the
+// platform's when it names none — or, for one that forwards a port, tm
+// itself, as the proxy of that port. A tm that can't tell where it is names
+// none, which starting it then reports.
+func program(sess store.Session) (name string, args []string) {
+	if sess.Forward != nil {
+		self, _ := launch.Self()
+
+		return self, []string{ProxyCommand, "--id", sess.ID}
+	}
+
+	if sess.Shell != "" {
+		return sess.Shell, nil
+	}
+
+	return proc.LoginShell(), nil
 }
 
 // holdLock takes session id's worker lock, which this worker keeps until it

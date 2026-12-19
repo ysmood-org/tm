@@ -13,6 +13,7 @@ import (
 
 	"github.com/ysmood/tm/pkg/client"
 	"github.com/ysmood/tm/pkg/config"
+	"github.com/ysmood/tm/pkg/forward"
 	"github.com/ysmood/tm/pkg/lock"
 	"github.com/ysmood/tm/pkg/proto"
 	"github.com/ysmood/tm/pkg/store"
@@ -59,6 +60,9 @@ type Server struct {
 	// have it connect, by namespace id, until it is told their addresses
 	// (see pass.go).
 	offered map[string]*transport.Identity
+	// far is this machine's end of the ports forwarded to and from the
+	// machines that connected its namespaces (see ports.go).
+	far *forward.Far
 	// terms is the terminals attached to each local session and the tms
 	// running inside it, by session id (see terms.go). innerMu keeps the news
 	// of those tms reaching each terminal in the order it happened.
@@ -165,6 +169,7 @@ func New(core *Core) *Server {
 		idleAfter:    remoteIdle,
 		checkEvery:   remoteCheck,
 		remotes:      map[string]*remote{},
+		far:          forward.NewFar(),
 		terms:        map[string]*terms{},
 		stopped:      make(chan struct{}),
 	}
@@ -512,6 +517,8 @@ func (s *Server) serveConn(nc net.Conn, scope string) {
 		s.serveHistory(c, scope)
 	case proto.KindCopy:
 		s.serveCopy(c, scope)
+	case proto.KindForward:
+		s.serveForward(c, scope)
 	default:
 		_ = c.WriteString(proto.MsgError, "unknown stream kind: "+h.Kind)
 	}
@@ -606,7 +613,7 @@ func (s *Server) serveAttach(c *proto.Conn, scope string) {
 		return
 	}
 
-	if r := s.remoteFor(scope, att.NS); r != nil {
+	if r := s.remoteSession(scope, att.NS, att.ID); r != nil {
 		s.attachRemote(c, r, att)
 
 		return
@@ -796,7 +803,7 @@ func (s *Server) serveHistory(c *proto.Conn, scope string) {
 		return
 	}
 
-	if r := s.remoteFor(scope, req.NS); r != nil {
+	if r := s.remoteSession(scope, req.NS, req.ID); r != nil {
 		s.historyRemote(c, r, req)
 
 		return
@@ -842,6 +849,17 @@ func (s *Server) remoteFor(scope, ns string) *remote {
 	}
 
 	return s.remote(ns)
+}
+
+// remoteSession is the remote namespace ns, when a local caller's stream is
+// about session id of one. A session of such a namespace that this machine
+// runs — one that forwards a port (see ports.go) — is served here.
+func (s *Server) remoteSession(scope, ns, id string) *remote {
+	if s.isLocalSession(id) {
+		return nil
+	}
+
+	return s.remoteFor(scope, ns)
 }
 
 func (s *Server) isStopping() bool {

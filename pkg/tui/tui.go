@@ -26,6 +26,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/ysmood/tm/pkg/attach"
 	"github.com/ysmood/tm/pkg/client"
+	"github.com/ysmood/tm/pkg/forward"
 	"github.com/ysmood/tm/pkg/dirs"
 	"github.com/ysmood/tm/pkg/proto"
 	"github.com/ysmood/tm/pkg/service"
@@ -127,6 +128,7 @@ const (
 	cmdConnect
 	cmdPassNamespaces
 	cmdCopy
+	cmdForwardPort
 	cmdStatus
 	cmdService
 	cmdStopServer
@@ -166,6 +168,7 @@ var palette = []paletteCmd{
 	{cmdConnect, "/connect", "", "", "add a namespace another machine shared"},
 	{cmdPassNamespaces, "/pass-namespaces", "", "", "have a machine connect namespaces another has"},
 	{cmdCopy, "/copy", "", "", "copy a file or folder to or from another machine"},
+	{cmdForwardPort, "/forward-port", "", "", "forward a port to or from another machine"},
 	{cmdStatus, "/status", "", "", "sessions, disk use and the server"},
 	{cmdService, "/service", "", "", "start the server at login"},
 	{cmdStopServer, "/stop-server", "", "", "stop tm's server; sessions keep running"},
@@ -267,6 +270,7 @@ const (
 	pickCopySource
 	pickCopyDest
 	pickCopyOverwrite
+	pickForwardWay
 )
 
 type inputPurpose int
@@ -276,6 +280,9 @@ const (
 	inputRenameSession
 	inputRenameNamespace
 	inputConnect
+	inputForwardListen
+	inputForwardTarget
+	inputForwardName
 )
 
 // Model is the Bubble Tea menu model.
@@ -341,8 +348,10 @@ type Model struct {
 	dirNS     string
 	pickFiles bool
 	far       *farDirs
-	// plan is the /copy being put together (see copy.go).
+	// plan is the /copy being put together (see copy.go), and fwd the
+	// /forward-port (see forward.go).
 	plan Copy
+	fwd  forwardPlan
 	// pass is the /pass-namespaces under way (see pass.go), and passGen
 	// counts them, so what one that was given up still answers is told apart.
 	pass    *passWalk
@@ -741,6 +750,9 @@ func (m *Model) offers(id cmdID) bool {
 		// /copy is between this machine and another: with no namespace of
 		// another machine connected there is nowhere to copy to or from.
 		return len(m.copyTargets()) > 0
+	case cmdForwardPort:
+		// /forward-port is between this machine and another, likewise.
+		return len(m.copyTargets()) > 0
 	case cmdPassNamespaces:
 		// /pass-namespaces is between machines, likewise.
 		return len(m.remotes()) > 0
@@ -800,6 +812,12 @@ func homeDirs() (home, realHome string) {
 // shell is working now (see proto.Session.Cwd), with the home directory
 // abbreviated to "~".
 func (m *Model) sessionDir(s proto.Session) string {
+	// One that forwards a port has no directory to speak of: what it forwards
+	// is what tells it from the others.
+	if s.Forward != nil {
+		return forward.Describe(*s.Forward, m.nsLabel(s.Namespace))
+	}
+
 	for _, home := range []string{m.home, m.realHome} {
 		if home == "" {
 			continue
@@ -1379,7 +1397,7 @@ func (m Model) selectPicked(it pickerItem) (tea.Model, tea.Cmd) {
 			return m.selectService(a)
 		}
 	case pickNewSessionDir, pickCopyWay, pickCopySource, pickCopyDest, pickCopyOverwrite,
-		pickPassTo, pickPassNamespaces:
+		pickPassTo, pickPassNamespaces, pickForwardWay:
 		return m.selectStep(it.payload)
 	case pickRenameNamespace:
 		if p, ok := it.payload.(nsPayload); ok {
@@ -1391,14 +1409,20 @@ func (m Model) selectPicked(it pickerItem) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// selectStep takes the row picked in a step of /new-session, /copy or
-// /pass-namespaces, and opens the next.
+// selectStep takes the row picked in a step of /new-session, /copy,
+// /forward-port or /pass-namespaces, and opens the next.
 func (m Model) selectStep(payload any) (tea.Model, tea.Cmd) {
 	switch m.pickFor {
 	case pickNewSessionDir:
 		return m.selectNewSessionDir(payload)
 	case pickPassTo, pickPassNamespaces:
 		return m.selectPass(payload)
+	case pickForwardWay:
+		if w, ok := payload.(forwardWay); ok {
+			m.selectForwardWay(w)
+		}
+
+		return m, nil
 	default:
 		return m.selectCopy(payload)
 	}
@@ -1419,7 +1443,7 @@ func (m Model) selectSession(p sessPayload) (tea.Model, tea.Cmd) {
 	case pickHistory:
 		return m.viewHistory(p)
 	case pickMenu, pickUseNamespace, pickDropNamespace, pickRenameNamespace, pickShare, pickService,
-		pickPassTo, pickPassNamespaces,
+		pickPassTo, pickPassNamespaces, pickForwardWay,
 		pickNewSessionDir, pickCopyWay, pickCopySource, pickCopyDest, pickCopyOverwrite:
 		// Not session choosers; selectPicked never routes them here.
 	}
@@ -1494,6 +1518,8 @@ func (m Model) selectMenu(p menuPayload) (tea.Model, tea.Cmd) {
 		return m.showPass()
 	case cmdCopy:
 		m.showCopyWays()
+	case cmdForwardPort:
+		m.showForwardWays()
 	case cmdStatus, cmdService, cmdStopServer, cmdUpgrade:
 		return m.selectServerCmd(p.cmdID)
 	case cmdHelp:
@@ -1676,16 +1702,18 @@ func (m *Model) enterInput(p inputPurpose, prompt, value string) {
 	_ = m.input.Focus()
 }
 
-// leaveInput backs out of the prompt: to the directory picker from a new
-// session's name, which was the step before, else to the main menu.
+// leaveInput backs out of the prompt: to the step before it, in a command
+// made of steps — the directory picker from a new session's name, the prompt
+// before from one of /forward-port's — else to the main menu.
 func (m *Model) leaveInput() {
-	if m.inputPurpose == inputNewSession {
+	switch m.inputPurpose {
+	case inputNewSession:
 		m.showNewSessionDir()
-
-		return
+	case inputForwardListen, inputForwardTarget, inputForwardName:
+		m.leaveForward()
+	case inputRenameSession, inputRenameNamespace, inputConnect:
+		m.showMenu()
 	}
-
-	m.showMenu()
 }
 
 func (m Model) updateInput(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -1777,6 +1805,8 @@ func (m Model) submitInput(val string) (tea.Model, tea.Cmd) {
 		return m.renameNamespace(val)
 	case inputConnect:
 		return m.connect(val)
+	case inputForwardListen, inputForwardTarget, inputForwardName:
+		return m.submitForward(val)
 	}
 
 	return m, nil
@@ -1878,8 +1908,13 @@ func (m Model) View() tea.View {
 	switch m.mode {
 	case modeInput:
 		content = m.viewInput()
-		if m.inputPurpose == inputNewSession {
+
+		switch m.inputPurpose {
+		case inputNewSession:
 			content = m.viewNewSessionName()
+		case inputForwardListen, inputForwardTarget, inputForwardName:
+			content = m.viewForward()
+		case inputRenameSession, inputRenameNamespace, inputConnect:
 		}
 	case modeService:
 		content = m.viewService()
@@ -2088,6 +2123,8 @@ func helpCommands(switchHint string) [][2]string {
 			"between: pick the machine, then the namespaces (space selects, tab starts a range for it)"},
 		{"/copy", "copy a file or folder to the machine of a connected namespace, or from it " +
 			"(shown once one is connected)"},
+		{"/forward-port", "forward a port, tcp and udp, to the machine of a connected namespace, or from it: " +
+			"a session listed in that namespace does it, and its screen says what the port carries"},
 		{"/status", "show how many sessions run and how much disk they use"},
 		{"/service", "start the server at login, stop doing so, or see whether it does"},
 		{"/stop-server", "stop tm's server and leave; sessions keep running, and tm starts it again"},

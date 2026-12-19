@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"log"
+	"time"
 
 	"github.com/ysmood/tm/pkg/dirs"
 	"github.com/ysmood/tm/pkg/proto"
@@ -30,7 +31,7 @@ func (s *Server) serveCopy(c *proto.Conn, scope string) {
 	}
 
 	if r := s.remoteFor(scope, req.NS); r != nil {
-		s.copyRemote(c, r, payload)
+		s.relayRemote(c, r, proto.KindCopy, proto.MsgCopy, payload)
 
 		return
 	}
@@ -100,27 +101,40 @@ func refuse(c *proto.Conn, err error) error {
 	return err
 }
 
-// copyRemote relays a copy stream to the server of remote namespace r, which
-// is the other end of the copy: frames are copied both ways as they are,
+// relayRemote relays a stream of the given kind — a copy, a forwarded port's
+// — to the server of remote namespace r, which is its other end, t and req
+// being the frame that opens it: frames are copied both ways as they are,
 // Pings included, so the two ends keep the stream alive between them.
-func (s *Server) copyRemote(c *proto.Conn, r *remote, req []byte) {
-	rc, ok, err := s.openRemote(r, proto.KindCopy, proto.MsgCopy, req)
+func (s *Server) relayRemote(c *proto.Conn, r *remote, kind string, t proto.MsgType, req []byte) {
+	rc, ok, err := s.openRemote(r, kind, t, req)
 	if err != nil {
-		_ = c.WriteString(proto.MsgError, err.Error())
+		_ = c.WriteString(proto.MsgError, relayError(r, kind, err))
 
 		return
 	}
 
 	defer func() { _ = rc.Close() }()
 
-	// Like an attached terminal, a copy keeps the tunnel up while it runs.
+	// The other end of a forwarded port holds something for the stream — a
+	// port it listens on, a connection — until it knows the stream is over.
+	held := kind == proto.KindForward
+
+	// Like an attached terminal, the stream keeps the tunnel up while it runs.
 	r.mu.Lock()
 	r.attaches++
+
+	if held {
+		r.forwards++
+	}
 	r.mu.Unlock()
 
 	defer func() {
 		r.mu.Lock()
 		r.attaches--
+
+		if held {
+			r.forwards--
+		}
 		r.mu.Unlock()
 		s.use(r)
 	}()
@@ -131,6 +145,19 @@ func (s *Server) copyRemote(c *proto.Conn, r *remote, req []byte) {
 
 	go func() {
 		copyFrames(rc, c)
+
+		if held {
+			// It is told the stream is over, and closes its end, which ends the
+			// copying below: so what it held is known to be let go by the time
+			// this returns, and a tunnel closed right after — its namespace
+			// dropped — leaves no port open there. One that doesn't answer is
+			// waited for no longer than byeGrace.
+			time.AfterFunc(byeGrace, func() { _ = rc.Close() })
+
+			_ = rc.Write(proto.MsgBye, nil)
+
+			return
+		}
 
 		// What the client said last — that a download is in place — still
 		// reaches the other end: closing sends what was written first.

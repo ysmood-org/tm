@@ -34,6 +34,10 @@ type Session struct {
 	// Incompatible marks a session whose worker speaks another worker protocol:
 	// an older tm started it, so it can only be killed.
 	Incompatible bool `json:"incompatible,omitempty"`
+	// Forward is set for a session that forwards a port to or from the machine
+	// of its namespace, one connected from another machine, in place of
+	// running a shell (see forward.go). The session itself is this machine's.
+	Forward *Forward `json:"forward,omitempty"`
 }
 
 // CountRunning is how many of list run, which a stopped session doesn't (see
@@ -151,6 +155,10 @@ type CreateSession struct {
 	Cwd   string   `json:"cwd,omitempty"`
 	Env   []string `json:"env,omitempty"`
 	Shell string   `json:"shell,omitempty"`
+	// Forward makes the session one that forwards a port (see
+	// Session.Forward): NS is then a namespace connected from another machine,
+	// and the session runs on this one.
+	Forward *Forward `json:"forward,omitempty"`
 }
 
 // Status is what /status shows: tm as a whole, then the sessions of one

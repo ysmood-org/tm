@@ -1,0 +1,365 @@
+//go:build unix
+
+package app_test
+
+import (
+	"io"
+	"net"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/ysmood/tm/pkg/proto"
+)
+
+// theirs is the session the other machine has in the namespace it shares
+// (see sharedPair).
+const theirs = "aaa"
+
+// forwarded is what these tests call the session that forwards a port.
+const forwarded = "web"
+
+// freePort is an address of this machine nothing listens on, for TCP or UDP.
+func (e *tmEnv) freePort() string {
+	e.Helper()
+
+	for range 20 {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		e.E(err)
+
+		addr := ln.Addr().String()
+		pc, err := net.ListenPacket("udp", addr)
+		_ = ln.Close()
+
+		if err == nil {
+			_ = pc.Close()
+
+			return addr
+		}
+	}
+
+	e.Fatal("no port free for both tcp and udp")
+
+	return ""
+}
+
+// echoPort is an address of this machine whose TCP sends back what it is
+// sent, and whose UDP does in capitals.
+func (e *tmEnv) echoPort() string {
+	e.Helper()
+
+	addr := e.freePort()
+
+	ln, err := net.Listen("tcp", addr)
+	e.E(err)
+	e.Cleanup(func() { _ = ln.Close() })
+
+	pc, err := net.ListenPacket("udp", addr)
+	e.E(err)
+	e.Cleanup(func() { _ = pc.Close() })
+
+	go func() {
+		for {
+			nc, err := ln.Accept()
+			if err != nil {
+				return
+			}
+
+			go func() {
+				_, _ = io.Copy(nc, nc)
+				_ = nc.Close()
+			}()
+		}
+	}()
+
+	go func() {
+		buf := make([]byte, 64<<10)
+
+		for {
+			n, from, err := pc.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+
+			_, _ = pc.WriteTo([]byte(strings.ToUpper(string(buf[:n]))), from)
+		}
+	}()
+
+	return addr
+}
+
+// overTCP sends text to the TCP port at addr, ends what it sends, and
+// returns all that comes back.
+func (e *tmEnv) overTCP(addr, text string) string {
+	e.Helper()
+
+	nc, err := net.Dial("tcp", addr)
+	e.E(err)
+
+	defer func() { _ = nc.Close() }()
+
+	_ = nc.SetDeadline(time.Now().Add(remoteTimeout))
+
+	e.E(nc.Write([]byte(text)))
+	e.E(nc.(*net.TCPConn).CloseWrite())
+
+	back, err := io.ReadAll(nc)
+	e.E(err)
+
+	return string(back)
+}
+
+// overUDP sends text to the UDP port at addr until an answer comes back,
+// which it returns: a datagram is not sent again by anything else.
+func (e *tmEnv) overUDP(addr, text string) string {
+	e.Helper()
+
+	conn, err := net.Dial("udp", addr)
+	e.E(err)
+
+	defer func() { _ = conn.Close() }()
+
+	buf := make([]byte, 64<<10)
+
+	for deadline := time.Now().Add(remoteTimeout); time.Now().Before(deadline); {
+		e.E(conn.Write([]byte(text)))
+
+		_ = conn.SetReadDeadline(time.Now().Add(time.Second))
+
+		if n, err := conn.Read(buf); err == nil {
+			return string(buf[:n])
+		}
+	}
+
+	e.Fatal("no answer from udp " + addr)
+
+	return ""
+}
+
+// forwardMenu runs /forward-port on a menu that is up, answering each of its
+// steps: the way — to the other machine, or from it —, the port to listen on,
+// where it goes, and the name. Each answer is typed once its prompt is up,
+// over what the prompt proposes. It returns the mark from which the terminal
+// shows the session that forwards.
+func (tm *term) forwardMenu(fromThere bool, listen, target, name string) int {
+	tm.Helper()
+
+	mark := tm.mark()
+	tm.write("/forward-port" + keyEnter)
+	tm.mustFrom(mark, "port:")
+
+	if fromThere {
+		tm.send(keyDown)
+	}
+
+	for _, step := range [][2]string{{"listen on", listen}, {"Forward it to", target}, {"Name it:", name}} {
+		mark = tm.mark()
+		tm.write(keyEnter)
+		tm.mustFrom(mark, step[0])
+		tm.send(step[1])
+	}
+
+	mark = tm.mark()
+	tm.write(keyEnter)
+	tm.mustFrom(mark, enteredMsg)
+
+	return mark
+}
+
+// A port of this machine is forwarded to the machine of a connected
+// namespace with /forward-port, TCP and UDP: a session listed among that
+// namespace's does it, and its screen says where it listens and what it
+// carried. Ctrl-C in it ends the session, and the port with it.
+func TestForwardPortToAnotherMachine(t *testing.T) {
+	a, b, addr := sharedPair(t)
+
+	a.E(a.client().RenameNamespace(a.ns, lab))
+
+	ns, err := b.client().Connect(addr)
+	b.E(err)
+
+	port, target := b.freePort(), a.echoPort()
+
+	tm := b.start()
+	tm.must(menuRow)
+
+	mark := tm.forwardMenu(false, port, target, forwarded)
+	tm.mustFrom(mark, "forwarding "+port+" here -> "+target+" on "+lab)
+	tm.mustFrom(mark, "tcp: listening on "+port)
+	tm.mustFrom(mark, "udp: listening on "+port)
+
+	big := strings.Repeat("0123456789", 30_000)
+
+	b.Eq(b.overTCP(port, "hello"), "hello")
+	b.Eq(b.overTCP(port, big), big)
+	tm.mustFromRemote(mark, "closed, 5 B sent, 5 B received")
+
+	b.Eq(b.overUDP(port, "ping"), "PING")
+	tm.mustFrom(mark, "udp 127.0.0.1:")
+
+	// It is one of the namespace's sessions here, beside the other machine's
+	// own, which doesn't have it.
+	names := func(list []proto.Session, err error) []string {
+		b.E(err)
+
+		out := make([]string, 0, len(list))
+		for _, s := range list {
+			out = append(out, s.Name)
+		}
+
+		return out
+	}
+
+	b.Eq(names(b.client().Sessions(ns.ID)), []string{theirs, forwarded})
+	b.Eq(names(a.client().Sessions(a.ns)), []string{theirs})
+
+	mark = tm.mark()
+	tm.write(keyCtrlC)
+	tm.mustFrom(mark, exitedSess)
+
+	b.True(gone(func() bool {
+		nc, err := net.Dial("tcp", port)
+		if err == nil {
+			_ = nc.Close()
+		}
+
+		return err != nil
+	}))
+	b.Eq(names(b.client().Sessions(ns.ID)), []string{theirs})
+}
+
+// The other way around, the other machine listens on the port, and what
+// reaches it there goes to an address this machine reaches.
+func TestForwardPortFromAnotherMachine(t *testing.T) {
+	a, b, addr := sharedPair(t)
+
+	a.E(a.client().RenameNamespace(a.ns, lab))
+
+	ns, err := b.client().Connect(addr)
+	b.E(err)
+
+	port, target := a.freePort(), b.echoPort()
+
+	tm := b.start()
+	tm.must(menuRow)
+
+	mark := tm.forwardMenu(true, port, target, "back")
+	tm.mustFrom(mark, "forwarding "+port+" on "+lab+" -> "+target+" here")
+	tm.mustFromRemote(mark, "tcp: listening on "+port+" on "+lab)
+	tm.mustFrom(mark, "udp: listening on "+port+" on "+lab)
+
+	a.Eq(a.overTCP(port, "hello"), "hello")
+	tm.mustFromRemote(mark, "closed, 5 B sent, 5 B received")
+
+	a.Eq(a.overUDP(port, "ping"), "PING")
+	tm.mustFrom(mark, "udp flow 1 opened")
+
+	// Dropping the namespace ends what forwards to it: the port is let go on
+	// the other machine too.
+	list, err := b.client().Sessions(ns.ID)
+	b.E(err)
+	b.Len(list, 2)
+
+	b.E(b.client().DropNamespace(ns.ID))
+
+	left, err := b.st.ListSessions()
+	b.E(err)
+	b.Len(left, 0)
+
+	a.True(gone(func() bool {
+		nc, err := net.Dial("tcp", port)
+		if err == nil {
+			_ = nc.Close()
+		}
+
+		return err != nil
+	}))
+}
+
+// logged reports whether the history of session id, in namespace ns, comes
+// to hold text: what a session that forwards a port wrote to its screen.
+func (e *tmEnv) logged(ns, id, text string) bool {
+	e.Helper()
+
+	c := e.client()
+
+	return gone(func() bool {
+		hist, err := c.History(ns, id)
+		if err != nil {
+			return false
+		}
+
+		defer func() { _ = hist.Close() }()
+
+		data, _ := io.ReadAll(hist)
+
+		return strings.Contains(string(data), text)
+	})
+}
+
+// A session that forwards a port is this machine's, though it is listed in
+// another's namespace: it is renamed and paged here, and restarted with its
+// port when its processes die, as after a reboot. One can't be started for a
+// namespace of this machine, or for what is no address.
+func TestForwardPortSession(t *testing.T) {
+	a, b, addr := sharedPair(t)
+
+	ns, err := b.client().Connect(addr)
+	b.E(err)
+
+	port, target := b.freePort(), a.echoPort()
+	c := b.client()
+
+	// A port alone is the loopback address's, and localhost's.
+	_, hostPort, err := net.SplitHostPort(port)
+	b.E(err)
+
+	sess, err := c.CreateSession(proto.CreateSession{
+		NS: ns.ID, Name: forwarded, Forward: &proto.Forward{Listen: hostPort, Target: target},
+	})
+	b.E(err)
+	b.Eq(sess.Namespace, ns.ID)
+	b.Eq(sess.Forward, &proto.Forward{Listen: port, Target: target})
+
+	b.True(b.logged(ns.ID, sess.ID, "tcp: listening on "+port))
+	b.Eq(b.overTCP(port, "hello"), "hello")
+
+	b.E(c.RenameSession(ns.ID, sess.ID, "site"))
+
+	got, err := c.Session(ns.ID, sess.ID)
+	b.E(err)
+	b.Eq(got.Name, "site")
+
+	st, err := c.Status(ns.ID)
+	b.E(err)
+	b.Len(st.Rows, 2) // the other machine's session, and this one
+
+	// Its processes die without a word, and the server starts it again.
+	b.E(syscall.Kill(got.PID, syscall.SIGKILL))
+	b.E(syscall.Kill(got.ShellPID, syscall.SIGKILL))
+
+	b.True(b.logged(ns.ID, sess.ID, "[tm restarted this session]"))
+	b.True(gone(func() bool {
+		nc, err := net.Dial("tcp", port)
+		if err == nil {
+			_ = nc.Close()
+		}
+
+		return err == nil
+	}))
+	b.Eq(b.overTCP(port, "again"), "again")
+
+	_, err = c.CreateSession(proto.CreateSession{
+		NS: b.ns, Name: "own", Forward: &proto.Forward{Listen: port, Target: target},
+	})
+	b.Has(err.Error(), "a namespace of another machine")
+
+	_, err = c.CreateSession(proto.CreateSession{
+		NS: ns.ID, Name: "bad", Forward: &proto.Forward{Listen: "web", Target: target},
+	})
+	b.Has(err.Error(), "not a port: web")
+
+	b.E(c.KillSession(ns.ID, sess.ID))
+	b.True(b.recordGone(sess.ID))
+}

@@ -179,6 +179,7 @@ func (c *Core) CreateSession(req proto.CreateSession) (proto.Session, error) {
 		Shell:     req.Shell, // empty: the worker picks the platform's default
 		Cwd:       req.Cwd,
 		CreatedAt: time.Now(),
+		Forward:   req.Forward,
 	}
 	if err := c.st.SaveSession(sess); err != nil {
 		return proto.Session{}, err

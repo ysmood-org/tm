@@ -4,8 +4,9 @@
 // when it isn't running. `tm server` runs that server in the foreground,
 // `tm server --stop` stops it and `tm server --restart` restarts it; `tm service
 // install` has it start at login; `tm version` prints its version. The hidden
-// __worker subcommand runs one session, and __access tells a server what its
-// machine lets it reach.
+// __worker subcommand runs one session, __proxy is what a session that forwards
+// a port runs in place of a shell, and __access tells a server what its machine
+// lets it reach.
 package main
 
 import (
@@ -17,6 +18,7 @@ import (
 	"github.com/ysmood/tm/pkg/app"
 	"github.com/ysmood/tm/pkg/server"
 	"github.com/ysmood/tm/pkg/upgrade"
+	"github.com/ysmood/tm/pkg/worker"
 )
 
 func main() {
@@ -42,6 +44,10 @@ func main() {
 			return
 		case "__worker":
 			exit(app.RunWorker(sessionID("worker", os.Args[2:])), "worker")
+
+			return
+		case worker.ProxyCommand:
+			exit(app.RunProxy(sessionID("proxy", os.Args[2:])), "proxy")
 
 			return
 		}
@@ -103,7 +109,7 @@ unit on Linux, a Run entry in the registry on Windows.
 	return app.RunService(fs.Arg(0), os.Stdout)
 }
 
-// sessionID parses the --id flag the hidden __worker subcommand takes, naming
+// sessionID parses the --id flag the hidden __worker and __proxy subcommands take, naming
 // the flag set after the subcommand (sub) so a usage error reports the right one.
 func sessionID(sub string, args []string) string {
 	fs := flag.NewFlagSet(sub, flag.ExitOnError)

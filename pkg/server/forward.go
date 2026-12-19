@@ -28,7 +28,9 @@ func forwardTarget(op string, a proto.Args) string {
 // forward carries out a local request about a remote namespace by relaying it
 // to that namespace's server, reporting ok=false for a request about a local
 // one. The session list comes from the cache the remote's events keep, so it
-// answers at once; the rest wait on the remote, at most remoteTimeout.
+// answers at once; the rest wait on the remote, at most remoteTimeout. Not for
+// a request this server answers itself though it names a remote namespace (see
+// forwardsPort).
 func (s *Server) forward(op string, a proto.Args) (res any, ok bool, err error) {
 	r := s.remote(forwardTarget(op, a))
 	if r == nil {
@@ -37,9 +39,12 @@ func (s *Server) forward(op string, a proto.Args) (res any, ok bool, err error) 
 
 	if op == proto.OpSessionsList {
 		r.mu.Lock()
-		defer r.mu.Unlock()
+		list := append([]proto.Session{}, r.sessions...)
+		r.mu.Unlock()
 
-		return append([]proto.Session{}, r.sessions...), true, nil
+		// With the ports this machine forwards to or from that one, whose
+		// sessions run here.
+		return append(list, s.forwards(r.id)...), true, nil
 	}
 
 	c, err := r.client()
@@ -80,6 +85,20 @@ func (s *Server) forward(op string, a proto.Args) (res any, ok bool, err error) 
 	}
 
 	return res, true, err
+}
+
+// forwardsPort reports whether request op is about a session of this machine
+// in a remote namespace — one that forwards a port (see ports.go) — which
+// this server answers itself: a request to start one, or about one it has.
+func (s *Server) forwardsPort(op string, a proto.Args) bool {
+	switch op {
+	case proto.OpSessionsCreate:
+		return a.Create != nil && a.Create.Forward != nil
+	case proto.OpSessionsGet, proto.OpSessionsRename, proto.OpSessionsKill, proto.OpSessionsClear:
+		return s.isLocalSession(a.ID)
+	}
+
+	return false
 }
 
 // openRemote opens a stream of the given kind to remote namespace r's server

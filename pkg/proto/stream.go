@@ -36,6 +36,9 @@ const (
 	// KindCopy carries one file or folder to or from another machine (see
 	// copy.go).
 	KindCopy = "copy"
+	// KindForward carries a forwarded port's traffic between two machines (see
+	// forward.go).
+	KindForward = "forward"
 )
 
 // Reasons a Bye gives for closing a stream on purpose.
