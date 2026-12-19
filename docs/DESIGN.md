@@ -480,8 +480,9 @@ what was copied, or why it wasn't, stays in the scrollback. `Ctrl-C` stops a cop
 with no ssh on either: what connects to the port on one machine reaches an address from the
 other. It is listed once a namespace of another machine is connected, and asks, a step at a time:
 
-1. Which way: `from here to devbox` listens here and reaches an address from `devbox`, as
-   `ssh -L` does; `from devbox to here` listens there and reaches one from here, as `ssh -R`.
+1. Which way: `here -> devbox` listens here and reaches an address from `devbox`, as `ssh -L`
+   does; `here <- devbox` listens there and reaches one from here, as `ssh -R`. Typing `>` or `<`
+   lists one way alone.
 2. Where it goes: a list of the ports something listens on at the machine that reaches it, each
    with the command line of its process and whether it takes tcp, udp or both. Typing narrows it
    by either — `node`, `30` — and a port typed in full is that port's row. Or type what isn't

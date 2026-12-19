@@ -43,25 +43,29 @@ type forwardTarget struct {
 }
 
 // showForwardWays opens /forward-port's first step: from which machine's
-// port to which machine.
+// port to which machine. A row has the two machines around an arrow that
+// points from the one that listens — "here -> devbox", "here <- devbox" — as
+// what a session forwards is written (see forward.Describe), so ">" or "<"
+// typed lists one way alone, whatever the machines are called.
 func (m *Model) showForwardWays() {
 	targets := m.copyTargets()
 	items := make([]pickerItem, 0, 2*len(targets))
 
 	for _, n := range targets {
 		for _, remote := range []bool{false, true} {
-			label := "from here to " + m.nsLabel(n.ID)
+			label, desc := here+" -> "+m.nsLabel(n.ID), "listens "+here
 			if remote {
-				label = "from " + m.nsLabel(n.ID) + " to here"
+				label, desc = here+" <- "+m.nsLabel(n.ID), "listens on "+m.nsLabel(n.ID)
 			}
 
 			items = append(items, pickerItem{
-				label: label, hint: nsHint(n), mark: markOf(n), markAt: -1,
+				label: label, desc: desc, brief: true, hint: nsHint(n), mark: markOf(n), markAt: -1,
 				payload: forwardWay{ns: n.ID, remote: remote},
 			})
 		}
 	}
 
+	alignDescs(items)
 	m.openPicker(pickForwardWay, "Forward a port:", items)
 }
 

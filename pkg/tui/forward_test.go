@@ -15,7 +15,7 @@ import (
 
 // forwardRows is the rows of /forward-port's first step, with one namespace
 // of another machine connected.
-var forwardRows = []string{"from here to " + nsFar, "from " + nsFar + " to here"}
+var forwardRows = []string{"here -> " + nsFar, "here <- " + nsFar}
 
 // What a port listened on for the machine itself is reached at, and the one
 // these tests forward to.
@@ -80,6 +80,16 @@ func TestForwardPortSteps(t *testing.T) {
 	m = enterFar(m, "/forward-port")
 	g.Eq(rows(m), forwardRows)
 	g.Eq(m.pick.input.Prompt, "Forward a port: ")
+	g.Has(ansi.Strip(m.View().Content), "here <- "+nsFar+"  listens on "+nsFar)
+
+	// The arrow typed lists one way alone.
+	m = typeStr(m, "<")
+	g.Eq(rows(m), forwardRows[1:])
+
+	m = typeStr(erase(m, 1), ">")
+	g.Eq(rows(m), forwardRows[:1])
+
+	m = erase(m, 1)
 
 	// Until the other machine has said what listens on it, a row says it is
 	// asked, which is none to pick.
