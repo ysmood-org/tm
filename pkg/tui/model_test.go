@@ -56,6 +56,9 @@ type fakeAPI struct {
 	// requests: what there is to import, and importing it.
 	importable func(id string) ([]proto.Imported, error)
 	imports    func(id string, ids []string) ([]proto.Imported, error)
+	// exportable and exports stand in for /export-namespaces's, likewise.
+	exportable func(id string) ([]proto.Imported, error)
+	exports    func(id string, ids []string) ([]proto.Imported, error)
 }
 
 // farMachine is the directories of another machine, as its server says
@@ -130,6 +133,22 @@ func (f fakeAPI) serverReq(req string) error {
 func (f fakeAPI) Importable(id string) ([]proto.Imported, error) {
 	if f.importable != nil {
 		return f.importable(id)
+	}
+
+	return nil, nil
+}
+
+func (f fakeAPI) Exportable(id string) ([]proto.Imported, error) {
+	if f.exportable != nil {
+		return f.exportable(id)
+	}
+
+	return nil, nil
+}
+
+func (f fakeAPI) ExportNamespaces(id string, ids []string) ([]proto.Imported, error) {
+	if f.exports != nil {
+		return f.exports(id, ids)
 	}
 
 	return nil, nil

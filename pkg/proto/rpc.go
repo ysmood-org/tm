@@ -63,6 +63,23 @@ const (
 	// two below, which that machine answers.
 	OpNamespacesImportable = "namespaces.importable"
 	OpNamespacesImport     = "namespaces.import"
+	// OpNamespacesExportable lists the namespaces connected here that the
+	// machine of remote namespace Args.ID could connect too (a []Imported), and
+	// OpNamespacesExport has it connect them — those of Args.IDs, or every one
+	// without — saying how it went for each (a []Imported). Only for the
+	// machine's own clients. They are made of OpNamespacesLetIn, which the
+	// machine sharing a namespace answers, and of the two below, which the
+	// machine exported to does.
+	OpNamespacesExportable = "namespaces.exportable"
+	OpNamespacesExport     = "namespaces.export"
+	// OpNamespacesOffer asks this machine about namespaces Args.IDs, which the
+	// caller would have it connect (a []Offer): whether it has each already,
+	// and for one it hasn't, the public half of a key it makes to connect it
+	// with. OpNamespacesAdopt then has it connect namespace Args.ID, called
+	// Args.Name on Args.Host, at Args.Addr with that key, which the caller had
+	// the namespace's machine let in.
+	OpNamespacesOffer = "namespaces.offer"
+	OpNamespacesAdopt = "namespaces.adopt"
 	// OpNamespacesBeyond lists the namespaces this machine has connected from
 	// other machines, without their addresses.
 	OpNamespacesBeyond = "namespaces.beyond"
@@ -110,6 +127,7 @@ type Args struct {
 	Name   string         `json:"name,omitempty"`
 	Cwd    string         `json:"cwd,omitempty"`
 	Addr   string         `json:"addr,omitempty"`
+	Host   string         `json:"host,omitempty"`
 	Key    string         `json:"key,omitempty"`
 	IDs    []string       `json:"ids,omitempty"`
 	Target *SwitchTarget  `json:"target,omitempty"`

@@ -20,6 +20,9 @@ var (
 	keyBackspaceMsg = tea.KeyPressMsg{Code: tea.KeyBackspace}
 )
 
+// nsYard is a namespace the tests import and export.
+const nsYard = "yard"
+
 // importAsked is what an /import-namespaces asked for: the namespace whose
 // machine it imported from, and the namespaces it imported.
 type importAsked struct {
@@ -30,7 +33,7 @@ type importAsked struct {
 // importMenu is a menu with the namespaces named connected from other
 // machines. Their machines have list connected, or fail to say with err, and
 // importing a namespace of list goes as its entry says; asked records what
-// was asked for.
+// was asked for. Exporting to them is answered the same way.
 func importMenu(g got.G, t *testing.T, list []proto.Imported, err error, far ...string) (Model, *importAsked) {
 	st := newStore(g, t)
 
@@ -58,6 +61,9 @@ func importMenu(g got.G, t *testing.T, list []proto.Imported, err error, far ...
 			return !slices.Contains(ids, im.Namespace.ID)
 		}), nil
 	}
+
+	// Exporting asks the same of the machine exported to.
+	api.exportable, api.exports = api.importable, api.imports
 
 	return New(api), asked
 }
@@ -102,7 +108,7 @@ func TestImport(t *testing.T) {
 	g := got.T(t)
 
 	m, asked := importMenu(g, t, []proto.Imported{
-		imported("yard", "y", "", "", false),
+		imported(nsYard, "y", "", "", false),
 		imported("zoo", "z", proto.StateConnecting, "", false),
 		imported("vault", "v", "offline: unshared", "", false),
 		imported("old", "o", "", "", true),
@@ -120,7 +126,7 @@ func TestImport(t *testing.T) {
 	g.Eq(m.pickFor, pickImportNamespaces)
 	g.Eq(m.pick.input.Prompt, "Import from far: ")
 	g.Has(m.status, "space selects or deselects, tab starts a range")
-	g.Eq(rows(m), []string{on("yard"), on("zoo"), off("vault")})
+	g.Eq(rows(m), []string{on(nsYard), on("zoo"), off("vault")})
 
 	view := ansi.Strip(m.View().Content)
 	g.Has(view, "@ y")
@@ -134,7 +140,7 @@ func TestImport(t *testing.T) {
 
 	m = send(m, cmd())
 
-	g.Eq(asked.ids, []string{"yard", "zoo"})
+	g.Eq(asked.ids, []string{nsYard, "zoo"})
 	g.Eq(m.status, "imported 2 namespaces from far, 1 already connected")
 	g.Eq(ansi.Strip(strings.Join(m.notices, "\n")), "[tm imported yard @ y from far]\n[tm imported zoo @ z from far]")
 }
@@ -146,7 +152,7 @@ func TestImportSelect(t *testing.T) {
 	g := got.T(t)
 
 	m, asked := importMenu(g, t, []proto.Imported{
-		imported("yard", "y", "", "", false),
+		imported(nsYard, "y", "", "", false),
 		imported("zoo", "z", "", "", false),
 		imported("vault", "v", "offline", "namespace vault is offline", false),
 	}, nil, nsFar)
@@ -162,17 +168,17 @@ func TestImportSelect(t *testing.T) {
 	g.Eq(m.pick.input.Value(), "zo")
 
 	m = send(send(m, keyBackspaceMsg), keyBackspaceMsg)
-	g.Eq(rows(m), []string{on("yard"), off("zoo"), off("vault")})
+	g.Eq(rows(m), []string{on(nsYard), off("zoo"), off("vault")})
 
 	// Tab turns selecting by range on, which the header says, and space
 	// then selects the range, or deselects it; Tab turns it off again.
 	m = send(send(m, keyTabMsg), keyDownMsg)
 	g.Eq(ranged(m.pick), []string{"yard y", "zoo z"})
 	g.Has(m.status, "space selects or deselects the range, tab ends it")
-	g.Eq(rows(m), []string{on("yard"), off("zoo"), off("vault")})
+	g.Eq(rows(m), []string{on(nsYard), off("zoo"), off("vault")})
 
 	m = send(m, keySpaceMsg)
-	g.Eq(rows(m), []string{on("yard"), on("zoo"), off("vault")})
+	g.Eq(rows(m), []string{on(nsYard), on("zoo"), off("vault")})
 
 	m = send(m, keyTabMsg)
 	g.Len(ranged(m.pick), 0)
@@ -181,7 +187,7 @@ func TestImportSelect(t *testing.T) {
 	// The cursor stays on the row it selected.
 	m = send(send(m, keySpaceMsg), keySpaceMsg)
 	g.Eq(m.pick.list.Index(), 1)
-	g.Eq(rows(m), []string{on("yard"), on("zoo"), off("vault")})
+	g.Eq(rows(m), []string{on(nsYard), on("zoo"), off("vault")})
 
 	m = send(m, keySpaceMsg)
 
@@ -192,13 +198,13 @@ func TestImportSelect(t *testing.T) {
 	next, cmd := m.Update(keyEnterMsg)
 	m = send(next.(Model), cmd())
 
-	g.Eq(asked.ids, []string{"yard", "vault"})
+	g.Eq(asked.ids, []string{nsYard, "vault"})
 	g.Eq(m.status, "imported 1 namespace from far, 1 not imported")
 	g.Has(ansi.Strip(strings.Join(m.notices, "\n")),
 		"[tm did not import vault @ v from far: namespace vault is offline]")
 
 	// Nothing selected: the list stays.
-	m, asked = importMenu(g, t, []proto.Imported{imported("yard", "y", "", "", false)}, nil, nsFar)
+	m, asked = importMenu(g, t, []proto.Imported{imported(nsYard, "y", "", "", false)}, nil, nsFar)
 	m = send(importList(g, m), keySpaceMsg)
 
 	next, cmd = m.Update(keyEnterMsg)
@@ -214,7 +220,7 @@ func TestImportSelect(t *testing.T) {
 func TestImportPicksMachine(t *testing.T) {
 	g := got.T(t)
 
-	m, asked := importMenu(g, t, []proto.Imported{imported("yard", "y", "", "", false)}, nil, nsFar, "near")
+	m, asked := importMenu(g, t, []proto.Imported{imported(nsYard, "y", "", "", false)}, nil, nsFar, "near")
 
 	m = send(typeStr(m, "/import"), keyEnterMsg)
 	g.Eq(m.pickFor, pickImport)
@@ -226,7 +232,7 @@ func TestImportPicksMachine(t *testing.T) {
 
 	g.Eq(asked.from, "near")
 	g.Eq(m.pick.input.Prompt, "Import from near: ")
-	g.Eq(rows(m), []string{on("yard")})
+	g.Eq(rows(m), []string{on(nsYard)})
 }
 
 // What an /import-namespaces with nothing to list says instead, and one that
@@ -246,4 +252,77 @@ func TestImportNothing(t *testing.T) {
 	g.Eq(run(nil, errors.New("namespace far is offline")).status, "far: namespace far is offline")
 	g.Eq(run([]proto.Imported{imported("old", "o", "", "", true)}, nil).status,
 		"imported nothing new from far, 1 already connected")
+}
+
+// /export-namespaces gives one machine what is connected of another: it is
+// listed once namespaces of two are connected.
+func TestExportNeedsTwoMachines(t *testing.T) {
+	g := got.T(t)
+
+	one, _ := importMenu(g, t, nil, nil, nsFar)
+	g.False(slices.Contains(rows(one), "/export-namespaces"))
+
+	m, _ := importMenu(g, t, nil, nil, nsFar, "near")
+	g.True(slices.Contains(rows(m), "/export-namespaces"))
+}
+
+// /export-namespaces asks which machine to export to, then lists what is
+// connected here that it hasn't, to select from as /import-namespaces does:
+// enter has that machine connect what is selected, each namespace it did, and
+// each it couldn't, said on a line that stays in the scrollback.
+func TestExport(t *testing.T) {
+	g := got.T(t)
+
+	m, asked := importMenu(g, t, []proto.Imported{
+		imported(nsYard, "y", "", "", false),
+		imported("vault", "v", "", "namespace vault is offline", false),
+		imported("old", "o", "", "", true),
+	}, nil, nsFar, "near")
+
+	m = send(typeStr(m, "/export"), keyEnterMsg)
+	g.Eq(m.pickFor, pickImport)
+	g.Eq(m.pick.input.Prompt, "Export namespaces to: ")
+	g.Len(m.pick.all, 2)
+
+	next, cmd := typeStr(m, "near").Update(keyEnterMsg)
+	m = next.(Model)
+	g.Eq(m.status, "asking near...")
+
+	m = send(m, cmd())
+
+	g.Eq(asked.from, "near")
+	g.Eq(m.pickFor, pickImportNamespaces)
+	g.Eq(m.pick.input.Prompt, "Export to near: ")
+	g.Eq(rows(m), []string{on(nsYard), on("vault")})
+
+	next, cmd = m.Update(keyEnterMsg)
+	m = next.(Model)
+	g.Eq(m.status, "exporting 2 namespaces to near...")
+
+	m = send(m, cmd())
+
+	g.Eq(asked.ids, []string{nsYard, "vault"})
+	g.Eq(m.status, "exported 1 namespace to near, 1 not exported, 1 already connected there")
+	g.Eq(ansi.Strip(strings.Join(m.notices, "\n")), "[tm exported yard @ y to near]\n"+
+		"[tm did not export vault @ v to near: namespace vault is offline]")
+}
+
+// What an /export-namespaces with nothing to list says instead.
+func TestExportNothing(t *testing.T) {
+	g := got.T(t)
+
+	run := func(list []proto.Imported) string {
+		m, _ := importMenu(g, t, list, nil, nsFar, "near")
+		m = send(typeStr(m, "/export"), keyEnterMsg)
+
+		next, cmd := typeStr(m, "near").Update(keyEnterMsg)
+		m = send(next.(Model), cmd())
+		g.Eq(m.pickFor, pickMenu)
+
+		return m.status
+	}
+
+	g.Eq(run(nil), "no namespaces of other machines are connected here to export to near")
+	g.Eq(run([]proto.Imported{imported("old", "o", "", "", true)}),
+		"exported nothing new to near, 1 already connected there")
 }

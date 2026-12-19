@@ -16,6 +16,7 @@ import (
 // API is everything a client can ask of tm.
 type API interface {
 	NamespaceAPI
+	ImportAPI
 	SessionAPI
 	DirAPI
 	StreamAPI
@@ -67,6 +68,11 @@ type NamespaceAPI interface {
 	// Connect adds the remote namespace shared at addr — another machine's,
 	// shown there by /share-namespace — and returns it.
 	Connect(addr string) (proto.Namespace, error)
+}
+
+// ImportAPI has machines connect what another has connected (see
+// /import-namespaces and /export-namespaces).
+type ImportAPI interface {
 	// Importable lists the namespaces the machine of connected namespace id
 	// has connected itself, with how each is doing there and whether it is
 	// connected here already.
@@ -75,6 +81,13 @@ type NamespaceAPI interface {
 	// ids — so they can be used from here while that machine is down, and
 	// says how it went for each.
 	ImportNamespaces(id string, ids []string) ([]proto.Imported, error)
+	// Exportable lists the namespaces connected here that the machine of
+	// connected namespace id could connect too, with how each is doing here
+	// and whether that machine has it connected already.
+	Exportable(id string) ([]proto.Imported, error)
+	// ExportNamespaces has that machine connect those of them named by ids —
+	// every one, without ids — and says how it went for each.
+	ExportNamespaces(id string, ids []string) ([]proto.Imported, error)
 }
 
 // SessionAPI manages sessions.

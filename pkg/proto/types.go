@@ -87,16 +87,30 @@ const (
 	StateOffline = "offline"
 )
 
-// Imported is one namespace the machine /import-namespaces imports from has
-// connected: what there is to import, and then how importing it went.
+// Imported is one namespace that /import-namespaces would have this machine
+// connect, as another has, or /export-namespaces another, as this one has:
+// what there is to import, and then how importing it went.
 type Imported struct {
-	// Namespace is the namespace, as that machine knows it: its id, its name,
-	// the host it lives on and, before it is imported, its state there.
+	// Namespace is the namespace, as the machine that has it connected knows
+	// it: its id, its name, the host it lives on and, before it is imported,
+	// its state there.
 	Namespace Namespace `json:"namespace"`
-	// Already says this machine had it connected before, and Error why it
-	// wasn't connected now; with neither, it can be, or was.
+	// Already says the machine importing it had it connected before, and Error
+	// why it wasn't connected now; with neither, it can be, or was.
 	Already bool   `json:"already,omitempty"`
 	Error   string `json:"error,omitempty"`
+}
+
+// Offer is what a machine answers about a namespace another would have it
+// connect (see OpNamespacesOffer).
+type Offer struct {
+	ID string `json:"id"`
+	// Key is the public half of the key the machine will connect the
+	// namespace with, for its machine to let in; empty when it won't connect
+	// it: it is its Own, or it has it connected Already.
+	Key     string `json:"key,omitempty"`
+	Own     bool   `json:"own,omitempty"`
+	Already bool   `json:"already,omitempty"`
 }
 
 // Remote locates a namespace hosted by another server.

@@ -419,6 +419,26 @@ filter hides too.
 - Rotating a namespace's address still cuts off every machine let in, whichever way it came.
   Dropping a namespace on `x` doesn't take it from `w`.
 
+### Exporting namespaces
+
+`/export-namespaces` is `/import-namespaces` the other way around: it has a connected machine
+connect namespaces that are connected here. Say `w` connected a namespace of `x`, and one of `y`:
+run on `w`, it leaves `y`'s connected on `x` too, reached from there without `w`. It is listed
+once namespaces of two machines are connected, asks which machine to export to, and then lists
+what is connected here that that machine hasn't — never what is its own — to select from as
+`/import-namespaces` does, all of it selected but what this machine can't reach just then.
+
+- `x` makes the key: asked about a namespace it hasn't got (`namespaces.offer`), it answers the
+  public half of a new one. `w` has `y` let that key in, as it would one of its own, and tells
+  `x` the address `y` answers (`namespaces.adopt`), which `x` connects with from then on. `w` is
+  in none of those connections, and holds no key of `x`'s.
+- Only namespaces connected here are exported, not this machine's own: for those there is
+  `/share-namespace`, which lets a machine in on purpose.
+- `x` isn't asked: `w`, let into its namespace, has a shell there, and could have typed the
+  address into a tm on `x`. `y` isn't either, as with an import; rotating the address there cuts
+  off `x` with every other machine.
+- What was exported, and what wasn't, stays in the scrollback, a line each, as with an import.
+
 ### Copying files
 
 `/copy` copies one file or folder between this machine and the machine of a connected namespace,

@@ -126,6 +126,7 @@ const (
 	cmdShareNamespace
 	cmdConnect
 	cmdImportNamespaces
+	cmdExportNamespaces
 	cmdCopy
 	cmdStatus
 	cmdService
@@ -165,6 +166,7 @@ var palette = []paletteCmd{
 	{cmdShareNamespace, "/share-namespace", "", "", "share this namespace with another machine"},
 	{cmdConnect, "/connect", "", "", "add a namespace another machine shared"},
 	{cmdImportNamespaces, "/import-namespaces", "", "", "add the namespaces a connected machine has connected"},
+	{cmdExportNamespaces, "/export-namespaces", "", "", "have a connected machine connect namespaces connected here"},
 	{cmdCopy, "/copy", "", "", "copy a file or folder to or from another machine"},
 	{cmdStatus, "/status", "", "", "sessions, disk use and the server"},
 	{cmdService, "/service", "", "", "start the server at login"},
@@ -342,7 +344,8 @@ type Model struct {
 	far       *farDirs
 	// plan is the /copy being put together (see copy.go).
 	plan Copy
-	// imp is the /import-namespaces being put together (see import.go).
+	// imp is the /import-namespaces, or the /export-namespaces, being put
+	// together (see import.go).
 	imp importPlan
 
 	// pendingName is that session's (or namespace's) label as the rename prompt
@@ -739,6 +742,9 @@ func (m *Model) offers(id cmdID) bool {
 	case cmdImportNamespaces:
 		// /import-namespaces takes from another machine, likewise.
 		return len(m.remotes()) > 0
+	case cmdExportNamespaces:
+		// /export-namespaces gives a machine what is connected of another.
+		return len(m.remotes()) > 1
 	default:
 		return true
 	}
@@ -1474,7 +1480,9 @@ func (m Model) selectMenu(p menuPayload) (tea.Model, tea.Cmd) {
 	case cmdUseNamespace, cmdDropNamespace, cmdRenameNamespace, cmdShareNamespace, cmdConnect:
 		m.selectNamespaceCmd(p.cmdID)
 	case cmdImportNamespaces:
-		return m.showImport()
+		return m.showImport(importing)
+	case cmdExportNamespaces:
+		return m.showImport(exporting)
 	case cmdCopy:
 		m.showCopyWays()
 	case cmdStatus, cmdService, cmdStopServer, cmdUpgrade:
@@ -2048,6 +2056,37 @@ func pad(s string, w int) string {
 	return s
 }
 
+// helpCommands is the rows of /help's list of commands, the first of which
+// says what picking a session does: switchHint.
+func helpCommands(switchHint string) [][2]string {
+	return [][2]string{
+		{"<session>", switchHint},
+		{"/new-session", "pick where a new session starts (a path browses), then name it and start it"},
+		{"/rename-session", "rename a session; it keeps running"},
+		{"/kill-session", "end a session's shell and delete it (the current one too)"},
+		{"/clear-history", "wipe a session's recorded scrollback (its log file), e.g. leaked secrets"},
+		{"/history", "page a session's recorded scrollback in less (like git show)"},
+		{"/detach-session", "detach back to the menu; the session keeps running (shown inside a session)"},
+		{"/exit", "leave tm; every session keeps running"},
+		{"/use-namespace", "switch namespace, or type a new name to create one (* shows all)"},
+		{"/drop-namespace", "delete a namespace; its sessions move to the default one"},
+		{"/rename-namespace", "rename a namespace"},
+		{"/share-namespace", "share this namespace with another machine, rotate its address, or stop"},
+		{"/connect", "add a namespace another machine shared, from its address"},
+		{"/import-namespaces", "add namespaces a connected machine has connected, to use while it is down: " +
+			"space selects, tab starts a range for it, enter imports (shown once one is connected)"},
+		{"/export-namespaces", "have a connected machine connect namespaces connected here, picked the same way " +
+			"(shown once two machines' are connected)"},
+		{"/copy", "copy a file or folder to the machine of a connected namespace, or from it " +
+			"(shown once one is connected)"},
+		{"/status", "show how many sessions run and how much disk they use"},
+		{"/service", "start the server at login, stop doing so, or see whether it does"},
+		{"/stop-server", "stop tm's server and leave; sessions keep running, and tm starts it again"},
+		{"/self-upgrade", "install tm's latest release, restart the server from it, and reopen tm"},
+		{"/help", "show this help"},
+	}
+}
+
 // viewHelp renders the detailed help the /help command pages (see ActionPage).
 // It documents the keys and what each command does — kept off the main menu so
 // that screen stays uncluttered (see viewPick).
@@ -2080,30 +2119,7 @@ func (m Model) viewHelp() string {
 		switchHint = "switch this terminal to a session"
 	}
 
-	section("Commands", [][2]string{
-		{"<session>", switchHint},
-		{"/new-session", "pick where a new session starts (a path browses), then name it and start it"},
-		{"/rename-session", "rename a session; it keeps running"},
-		{"/kill-session", "end a session's shell and delete it (the current one too)"},
-		{"/clear-history", "wipe a session's recorded scrollback (its log file), e.g. leaked secrets"},
-		{"/history", "page a session's recorded scrollback in less (like git show)"},
-		{"/detach-session", "detach back to the menu; the session keeps running (shown inside a session)"},
-		{"/exit", "leave tm; every session keeps running"},
-		{"/use-namespace", "switch namespace, or type a new name to create one (* shows all)"},
-		{"/drop-namespace", "delete a namespace; its sessions move to the default one"},
-		{"/rename-namespace", "rename a namespace"},
-		{"/share-namespace", "share this namespace with another machine, rotate its address, or stop"},
-		{"/connect", "add a namespace another machine shared, from its address"},
-		{"/import-namespaces", "add namespaces a connected machine has connected, to use while it is down: " +
-			"space selects, tab starts a range for it, enter imports (shown once one is connected)"},
-		{"/copy", "copy a file or folder to the machine of a connected namespace, or from it " +
-			"(shown once one is connected)"},
-		{"/status", "show how many sessions run and how much disk they use"},
-		{"/service", "start the server at login, stop doing so, or see whether it does"},
-		{"/stop-server", "stop tm's server and leave; sessions keep running, and tm starts it again"},
-		{"/self-upgrade", "install tm's latest release, restart the server from it, and reopen tm"},
-		{"/help", "show this help"},
-	})
+	section("Commands", helpCommands(switchHint))
 
 	version, repo := buildInfo()
 	section("About", [][2]string{

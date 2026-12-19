@@ -137,6 +137,19 @@ func NotImportedNotice(name, via, reason string) string {
 	return noticeLine("[tm did not import ", name, " from "+via+": "+reason+"]")
 }
 
+// ExportedNotice is shown after /export-namespaces had the machine of to
+// connect namespace name, which is connected here. Like RenamedSessionNotice
+// it is a string.
+func ExportedNotice(name, to string) string {
+	return noticeLine("[tm exported ", name, " to "+to+"]")
+}
+
+// NotExportedNotice is shown when /export-namespaces could not have that
+// machine connect namespace name, with why.
+func NotExportedNotice(name, to, reason string) string {
+	return noticeLine("[tm did not export ", name, " to "+to+": "+reason+"]")
+}
+
 // ReconnectingNotice is shown when the relay lost its stream — the server
 // crashed — and is reconnecting to the same session.
 func ReconnectingNotice() []byte { return notice("[tm reconnecting...]", "", "") }

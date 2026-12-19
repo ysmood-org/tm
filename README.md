@@ -43,6 +43,7 @@ Everything else is a command in the menu: type a few letters to fuzzy match it, 
 | `/share-namespace`   | share this namespace with another machine               |
 | `/connect`           | add a namespace another machine shared                  |
 | `/import-namespaces` | add the namespaces a connected machine has connected    |
+| `/export-namespaces` | have a connected machine connect namespaces of yours    |
 | `/copy`              | copy a file or folder to or from another machine        |
 | `/status`            | sessions, disk use and the server                       |
 | `/service`           | start tm at login                                       |

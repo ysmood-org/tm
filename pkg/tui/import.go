@@ -6,30 +6,88 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/ysmood/tm/pkg/attach"
+	"github.com/ysmood/tm/pkg/client"
 	"github.com/ysmood/tm/pkg/proto"
 )
 
 // /import-namespaces adds namespaces a connected machine has connected
 // itself: with x connected here, and y and z connected on x, it leaves y and
 // z connected here too, each on a connection of its own that doesn't pass
-// through x — so they stay in reach while x is down. It asks which machine to
-// import from, when there is more than one, then lists what that machine has
-// connected in a picker that selects several (see picker.setMulti), all of it
-// selected: space selects and deselects a row, or the range tab turns on,
-// typing filters the rows, and enter imports what is selected. How it went is said for each namespace on a
-// line of its own, which stays in the scrollback.
+// through x — so they stay in reach while x is down. /export-namespaces is
+// the same the other way around: it has a connected machine connect
+// namespaces that are connected here.
+//
+// Either asks which machine — to import from, when there is more than one,
+// or to export to — then lists the namespaces in a picker that selects
+// several (see picker.setMulti), all of them selected: space selects and
+// deselects a row, or the range tab turns on, typing filters the rows, and
+// enter imports, or exports, what is selected. How it went is said for each
+// namespace on a line of its own, which stays in the scrollback.
 
-// importPlan is an /import-namespaces being put together.
+// direction is the way namespaces go between this machine and another, in
+// the words that say so: the verb, what it is once done, and the preposition
+// the other machine follows.
+type direction struct{ verb, done, prep string }
+
+// The two directions: /import-namespaces and /export-namespaces.
+var (
+	importing = direction{"import", "imported", "from"}
+	exporting = direction{"export", "exported", "to"}
+)
+
+// title is the direction's verb as a prompt starts with it.
+func (d direction) title() string { return strings.ToUpper(d.verb[:1]) + d.verb[1:] }
+
+// list asks what there is to import from the machine of namespace id, or to
+// export to it.
+func (d direction) list(api client.API, id string) ([]proto.Imported, error) {
+	if d == exporting {
+		return api.Exportable(id)
+	}
+
+	return api.Importable(id)
+}
+
+// run imports namespaces ids from the machine of namespace id, or exports
+// them to it.
+func (d direction) run(api client.API, id string, ids []string) ([]proto.Imported, error) {
+	if d == exporting {
+		return api.ExportNamespaces(id, ids)
+	}
+
+	return api.ImportNamespaces(id, ids)
+}
+
+// notice is the line that stays in the scrollback about namespace name:
+// that it was imported from via, or exported to it, or — with a reason —
+// that it wasn't.
+func (d direction) notice(name, via, reason string) string {
+	switch {
+	case d == exporting && reason != "":
+		return attach.NotExportedNotice(name, via, reason)
+	case d == exporting:
+		return attach.ExportedNotice(name, via)
+	case reason != "":
+		return attach.NotImportedNotice(name, via, reason)
+	default:
+		return attach.ImportedNotice(name, via)
+	}
+}
+
+// importPlan is an /import-namespaces, or an /export-namespaces, being put
+// together.
 type importPlan struct {
-	// from is the namespace whose machine is imported from.
-	from nsPayload
-	// already is how many of that machine's namespaces this one has
+	dir direction
+	// via is the namespace whose machine is imported from, or exported to.
+	via nsPayload
+	// already is how many of the namespaces the importing machine has
 	// connected, which are not listed.
 	already int
 }
 
 // remotes is the namespaces of other machines: those whose machine an
-// /import-namespaces can import from.
+// /import-namespaces can import from, and an /export-namespaces export to —
+// and what it exports.
 func (m *Model) remotes() []proto.Namespace {
 	var out []proto.Namespace
 
@@ -42,13 +100,15 @@ func (m *Model) remotes() []proto.Namespace {
 	return out
 }
 
-// showImport opens /import-namespaces: the chooser of the machine to import
-// from, or — with one to choose from — what choosing it does.
-func (m Model) showImport() (tea.Model, tea.Cmd) {
+// showImport opens /import-namespaces, or /export-namespaces: the chooser of
+// the machine to import from or export to, or — importing, with one machine
+// to choose from — what choosing it does.
+func (m Model) showImport(d direction) (tea.Model, tea.Cmd) {
 	m.namespaces()
+	m.imp = importPlan{dir: d}
 
 	list := m.remotes()
-	if len(list) == 1 {
+	if len(list) == 1 && d == importing {
 		return m.askImportable(nsPayload{id: list[0].ID, label: m.nsLabel(list[0].ID)})
 	}
 
@@ -63,15 +123,15 @@ func (m Model) showImport() (tea.Model, tea.Cmd) {
 		})
 	}
 
-	m.openPicker(pickImport, "Import namespaces from:", items)
+	m.openPicker(pickImport, d.title()+" namespaces "+d.prep+":", items)
 
 	return m, nil
 }
 
 // selectImport takes the row Enter was pressed on in a step of
-// /import-namespaces: the machine to import from, whose namespaces are then
-// asked for, or — in the list of those, where the row doesn't matter — the
-// go-ahead to import what is selected.
+// /import-namespaces or /export-namespaces: the machine, which is then asked
+// about the namespaces, or — in the list of those, where the row doesn't
+// matter — the go-ahead for what is selected.
 func (m Model) selectImport(payload any) (tea.Model, tea.Cmd) {
 	if m.pickFor == pickImportNamespaces {
 		return m.importSelected()
@@ -84,17 +144,19 @@ func (m Model) selectImport(payload any) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// importableDone carries what the machine imported from has connected back
-// from the background, where it was asked.
+// importableDone carries what there is to import or export back from the
+// background, where the other machine was asked.
 type importableDone struct {
-	from nsPayload
+	plan importPlan
 	list []proto.Imported
 	err  error
 }
 
-// askImportable asks the machine of namespace p what it has connected, in the
-// background: the main menu comes back meanwhile, saying so.
+// askImportable asks what there is to import from the machine of namespace
+// p, or to export to it, in the background: the main menu comes back
+// meanwhile, saying so.
 func (m Model) askImportable(p nsPayload) (tea.Model, tea.Cmd) {
+	plan := importPlan{dir: m.imp.dir, via: p}
 	m.showMenu()
 
 	if m.connecting {
@@ -106,26 +168,26 @@ func (m Model) askImportable(p nsPayload) (tea.Model, tea.Cmd) {
 	api := m.api
 
 	return m, func() tea.Msg {
-		list, err := api.Importable(p.id)
+		list, err := plan.dir.list(api, p.id)
 
-		return importableDone{from: p, list: list, err: err}
+		return importableDone{plan: plan, list: list, err: err}
 	}
 }
 
-// onImportable lists what the machine imported from has connected and this
-// one hasn't, every namespace selected but those that machine can't reach;
-// with nothing to list, the header says so. A user who left the main menu
+// onImportable lists the namespaces the importing machine hasn't connected,
+// every one selected but those the machine that has them can't reach; with
+// nothing to list, the header says so. A user who left the main menu
 // meanwhile is left where they are.
 func (m Model) onImportable(msg importableDone) (tea.Model, tea.Cmd) {
 	m.connecting = false
 
+	plan := msg.plan
+
 	if msg.err != nil {
-		m.status = msg.from.label + ": " + msg.err.Error()
+		m.status = plan.via.label + ": " + msg.err.Error()
 
 		return m, nil
 	}
-
-	plan := importPlan{from: msg.from}
 
 	var list []proto.Imported
 
@@ -138,7 +200,7 @@ func (m Model) onImportable(msg importableDone) (tea.Model, tea.Cmd) {
 	}
 
 	if len(list) == 0 {
-		m.status = importStatus(msg.from.label, 0, plan.already, 0)
+		m.status = importStatus(plan, 0, 0)
 
 		return m, nil
 	}
@@ -148,16 +210,16 @@ func (m Model) onImportable(msg importableDone) (tea.Model, tea.Cmd) {
 	}
 
 	m.imp = plan
-	m.openPicker(pickImportNamespaces, "Import from "+msg.from.label+":", importItems(list))
+	m.openPicker(pickImportNamespaces, plan.dir.title()+" "+plan.dir.prep+" "+plan.via.label+":", importItems(list))
 	m.pick.setMulti()
 	m.status = m.pick.multiHint()
 
 	return m, nil
 }
 
-// importItems is the rows of the list of namespaces to import, list: each
-// with the machine it lives on, and selected unless the machine imported from
-// can't reach it.
+// importItems is the rows of the list of namespaces to import or export,
+// list: each with the machine it lives on, and selected unless the machine
+// that has it connected can't reach it.
 func importItems(list []proto.Imported) []pickerItem {
 	items := make([]pickerItem, 0, len(list))
 
@@ -165,7 +227,7 @@ func importItems(list []proto.Imported) []pickerItem {
 		n := im.Namespace
 		offline := strings.HasPrefix(n.State, proto.StateOffline)
 
-		// How the machine imported from reaches it matters only when it can't.
+		// How the machine that has it reaches it matters only when it can't.
 		if !offline {
 			n.State = ""
 		}
@@ -184,20 +246,19 @@ func importItems(list []proto.Imported) []pickerItem {
 	return items
 }
 
-// importDone carries the outcome of an /import-namespaces back from the
-// background, where it ran: it waits on two machines, one behind the other.
+// importDone carries the outcome of an /import-namespaces or an
+// /export-namespaces back from the background, where it ran: it waits on two
+// machines, one behind the other.
 type importDone struct {
-	// via is the label of the namespace whose machine was imported from, and
-	// already how many of its namespaces were connected here before.
-	via     string
-	already int
-	list    []proto.Imported
-	err     error
+	plan importPlan
+	list []proto.Imported
+	err  error
 }
 
-// importSelected imports the namespaces selected in the list, those the
-// filter hides too, in the background: the main menu comes back meanwhile,
-// saying so. With none selected the list stays, saying how to select one.
+// importSelected imports, or exports, the namespaces selected in the list,
+// those the filter hides too, in the background: the main menu comes back
+// meanwhile, saying so. With none selected the list stays, saying how to
+// select one.
 func (m Model) importSelected() (tea.Model, tea.Cmd) {
 	var ids []string
 
@@ -222,24 +283,27 @@ func (m Model) importSelected() (tea.Model, tea.Cmd) {
 	}
 
 	m.connecting = true
-	m.status = "importing " + count(len(ids), "namespace") + " from " + plan.from.label + ellipsis
+	m.status = plan.dir.verb + "ing " + count(len(ids), "namespace") + " " + plan.dir.prep + " " +
+		plan.via.label + ellipsis
 	api := m.api
 
 	return m, func() tea.Msg {
-		list, err := api.ImportNamespaces(plan.from.id, ids)
+		list, err := plan.dir.run(api, plan.via.id, ids)
 
-		return importDone{via: plan.from.label, already: plan.already, list: list, err: err}
+		return importDone{plan: plan, list: list, err: err}
 	}
 }
 
-// onImportDone says how a /import-namespaces went: a line in the scrollback
-// for each namespace it added, and each it couldn't, and the count of them in
-// the header.
+// onImportDone says how an /import-namespaces or an /export-namespaces went:
+// a line in the scrollback for each namespace it connected, and each it
+// couldn't, and the count of them in the header.
 func (m Model) onImportDone(msg importDone) (tea.Model, tea.Cmd) {
 	m.connecting = false
 
+	via := msg.plan.via.label
+
 	if msg.err != nil {
-		m.status = msg.via + ": " + msg.err.Error()
+		m.status = via + ": " + msg.err.Error()
 
 		return m, nil
 	}
@@ -257,19 +321,17 @@ func (m Model) onImportDone(msg importDone) (tea.Model, tea.Cmd) {
 
 		switch {
 		case t.Already:
-			// It was connected meanwhile.
+			continue // it was connected meanwhile
 		case t.Error != "":
 			failed++
-
-			cmds = append(cmds, m.printNotice(attach.NotImportedNotice(name, msg.via, t.Error)))
 		default:
 			added++
-
-			cmds = append(cmds, m.printNotice(attach.ImportedNotice(name, msg.via)))
 		}
+
+		cmds = append(cmds, m.printNotice(msg.plan.dir.notice(name, via, t.Error)))
 	}
 
-	m.status = importStatus(msg.via, added, msg.already, failed)
+	m.status = importStatus(msg.plan, added, failed)
 
 	m.namespaces()
 
@@ -284,25 +346,34 @@ func (m Model) onImportDone(msg importDone) (tea.Model, tea.Cmd) {
 	return m, tea.Sequence(cmds...)
 }
 
-// importStatus is what the header says after an /import-namespaces from via
-// that added so many namespaces, found so many connected already, and failed
-// to add so many.
-func importStatus(via string, added, already, failed int) string {
-	if added+already+failed == 0 {
+// importStatus is what the header says after the /import-namespaces or the
+// /export-namespaces plan that connected so many namespaces and failed to
+// connect so many, beside those plan found connected already.
+func importStatus(plan importPlan, added, failed int) string {
+	d, via := plan.dir, plan.via.label
+
+	if added+plan.already+failed == 0 {
+		if d == exporting {
+			return "no namespaces of other machines are connected here to export to " + via
+		}
+
 		return via + "'s machine has connected no namespaces of other machines"
 	}
 
-	parts := []string{"imported nothing new from " + via}
+	parts := []string{d.done + " nothing new " + d.prep + " " + via}
 	if added > 0 {
-		parts[0] = "imported " + count(added, "namespace") + " from " + via
+		parts[0] = d.done + " " + count(added, "namespace") + " " + d.prep + " " + via
 	}
 
 	if failed > 0 {
-		parts = append(parts, strconv.Itoa(failed)+" not imported")
+		parts = append(parts, strconv.Itoa(failed)+" not "+d.done)
 	}
 
-	if already > 0 {
-		parts = append(parts, strconv.Itoa(already)+" already connected")
+	switch {
+	case plan.already > 0 && d == exporting:
+		parts = append(parts, strconv.Itoa(plan.already)+" already connected there")
+	case plan.already > 0:
+		parts = append(parts, strconv.Itoa(plan.already)+" already connected")
 	}
 
 	return strings.Join(parts, ", ")

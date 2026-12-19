@@ -456,6 +456,41 @@ func (c *Client) ImportNamespaces(id string, ids []string) ([]proto.Imported, er
 	return out, c.call(proto.OpNamespacesImport, proto.Args{ID: id, IDs: ids}, &out)
 }
 
+// Exportable lists the namespaces connected here that the machine of remote
+// namespace id could connect too.
+func (c *Client) Exportable(id string) ([]proto.Imported, error) {
+	var out []proto.Imported
+
+	return out, c.call(proto.OpNamespacesExportable, proto.Args{ID: id}, &out)
+}
+
+// ExportNamespaces has the machine of remote namespace id connect the
+// namespaces ids that are connected here, or all of them without ids.
+func (c *Client) ExportNamespaces(id string, ids []string) ([]proto.Imported, error) {
+	var out []proto.Imported
+
+	return out, c.call(proto.OpNamespacesExport, proto.Args{ID: id, IDs: ids}, &out)
+}
+
+// Offer asks the server's machine about namespaces ids, which the caller
+// would have it connect.
+func (c *Client) Offer(ids []string) ([]proto.Offer, error) {
+	var out []proto.Offer
+
+	return out, c.call(proto.OpNamespacesOffer, proto.Args{IDs: ids}, &out)
+}
+
+// Adopt has the server's machine connect namespace ns, offered before, at
+// its address.
+func (c *Client) Adopt(ns proto.Namespace) error {
+	a := proto.Args{ID: ns.ID, Name: ns.Name}
+	if ns.Remote != nil {
+		a.Addr, a.Host = ns.Remote.Addr, ns.Remote.Host
+	}
+
+	return c.call(proto.OpNamespacesAdopt, a, nil)
+}
+
 // Beyond lists the namespaces the server's machine has connected from others.
 func (c *Client) Beyond() ([]proto.Namespace, error) {
 	var out []proto.Namespace

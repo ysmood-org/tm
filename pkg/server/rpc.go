@@ -216,7 +216,8 @@ var errOutOfScope = errors.New("not allowed through a shared namespace")
 // the user on this machine.
 func (s *Server) narrow(op string, a *proto.Args, scope string) error {
 	switch op {
-	case proto.OpSubscribe, proto.OpSessionsReap, proto.OpNamespacesList, proto.OpNamespacesBeyond:
+	case proto.OpSubscribe, proto.OpSessionsReap, proto.OpNamespacesList, proto.OpNamespacesBeyond,
+		proto.OpNamespacesOffer, proto.OpNamespacesAdopt:
 		return nil
 	case proto.OpNamespacesLetIn:
 		return s.narrowLetIn(a, scope)
@@ -353,6 +354,26 @@ func (s *Server) handleNamespaces(op string, a proto.Args) (res any, ok bool, er
 		res, err = s.ImportNamespaces(a.ID, a.IDs)
 	case proto.OpNamespacesBeyond:
 		res, err = s.Beyond()
+	default:
+		return s.handleExport(op, a)
+	}
+
+	return res, true, err
+}
+
+// handleExport carries out the requests of an export of namespaces, on the
+// machine exporting them and on the one they are exported to, reporting
+// ok=false for any other.
+func (s *Server) handleExport(op string, a proto.Args) (res any, ok bool, err error) {
+	switch op {
+	case proto.OpNamespacesExportable:
+		res, err = s.Exportable(a.ID)
+	case proto.OpNamespacesExport:
+		res, err = s.ExportNamespaces(a.ID, a.IDs)
+	case proto.OpNamespacesOffer:
+		res, err = s.Offer(a.IDs)
+	case proto.OpNamespacesAdopt:
+		err = s.Adopt(proto.Namespace{ID: a.ID, Name: a.Name, Remote: &proto.Remote{Addr: a.Addr, Host: a.Host}})
 	case proto.OpNamespacesLetIn:
 		res, err = s.LetIn(a.ID, a.Key)
 	default:
