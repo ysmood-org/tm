@@ -15,8 +15,8 @@ import (
 // through x — so they stay in reach while x is down. It asks which machine to
 // import from, when there is more than one, then lists what that machine has
 // connected in a picker that selects several (see picker.setMulti), all of it
-// selected: space selects and deselects a row, tab a range of them, typing
-// filters the rows, and enter imports what is selected. How it went is said for each namespace on a
+// selected: space selects and deselects a row, or the range tab turns on,
+// typing filters the rows, and enter imports what is selected. How it went is said for each namespace on a
 // line of its own, which stays in the scrollback.
 
 // importPlan is an /import-namespaces being put together.

@@ -192,11 +192,12 @@ what the system has:
   address, and uninstalling the service.
 - A list that selects several rows rather than one draws each after a box, `[x]` or `[ ]`. Space
   selects or deselects the row the cursor is on, instead of going into the filter; typing filters
-  as in any list, and Enter takes everything selected, whichever row the cursor is on. Tab selects
-  a range: pressed on one row and then on another, it gives every row from the one to the other
-  what the first didn't have. Until the second press the rows the range covers so far are marked
-  `[+]`, or `[-]` when it deselects, and space or typing gives it up. It is Tab, not a key held
-  with Shift, since many terminals don't tell a program that Shift is held.
+  as in any list, and Enter takes everything selected, whichever row the cursor is on. Tab turns
+  selecting by range on, and off again: while it is on, the rows from where the cursor was to
+  where it is now are shown in reversed colors, and space selects them all — or deselects them,
+  when all of them are selected. Tab changes nothing by itself, and typing turns the range off.
+  It is Tab, not a key held with Shift, since many terminals don't tell a program that Shift is
+  held.
 - What a command opens says in its prompt what is being done (`Rename session:`, then
   `Rename session to:`), as the command itself is no longer on screen. Only the main menu's prompt
   is a bare `>`.
@@ -401,8 +402,8 @@ connected, and asks which machine to import from when there is more than one.
 
 It then lists what that machine has connected and this one hasn't, each with the machine it lives
 on, in a list that selects several: all of it selected, but what that machine can't reach just then
-— its machine is off, its address was rotated. Space selects or deselects a row, Tab a range of
-them (see The menu), typing filters the rows, and Enter imports what is selected, the rows the
+— its machine is off, its address was rotated. Space selects or deselects a row, or the range
+Tab turns on (see The menu), typing filters the rows, and Enter imports what is selected, the rows the
 filter hides too.
 
 - No address is typed and no window opened: `w` makes a key for each namespace, `x` asks `y`, over

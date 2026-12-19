@@ -2095,7 +2095,7 @@ func (m Model) viewHelp() string {
 		{"/share-namespace", "share this namespace with another machine, rotate its address, or stop"},
 		{"/connect", "add a namespace another machine shared, from its address"},
 		{"/import-namespaces", "add namespaces a connected machine has connected, to use while it is down: " +
-			"space selects, tab a range, enter imports (shown once one is connected)"},
+			"space selects, tab starts a range for it, enter imports (shown once one is connected)"},
 		{"/copy", "copy a file or folder to the machine of a connected namespace, or from it " +
 			"(shown once one is connected)"},
 		{"/status", "show how many sessions run and how much disk they use"},

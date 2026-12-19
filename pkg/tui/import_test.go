@@ -164,17 +164,18 @@ func TestImportSelect(t *testing.T) {
 	m = send(send(m, keyBackspaceMsg), keyBackspaceMsg)
 	g.Eq(rows(m), []string{on("yard"), off("zoo"), off("vault")})
 
-	// Tab starts a range, which the header then says how to end, and ends it.
-	m = send(m, keyTabMsg)
-	g.Eq(rows(m), []string{boxDrop + "yard", off("zoo"), off("vault")})
-	g.Has(m.status, "tab deselects the rows marked [-]")
+	// Tab turns selecting by range on, which the header says, and space
+	// then selects the range, or deselects it; Tab turns it off again.
+	m = send(send(m, keyTabMsg), keyDownMsg)
+	g.Eq(ranged(m.pick), []string{"yard y", "zoo z"})
+	g.Has(m.status, "space selects or deselects the range, tab ends it")
+	g.Eq(rows(m), []string{on("yard"), off("zoo"), off("vault")})
 
-	m = send(send(send(m, keyDownMsg), keyTabMsg), keyTabMsg)
-	g.Eq(rows(m), []string{off("yard"), boxAdd + "zoo", off("vault")})
-	g.Has(m.status, "tab selects the rows marked [+]")
-
-	m = send(send(send(m, keyUpMsg), keyTabMsg), keyDownMsg)
+	m = send(m, keySpaceMsg)
 	g.Eq(rows(m), []string{on("yard"), on("zoo"), off("vault")})
+
+	m = send(m, keyTabMsg)
+	g.Len(ranged(m.pick), 0)
 	g.Has(m.status, "tab starts a range")
 
 	// The cursor stays on the row it selected.

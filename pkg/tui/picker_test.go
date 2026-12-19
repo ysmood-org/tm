@@ -262,6 +262,15 @@ func TestPickerPageKeys(t *testing.T) {
 	g.Eq(p.input.Value(), "")
 }
 
+// The rows of the pickers that select several, below.
+const (
+	rowAnt = "ant"
+	rowBee = "bee"
+	rowCat = "cat"
+	rowDog = "dog"
+	rowEel = "eel"
+)
+
 // keyTabMsg is Tab, and keyUpMsg the arrow up.
 var (
 	keyTabMsg = tea.KeyPressMsg{Code: tea.KeyTab}
@@ -294,9 +303,9 @@ func TestPickerMulti(t *testing.T) {
 
 	p := newPicker()
 	p.setItems([]pickerItem{
-		{label: "ant", payload: 1, checked: true},
-		{label: "bee", payload: 2, checked: true},
-		{label: "cat", payload: 3},
+		{label: rowAnt, payload: 1, checked: true},
+		{label: rowBee, payload: 2, checked: true},
+		{label: rowCat, payload: 3},
 	})
 	p.setMulti()
 
@@ -317,11 +326,11 @@ func TestPickerMulti(t *testing.T) {
 		return out
 	}
 
-	g.Eq(pickerLabels(p), []string{on("ant"), on("bee"), off("cat")})
+	g.Eq(pickerLabels(p), []string{on(rowAnt), on(rowBee), off(rowCat)})
 
 	press(keyDownMsg)
 	press(keySpaceMsg)
-	g.Eq(pickerLabels(p), []string{on("ant"), off("bee"), off("cat")})
+	g.Eq(pickerLabels(p), []string{on(rowAnt), off(rowBee), off(rowCat)})
 	g.Eq(p.list.Index(), 1)
 	g.Eq(p.input.Value(), "")
 
@@ -332,9 +341,9 @@ func TestPickerMulti(t *testing.T) {
 	press(keyBackspaceMsg)
 
 	typed("ca")
-	g.Eq(pickerLabels(p), []string{off("cat")})
+	g.Eq(pickerLabels(p), []string{off(rowCat)})
 	press(keySpaceMsg)
-	g.Eq(pickerLabels(p), []string{on("cat")})
+	g.Eq(pickerLabels(p), []string{on(rowCat)})
 	g.Eq(p.input.Value(), "ca")
 	g.Eq(checked(), []any{1, 3})
 
@@ -353,17 +362,31 @@ func TestPickerMulti(t *testing.T) {
 	g.Len(p.checked(), 0)
 }
 
-// Tab selects a range in a picker that selects several: pressed on a row and
-// then on another, it gives every row from the one to the other what the
-// first didn't have. Until the second press the rows it covers so far say
-// what they will get, following the cursor either way, and the hint says how
-// the range ends; space, or a change of the query, gives it up.
+// ranged is the names of the rows a picker draws as the range it selects.
+func ranged(p picker) []string {
+	out := []string{}
+
+	for _, it := range p.list.Items() {
+		if a := it.(listAdapter); a.ranged {
+			out = append(out, a.matchText())
+		}
+	}
+
+	return out
+}
+
+// Tab turns selecting by range on and off in a picker that selects several.
+// While it is on, the rows from the one the cursor was on to the one it is on
+// are the range, either way, drawn with their colors reversed, and space
+// selects them all — or deselects them all, when every one is selected — and
+// leaves the range on. Tab itself changes nothing, nor does moving; typing,
+// which lists other rows, turns the range off.
 func TestPickerMultiRange(t *testing.T) {
 	g := got.T(t)
 
 	p := newPicker()
 	p.setItems([]pickerItem{
-		{label: "ant"}, {label: "bee", checked: true}, {label: "cat"}, {label: "dog"}, {label: "eel", checked: true},
+		{label: rowAnt}, {label: rowBee, checked: true}, {label: rowCat}, {label: rowDog}, {label: rowEel, checked: true},
 	})
 	p.setMulti()
 
@@ -372,56 +395,64 @@ func TestPickerMultiRange(t *testing.T) {
 			p.update(k)
 		}
 	}
-	add := func(name string) string { return boxAdd + name }
-	drop := func(name string) string { return boxDrop + name }
+	start := []string{off(rowAnt), on(rowBee), off(rowCat), off(rowDog), on(rowEel)}
 
 	g.Has(p.multiHint(), "tab starts a range")
+	g.Len(ranged(p), 0)
 
-	// From bee, which is selected, down to dog: the range deselects.
 	press(keyDownMsg, keyTabMsg)
-	g.Eq(pickerLabels(p), []string{off("ant"), drop("bee"), off("cat"), off("dog"), on("eel")})
-	g.Has(p.multiHint(), "tab deselects the rows marked [-]")
+	g.Eq(ranged(p), []string{rowBee})
+	g.Has(p.multiHint(), "space selects or deselects the range, tab ends it")
 
 	press(keyDownMsg, keyDownMsg)
-	g.Eq(pickerLabels(p), []string{off("ant"), drop("bee"), drop("cat"), drop("dog"), on("eel")})
+	g.Eq(ranged(p), []string{rowBee, rowCat, rowDog})
 	g.Eq(p.list.Index(), 3)
-	g.Len(p.checked(), 2) // nothing changes until the range ends
+	g.Eq(pickerLabels(p), start) // only space changes what is selected
+
+	// A row of the range is the row it was, in reversed colors.
+	row := func(i int) string { return p.list.Items()[i].(listAdapter).rowView(false, 40)[0] }
+
+	const reversed = "\x1b[7" // the start of what turns reverse video on
+
+	g.Has(row(2), reversed)
+	g.False(strings.Contains(row(0), reversed))
+	g.Eq(strings.TrimSpace(ansi.Strip(row(2))), off(rowCat))
+
+	// Not every row of it is selected: space selects them all, and again
+	// deselects them all. The range stays.
+	press(keySpaceMsg)
+	g.Eq(pickerLabels(p), []string{off(rowAnt), on(rowBee), on(rowCat), on(rowDog), on(rowEel)})
+	g.Eq(ranged(p), []string{rowBee, rowCat, rowDog})
+	g.Eq(p.list.Index(), 3)
+
+	press(keySpaceMsg)
+	g.Eq(pickerLabels(p), []string{off(rowAnt), off(rowBee), off(rowCat), off(rowDog), on(rowEel)})
 
 	// The range follows the cursor back past where it started.
 	press(keyUpMsg, keyUpMsg, keyUpMsg)
-	g.Eq(pickerLabels(p), []string{drop("ant"), drop("bee"), off("cat"), off("dog"), on("eel")})
+	g.Eq(ranged(p), []string{rowAnt, rowBee})
 
+	// Tab turns it off, changing nothing; space is then the cursor's row's.
 	press(keyTabMsg)
-	g.Eq(pickerLabels(p), []string{off("ant"), off("bee"), off("cat"), off("dog"), on("eel")})
-	g.Eq(p.list.Index(), 0)
+	g.Len(ranged(p), 0)
 	g.Has(p.multiHint(), "tab starts a range")
+	g.Eq(pickerLabels(p), []string{off(rowAnt), off(rowBee), off(rowCat), off(rowDog), on(rowEel)})
 
-	// From ant, which is not selected, to the last row: the range selects.
-	press(keyTabMsg)
-	g.Has(p.multiHint(), "tab selects the rows marked [+]")
-	press(tea.KeyPressMsg{Code: tea.KeyPgDown}, keyTabMsg)
-	g.Eq(pickerLabels(p), []string{on("ant"), on("bee"), on("cat"), on("dog"), on("eel")})
-
-	// Space gives a started range up, and selects as ever.
-	press(keyTabMsg, keyUpMsg)
-	g.Eq(pickerLabels(p), []string{on("ant"), on("bee"), on("cat"), drop("dog"), drop("eel")})
 	press(keySpaceMsg)
-	g.Eq(pickerLabels(p), []string{on("ant"), on("bee"), on("cat"), off("dog"), on("eel")})
-	press(keyTabMsg)
-	g.Eq(pickerLabels(p), []string{on("ant"), on("bee"), on("cat"), add("dog"), on("eel")})
+	g.Eq(pickerLabels(p), []string{on(rowAnt), off(rowBee), off(rowCat), off(rowDog), on(rowEel)})
 
-	// So does typing, which lists other rows; a range then covers those
-	// listed, and leaves the rest as they were.
-	press(tea.KeyPressMsg{Code: 'e', Text: "e"})
-	g.Eq(pickerLabels(p), []string{on("eel"), on("bee")})
-	press(keyTabMsg, keyDownMsg, keyTabMsg, keyBackspaceMsg)
-	g.Eq(pickerLabels(p), []string{on("ant"), off("bee"), on("cat"), off("dog"), off("eel")})
+	// Typing turns it off too: a range is of the rows listed, and leaves the
+	// rest as they were.
+	press(keyTabMsg, keyDownMsg, tea.KeyPressMsg{Code: 'e', Text: "e"})
+	g.Len(ranged(p), 0)
+	g.Eq(pickerLabels(p), []string{on(rowEel), off(rowBee)})
 
-	// A range of one row is that row; with no row there is none to start.
-	press(keyTabMsg, keyTabMsg)
-	g.Eq(pickerLabels(p)[0], off("ant"))
+	press(keyTabMsg, tea.KeyPressMsg{Code: tea.KeyPgDown}, keySpaceMsg, keyBackspaceMsg)
+	g.Eq(pickerLabels(p), []string{on(rowAnt), on(rowBee), off(rowCat), off(rowDog), on(rowEel)})
 
-	press(tea.KeyPressMsg{Code: 'z', Text: "z"}, keyTabMsg)
+	// With no row listed there is no range to turn on.
+	press(tea.KeyPressMsg{Code: 'z', Text: "z"}, keyTabMsg, keySpaceMsg)
 	g.Len(pickerLabels(p), 0)
 	g.Has(p.multiHint(), "tab starts a range")
+	g.Len(p.checked(), 3)
 }

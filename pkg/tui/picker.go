@@ -56,9 +56,11 @@ type pickerItem struct {
 	markAt int
 	// checked says the row is selected, in a picker that selects several
 	// (see picker.setMulti), where a row starts as it is given; pos is the
-	// row's place among the picker's rows, which the picker sets.
+	// row's place among the picker's rows, and ranged says the range being
+	// selected covers it, both of which the picker sets.
 	checked bool
 	pos     int
+	ranged  bool
 }
 
 func (it pickerItem) matchText() string {
@@ -156,12 +158,7 @@ func (it pickerItem) rowView(selected bool, w int) []string {
 		textW -= lipgloss.Width(it.hint) + 1
 	}
 
-	spans := it.marked(it.label, it.markAt, style, selected)
-	if selected {
-		spans[0].text = cursorGlyph + " " + spans[0].text
-	} else {
-		spans = append([]span{{text: lead}}, spans...)
-	}
+	spans := it.labelSpans(style, selected, lead)
 
 	// The desc follows the label, dimmed like a secondary column on every row
 	// (selected or not), so the label stays what the eye lands on: a path, or
@@ -190,6 +187,31 @@ func (it pickerItem) rowView(selected bool, w int) []string {
 	}
 
 	return lines
+}
+
+// labelSpans is the row's label in style, after the cursor's glyph on the
+// row the cursor is on, and after lead, which takes as much room, on any
+// other. A row of the range being selected has its label's colors reversed,
+// and the cursor's glyph then stands apart from it.
+func (it pickerItem) labelSpans(style lipgloss.Style, selected bool, lead string) []span {
+	spans := it.marked(it.label, it.markAt, style, selected)
+
+	if it.ranged {
+		for i := range spans {
+			spans[i].style = spans[i].style.Reverse(true)
+		}
+	}
+
+	switch {
+	case selected && it.ranged:
+		return append([]span{{text: cursorGlyph + " ", style: styles().sel}}, spans...)
+	case selected:
+		spans[0].text = cursorGlyph + " " + spans[0].text
+
+		return spans
+	default:
+		return append([]span{{text: lead}}, spans...)
+	}
 }
 
 // marked is text as spans in style, the character at — the row's mark, when
@@ -245,8 +267,8 @@ type picker struct {
 	// by. It backs the main menu's "/", which lists only the commands.
 	narrow func(query string, all []pickerItem) (string, []pickerItem)
 	// multi makes the picker select several rows rather than one (see
-	// setMulti). ranging is set while a range of rows is being selected, from
-	// the row of the list at anchor to the cursor's.
+	// setMulti). ranging is set while it selects by range: the rows of the
+	// list from the one at anchor to the cursor's.
 	multi   bool
 	ranging bool
 	anchor  int
@@ -307,116 +329,75 @@ func (p *picker) setNarrow(fn func(query string, all []pickerItem) (string, []pi
 // pressed, wherever the cursor is, is what checked returns. Call it after
 // setItems.
 //
-// Tab selects a range: pressed on one row and then on another, it gives every
-// row from the one to the other what the first didn't have — selected, if it
-// wasn't. Between the two presses the rows the range covers so far are drawn
-// with what they will get, following the cursor; space, or typing, which
-// changes the rows listed, gives the range up.
+// Tab turns selecting by range on, and off again: while it is on, the rows
+// from the one the cursor was on to the one it is on now are the range,
+// drawn with their colors reversed, and space selects or deselects them all
+// — deselects when every one of them is selected, selects otherwise. Typing,
+// which changes the rows listed, turns it off too.
 func (p *picker) setMulti() {
 	p.multi = true
 	p.refilter()
 }
 
 // multiHint says the keys a picker that selects several has of its own, for
-// the menu's header: those that select, or — with a range started — how it
-// ends.
+// the menu's header: those that select, or — selecting by range — what they
+// do to the range.
 func (p *picker) multiHint() string {
-	_, _, to, ok := p.span()
-
-	switch {
-	case !ok:
-		return "space selects or deselects, tab starts a range, enter confirms"
-	case to:
-		return "tab selects the rows marked " + strings.TrimSpace(boxAdd) + ", space gives the range up"
-	default:
-		return "tab deselects the rows marked " + strings.TrimSpace(boxDrop) + ", space gives the range up"
+	if _, _, ok := p.span(); ok {
+		return "space selects or deselects the range, tab ends it, enter confirms"
 	}
+
+	return "space selects or deselects, tab starts a range, enter confirms"
 }
 
-// The boxes a row of a picker that selects several is drawn after: selected
-// or not, and, in a range that was started, about to be the one or the other.
+// The boxes a row of a picker that selects several is drawn after.
 const (
 	boxChecked   = "[x] "
 	boxUnchecked = "[ ] "
-	boxAdd       = "[+] "
-	boxDrop      = "[-] "
 )
 
-// span is the rows of the list a started range covers so far, from lo to hi,
-// and whether they are selected (to) or deselected when it ends; ok is false
-// with no range started.
-func (p *picker) span() (lo, hi int, to, ok bool) {
-	items := p.list.Items()
-	if !p.ranging || p.anchor >= len(items) {
-		return 0, 0, false, false
+// span is the rows of the list the range covers, from lo to hi; ok is false
+// when the picker isn't selecting by range.
+func (p *picker) span() (lo, hi int, ok bool) {
+	n := len(p.list.Items())
+	if !p.ranging || p.anchor >= n {
+		return 0, 0, false
 	}
 
-	first, isRow := items[p.anchor].(listAdapter)
-	if !isRow || first.pos >= len(p.all) {
-		return 0, 0, false, false
-	}
+	cur := min(max(0, p.list.Index()), n-1)
 
-	cur := p.list.Index()
-
-	return min(p.anchor, cur), max(p.anchor, cur), !p.all[first.pos].checked, true
+	return min(p.anchor, cur), max(p.anchor, cur), true
 }
 
 // redraw lists the rows again, as the query has them, with the cursor left
-// where it is: their boxes say what changed.
+// where it is: their boxes, and the range, say what changed.
 func (p *picker) redraw() {
 	cur := p.list.Index()
 	p.refilter()
 	p.list.Select(cur)
 }
 
-// moved redraws the rows once the cursor moved, when a range follows it.
+// moved redraws the rows once the cursor moved, when the range follows it.
 func (p *picker) moved() {
 	if p.ranging {
 		p.redraw()
 	}
 }
 
-// rangeKey is Tab in a picker that selects several: it starts a range at the
-// cursor's row, or ends the one started there, giving its rows what the first
-// of them didn't have.
+// rangeKey is Tab in a picker that selects several: it turns selecting by
+// range on, from the cursor's row, or off.
 func (p *picker) rangeKey() {
-	if _, ok := p.selected(); !ok {
-		return
-	}
+	_, onRow := p.selected()
 
-	lo, hi, to, ok := p.span()
-	if !ok {
-		p.ranging, p.anchor = true, p.list.Index()
-		p.redraw()
-
-		return
-	}
-
-	// A copy: the picker this one was copied from keeps its rows.
-	p.all = slices.Clone(p.all)
-
-	for _, row := range p.list.Items()[lo : hi+1] {
-		if a, isRow := row.(listAdapter); isRow && a.pos < len(p.all) {
-			p.all[a.pos].checked = to
-		}
-	}
-
-	p.ranging = false
+	p.ranging, p.anchor = !p.ranging && onRow, p.list.Index()
 	p.redraw()
 }
 
 // boxed is row it with its box before its label, which the query still
-// matches without it: the box of a row a started range covers when pending
-// is set, which says whether the range selects it (to) or deselects it.
-func (it pickerItem) boxed(pending, to bool) pickerItem {
+// matches without it.
+func (it pickerItem) boxed() pickerItem {
 	box := boxUnchecked
-
-	switch {
-	case pending && to:
-		box = boxAdd
-	case pending:
-		box = boxDrop
-	case it.checked:
+	if it.checked {
 		box = boxChecked
 	}
 
@@ -430,22 +411,35 @@ func (it pickerItem) boxed(pending, to bool) pickerItem {
 	return it
 }
 
-// toggle selects or deselects the row the cursor is on, in a picker that
-// selects several, and leaves the cursor on it. A range that was started is
-// given up.
+// toggle is space in a picker that selects several: it selects or deselects
+// the row the cursor is on, or, selecting by range, the rows of the range —
+// which are deselected when every one of them is selected, and selected
+// otherwise. The cursor stays where it is.
 func (p *picker) toggle() {
-	p.ranging = false
+	items := p.list.Items()
 
-	it, ok := p.selected()
-	if !ok || it.pos >= len(p.all) {
-		p.redraw()
+	lo, hi, ok := p.span()
+	if !ok {
+		lo, hi = p.list.Index(), p.list.Index()
+	}
 
-		return
+	var rows []int
+
+	every := true
+
+	for _, row := range items[min(lo, len(items)):min(hi+1, len(items))] {
+		if a, isRow := row.(listAdapter); isRow && a.pos < len(p.all) {
+			rows = append(rows, a.pos)
+			every = every && p.all[a.pos].checked
+		}
 	}
 
 	// A copy: the picker this one was copied from keeps its rows.
 	p.all = slices.Clone(p.all)
-	p.all[it.pos].checked = !p.all[it.pos].checked
+
+	for _, pos := range rows {
+		p.all[pos].checked = !every
+	}
 
 	p.redraw()
 }
@@ -547,10 +541,10 @@ func (p *picker) refilter() {
 	order := rankItems(all, rankBy)
 	items := make([]list.Item, 0, len(order)+1)
 
-	// What a started range covers, of the rows as they are listed now: they
-	// are listed again as they were, a change of the query having given the
-	// range up (see update).
-	lo, hi, to, ranging := p.span()
+	// What the range covers, of the rows as they are listed now: they are
+	// listed again as they were, a change of the query having turned the
+	// range off (see update).
+	lo, hi, ranging := p.span()
 
 	for i, idx := range order {
 		it := all[idx]
@@ -559,7 +553,8 @@ func (p *picker) refilter() {
 		}
 
 		if p.multi {
-			it = it.boxed(ranging && lo <= i && i <= hi, to)
+			it = it.boxed()
+			it.ranged = ranging && lo <= i && i <= hi
 		}
 
 		items = append(items, listAdapter{it})
@@ -580,8 +575,8 @@ func (p *picker) refilter() {
 // Navigation and select/cancel keys are handled here; everything else is text
 // editing forwarded to the query textarea, so letters that double as list or
 // textarea shortcuts (j/k/g) filter rather than act. In a picker that selects
-// several, space selects the cursor's row instead, and Tab a range (see
-// setMulti).
+// several, space selects the cursor's row instead, and Tab turns selecting by
+// range on and off (see setMulti).
 func (p *picker) update(msg tea.KeyPressMsg) (pickerAction, tea.Cmd) {
 	if p.multi && p.multiKey(msg.String()) {
 		return pickNothing, nil
@@ -631,7 +626,7 @@ func (p *picker) update(msg tea.KeyPressMsg) (pickerAction, tea.Cmd) {
 	}
 
 	if p.input.Value() != before {
-		// Other rows are listed: a range started among the old ones is given up.
+		// Other rows are listed: a range among the old ones is no more.
 		p.ranging = false
 		p.refilter()
 	}
@@ -654,8 +649,8 @@ func (p *picker) multiKey(key string) bool {
 	return true
 }
 
-// keySpace selects and deselects a row of a picker that selects several, and
-// Tab (keyTab) a range of them (see picker.setMulti).
+// keySpace selects and deselects a row of a picker that selects several, or
+// the range of them that Tab (keyTab) turns on (see picker.setMulti).
 const keySpace = "space"
 
 // The keys that move the cursor a row: the arrows, and Ctrl-P/N and Ctrl-K/J

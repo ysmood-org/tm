@@ -49,11 +49,11 @@ func TestImportNamespaces(t *testing.T) {
 	tm.write(keyEnter)
 	tm.mustScreen("nothing is selected")
 
-	// Tab starts a range, and ends it: of the one row, which it selects.
+	// Tab turns selecting by range on, and space selects the range: the row.
 	mark = tm.mark()
 	tm.write("\t")
-	tm.mustScreen("[+] ")
-	tm.write("\t")
+	tm.mustScreen("space selects or deselects the range")
+	tm.write(" ")
 	tm.mustScreen("[x] ")
 	tm.write(keyEnter)
 	tm.mustFromRemote(mark, "[tm imported ")
