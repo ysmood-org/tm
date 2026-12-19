@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/charmbracelet/x/ansi"
 	"github.com/ysmood/tm/pkg/proto"
 )
 
@@ -179,19 +178,23 @@ func (tm *term) forwardMenu(fromThere bool, listen, target, name string) int {
 	return mark
 }
 
-// drewRow reports whether the terminal comes to draw a row that reads text
-// after mark, wherever the row was wrapped: what a row too long for the
+// showsRow reports whether the terminal's screen comes to show a row that
+// reads text, wherever the row was wrapped: what a row too long for the
 // terminal holds. hint is what the row has at the right of its first line,
-// which is then in the middle of what it reads.
-func (tm *term) drewRow(mark int, text, hint string) bool {
+// which is then in the middle of what it reads. The screen is read, not what
+// was sent to the terminal: of a row drawn where another was, only the cells
+// that differ are.
+func (tm *term) showsRow(text, hint string) bool {
 	tm.Helper()
 
-	squash := strings.NewReplacer(hint, "", " ", "", "\r", "", "\n", "", "|", "")
-	drawn := func() string { return squash.Replace(ansi.Strip(tm.since(mark))) }
+	squash := strings.NewReplacer(hint, "", " ", "", "\n", "", "|", "")
+	shown := func(v *vt) string { return squash.Replace(v.screen()) }
 
-	ok := gone(func() bool { return strings.Contains(drawn(), text) })
+	v := tm.waitScreen(func(v *vt) bool { return strings.Contains(shown(v), text) })
+
+	ok := strings.Contains(shown(v), text)
 	if !ok {
-		tm.Logf("never saw a row that reads %q; drawn since the mark: %q", text, drawn())
+		tm.Logf("no row reads %q; the screen: %q", text, shown(v))
 	}
 
 	return ok
@@ -227,7 +230,7 @@ func TestForwardPortListsWhatListens(t *testing.T) {
 
 	// Its port finds the row, which names this process: the test's binary.
 	tm.send(there)
-	b.True(tm.drewRow(mark, there+filepath.Dir(os.Args[0]), "tcp udp"))
+	b.True(tm.showsRow(there+filepath.Dir(os.Args[0]), "tcp udp"))
 
 	mark = tm.mark()
 	tm.write(keyEnter)
