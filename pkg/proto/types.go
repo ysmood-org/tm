@@ -119,6 +119,15 @@ type Pass struct {
 	To   []string `json:"to,omitempty"`
 }
 
+// Upgraded is what a machine answers when asked to upgrade its tm (see
+// OpServerUpgrade): the release it was, and the one it is now — the same one
+// when it was the latest already. With a newer one, its server restarts once
+// it has answered.
+type Upgraded struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
 // Offer is what a machine answers about a namespace another would have it
 // connect (see OpNamespacesOffer).
 type Offer struct {

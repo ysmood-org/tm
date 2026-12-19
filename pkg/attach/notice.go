@@ -149,6 +149,18 @@ func ServerStoppedNotice() []byte { return notice("[tm server stopped]", "", "")
 // starts again from it.
 func UpgradedNotice(version string) []byte { return notice("[tm upgraded to ", version, "]") }
 
+// UpgradedMachineNotice is shown after /remote-upgrade had the machine
+// called name install release version. Like PassedNotice it is a string.
+func UpgradedMachineNotice(name, version string) string {
+	return noticeLine("[tm upgraded ", name, " to "+version+"]")
+}
+
+// NotUpgradedNotice is shown when /remote-upgrade could not have that
+// machine upgrade its tm, with why.
+func NotUpgradedNotice(name, reason string) string {
+	return noticeLine("[tm did not upgrade ", name, ": "+reason+"]")
+}
+
 // NamespaceGoneNotice is shown when the namespace of the session the relay is on
 // went away under it: a remote namespace whose address was rotated or
 // unshared, or whose server stopped.

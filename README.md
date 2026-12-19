@@ -49,6 +49,7 @@ Everything else is a command in the menu: type a few letters to fuzzy match it, 
 | `/service`          | start tm at login                                       |
 | `/stop-server`      | stop tm's server, sessions keep running                 |
 | `/self-upgrade`     | upgrade tm                                              |
+| `/remote-upgrade`   | upgrade tm on the machines of connected namespaces      |
 | `/help`             | all keys and commands                                   |
 
 A machine you share with can use those shells as you, so keep the address private.

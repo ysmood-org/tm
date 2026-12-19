@@ -28,6 +28,7 @@ const (
 	nsVault = "vault"
 	hostY   = "ybox"
 	hostQ   = "qbox"
+	hostV   = "vbox"
 )
 
 // far is namespace name on host as a machine that has it connected tells of
@@ -54,7 +55,7 @@ func fleet() *reach {
 	return &reach{fail: map[string]string{}, machines: map[string]proto.Machine{
 		"": {ID: "me", Host: "laptop", Connected: []proto.Namespace{far(nsFar, devbox, "")}},
 		nsFar: {ID: "mx", Host: devbox, Connected: []proto.Namespace{
-			far(nsYard, hostY, ""), far(nsDefault, "laptop", ""), far(nsVault, "vbox", "offline: unshared"),
+			far(nsYard, hostY, ""), far(nsDefault, "laptop", ""), far(nsVault, hostV, "offline: unshared"),
 		}},
 		nsFar + "/" + nsYard: {ID: "my", Host: hostY, Connected: []proto.Namespace{
 			far(nsQuay, hostQ, ""), far(nsFar, devbox, ""),
@@ -315,7 +316,7 @@ func TestPassToAnotherMachine(t *testing.T) {
 	to := []string{nsFar, nsYard}
 	g.Eq(r.passed, []proto.Pass{
 		{ID: nsDefault, Name: nsDefault, To: to},
-		{ID: nsVault, Name: nsVault, Host: "vbox", From: []string{nsFar}, To: to},
+		{ID: nsVault, Name: nsVault, Host: hostV, From: []string{nsFar}, To: to},
 	})
 	g.Eq(m.status, "passed 1 namespace to "+nsYard+", 1 not passed, 2 already connected there")
 	g.Eq(ansi.Strip(strings.Join(m.notices, "\n")), "[tm passed default to yard]\n"+

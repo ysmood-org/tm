@@ -84,7 +84,7 @@ func (r *remote) await() (*client.Client, error) {
 // errTooOld stands in for errOutOfScope from a machine whose tm doesn't know
 // a request this file makes: that is how such a tm refuses what it doesn't
 // let a machine it shares with do.
-var errTooOld = errors.New("tm there is too old for this: upgrade it")
+var errTooOld = errors.New("tm there is too old for this: run /self-upgrade there")
 
 // newer makes a refusal by an older tm of a request it doesn't know say so.
 func newer(err error) error {
@@ -301,7 +301,10 @@ func (s *Server) Adopt(ns proto.Namespace) error {
 }
 
 // passOps is the requests a machine passes on along a path (see passOn).
-var passOps = []string{proto.OpMachine, proto.OpNamespacesLetIn, proto.OpNamespacesOffer, proto.OpNamespacesAdopt}
+var passOps = []string{
+	proto.OpMachine, proto.OpNamespacesLetIn, proto.OpNamespacesOffer, proto.OpNamespacesAdopt,
+	proto.OpServerUpgrade,
+}
 
 // passOn passes request op on along its path, a.Via: to the machine of the
 // namespace the path starts with, which this machine has connected, with the
@@ -327,7 +330,7 @@ func (s *Server) passOn(op string, a proto.Args) (json.RawMessage, error) {
 
 	a.Via = a.Via[1:]
 
-	res, err := timedFor(hopTimeout(len(a.Via)), func() (json.RawMessage, error) { return c.Raw(op, a) })
+	res, err := timedFor(passTimeout(op, len(a.Via)), func() (json.RawMessage, error) { return c.Raw(op, a) })
 
 	return res, newer(err)
 }

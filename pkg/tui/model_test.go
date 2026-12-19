@@ -56,6 +56,9 @@ type fakeAPI struct {
 	// what a machine has connected, and passing a namespace.
 	machine func(via []string) (proto.Machine, error)
 	pass    func(p proto.Pass) (bool, error)
+	// upgrade, when set, stands in for /remote-upgrade's request to a
+	// machine to upgrade its tm.
+	upgrade func(via []string) (proto.Upgraded, error)
 }
 
 // farMachine is the directories of another machine, as its server says
@@ -133,6 +136,14 @@ func (f fakeAPI) Machine(via []string) (proto.Machine, error) {
 	}
 
 	return proto.Machine{}, nil
+}
+
+func (f fakeAPI) UpgradeMachine(via []string) (proto.Upgraded, error) {
+	if f.upgrade != nil {
+		return f.upgrade(via)
+	}
+
+	return proto.Upgraded{}, nil
 }
 
 func (f fakeAPI) PassNamespace(p proto.Pass) (bool, error) {

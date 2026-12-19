@@ -12,7 +12,8 @@ import (
 
 // errStop and errRestart are what the server.stop and server.restart handlers
 // return once the reply is ready: the stream loop sends the reply, then stops
-// or restarts the server.
+// or restarts the server. So does server.upgrade, with a result to send first,
+// once it has installed a release to restart from.
 var (
 	errStop    = errors.New("stop")
 	errRestart = errors.New("restart")
@@ -160,6 +161,8 @@ func (s *Server) handleServer(op string, a proto.Args, scope string) (res any, o
 		err = errStop
 	case proto.OpServerRestart:
 		err = errRestart
+	case proto.OpServerUpgrade:
+		res, err = s.upgradeSelf()
 	case proto.OpStatus:
 		res, err = s.status(a.NS, scope)
 	case proto.OpServerAccess:
@@ -228,7 +231,8 @@ func (s *Server) namespaces(scope string) ([]proto.Namespace, error) {
 }
 
 // errOutOfScope refuses what a caller that came in through a shared namespace
-// may not do: act on the machine as a whole, or manage the namespace's sharing.
+// may not do: act on the machine as a whole — but to upgrade its tm (see
+// upgrade.go) — or manage the namespace's sharing.
 var errOutOfScope = errors.New("not allowed through a shared namespace")
 
 // narrow checks a request from a caller scoped to namespace scope, and narrows
@@ -240,7 +244,7 @@ var errOutOfScope = errors.New("not allowed through a shared namespace")
 func (s *Server) narrow(op string, a *proto.Args, scope string) error {
 	switch op {
 	case proto.OpSubscribe, proto.OpSessionsReap, proto.OpNamespacesList,
-		proto.OpMachine, proto.OpNamespacesOffer, proto.OpNamespacesAdopt:
+		proto.OpMachine, proto.OpNamespacesOffer, proto.OpNamespacesAdopt, proto.OpServerUpgrade:
 		return nil
 	case proto.OpNamespacesLetIn:
 		return s.narrowLetIn(a, scope)

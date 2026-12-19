@@ -18,6 +18,7 @@ import (
 	"github.com/ysmood/tm/pkg/proto"
 	"github.com/ysmood/tm/pkg/store"
 	"github.com/ysmood/tm/pkg/transport"
+	"github.com/ysmood/tm/pkg/upgrade"
 )
 
 // Server is the `tm server` process: one per home, owning every session's
@@ -76,6 +77,14 @@ type Server struct {
 	// recordMu serializes the requests that check-then-write a record (names
 	// must stay unique), which clients may send at the same time.
 	recordMu sync.Mutex
+
+	// upgrader installs tm's latest release over this server's binary, nil
+	// when it can't (see upgrade.go). upgradeMu has one upgrade run at a time,
+	// and upgraded is what the one that installed a release came to, until the
+	// server restarts from it.
+	upgrader  Upgrader
+	upgradeMu sync.Mutex
+	upgraded  *proto.Upgraded
 }
 
 // Run is `tm server`: it serves home p until asked to stop, starting session
@@ -101,6 +110,7 @@ func Run(p config.Paths, exe string) error {
 
 	s := New(NewCore(store.New(p), exe))
 	s.access = accessOf(exe)
+	s.upgrader = &upgrade.Upgrader{Exe: exe, Current: upgrade.Current()}
 	s.topt = transport.Options{DERPMapURL: os.Getenv(config.EnvDERPMapURL), Logf: log.Printf}
 
 	if _, err := s.core.st.EnsureDefaultNamespace(); err != nil {

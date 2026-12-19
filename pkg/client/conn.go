@@ -623,6 +623,14 @@ func (c *Client) RestartServer() error {
 	return c.call(proto.OpServerRestart, proto.Args{}, nil)
 }
 
+// UpgradeMachine has the machine at the end of path via — the server's own,
+// with no path — install tm's latest release and restart its server from it.
+func (c *Client) UpgradeMachine(via []string) (proto.Upgraded, error) {
+	var out proto.Upgraded
+
+	return out, c.call(proto.OpServerUpgrade, proto.Args{Via: via}, &out)
+}
+
 // Access is what the server's machine lets the server, and so its sessions,
 // reach.
 func (c *Client) Access() (proto.Access, error) {

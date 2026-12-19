@@ -554,6 +554,25 @@ Then it restarts the server from it and reopens the menu, now the new version's,
 session — unless the new version changed how `tm` talks to its server, when it says so: run `tm`
 again there.
 
+`/remote-upgrade` has the machine of every connected namespace do the same to its own `tm`: each
+downloads the latest release itself, installs it over the `tm` its server runs from, and restarts
+that server from it. Its sessions keep running, and this machine reconnects to it. It is listed
+once a namespace of another machine is connected, and leaves this machine's `tm` to
+`/self-upgrade`.
+
+- It first asks the machine of each namespace which it is, so one with several namespaces connected
+  here is upgraded once, then asks every machine to upgrade, all at the same time. A machine that
+  is off is waited for, and a release takes a while to download, so the menu gives way to a line
+  with a bar that says how many have answered; `esc` gives up while the machines are still being
+  asked which they are, and the upgrades are waited out.
+- Each machine upgraded leaves `[tm upgraded <namespace> @ <host> to v...]` in the scrollback, and
+  each that wasn't a line that says why: it is off, its `tm` isn't a release, it couldn't write
+  next to its `tm`, or its `tm` is from before this command — run `/self-upgrade` there. The header
+  counts them, and those on the latest release already.
+- The request names neither the release nor where it comes from, so it lets a machine do nothing
+  it couldn't already: one let into a namespace has shells on its machine, and could run
+  `/self-upgrade` in one.
+
 A `tm` built from a checkout isn't a release, so it is left alone. Where you can't write to the
 directory `tm` is in, install the new version the way you installed it, then run
 `tm server --restart`.

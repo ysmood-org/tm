@@ -111,6 +111,11 @@ const (
 	OpStatus        = "status"
 	OpServerStop    = "server.stop"
 	OpServerRestart = "server.restart"
+	// OpServerUpgrade has a machine install tm's latest release over the tm
+	// its server runs from, and restart the server from it (an Upgraded): the
+	// machine at the end of path Args.Via — this one, with no path. It is
+	// passed on like the requests of a pass (see OpNamespacesPass).
+	OpServerUpgrade = "server.upgrade"
 	// OpServerAccess asks what the server's machine lets the server reach (an
 	// Access). Only for the machine's own clients.
 	OpServerAccess = "server.access"

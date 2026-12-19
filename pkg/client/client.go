@@ -42,6 +42,11 @@ type ServerAPI interface {
 	// RestartServer restarts the server from its binary — a new one, after an
 	// upgrade. Its sessions keep running, and its clients reconnect.
 	RestartServer() error
+	// UpgradeMachine has the machine at the end of path via — the namespaces
+	// to go through, as for PassAPI.Machine — install tm's latest release and
+	// restart its server from it. It returns the release that machine's tm
+	// was and is now: the same one when it was the latest already.
+	UpgradeMachine(via []string) (proto.Upgraded, error)
 }
 
 // NamespaceAPI manages namespaces.

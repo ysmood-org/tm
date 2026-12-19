@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 	"github.com/ysmood/tm/pkg/attach"
 	"github.com/ysmood/tm/pkg/proto"
 )
@@ -548,15 +547,20 @@ func progressBar(done, total, width int) string {
 	return "[" + strings.Repeat("#", full) + strings.Repeat("-", width-full) + "]"
 }
 
-// viewProgress shows how far a /pass-namespaces is: with looking at what the
-// machines in reach have connected, or with passing the namespaces selected.
+// viewProgress shows how far what is waited for on other machines is: a
+// /remote-upgrade (see viewUpgrades), or a /pass-namespaces — with looking
+// at what the machines in reach have connected, or with passing the
+// namespaces selected.
 func (m Model) viewProgress() string {
+	if m.upgrades != nil {
+		return m.viewUpgrades()
+	}
+
 	w := m.pass
 	if w == nil {
 		return m.viewPick()
 	}
 
-	inner := m.width - boxChrome
 	what, done, total := "Asking the machines in reach what they have connected", w.answered, w.asked
 	footer := "a machine that is off is waited for; esc gives up"
 
@@ -571,10 +575,5 @@ func (m Model) viewProgress() string {
 		}
 	}
 
-	bar := progressBar(done, total, max(1, min(barWidth, inner-2))) + " " +
-		strconv.Itoa(done) + " of " + strconv.Itoa(total)
-
-	lines := ansi.Wrap(what+ellipsis, inner, "") + "\n" + ansi.Wrap(bar, inner, "")
-
-	return m.box("tm - pass namespaces", []string{lines}) + "\n" + m.footer(footer)
+	return m.progressBox("tm - pass namespaces", what, done, total, footer)
 }

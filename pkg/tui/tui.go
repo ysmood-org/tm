@@ -133,6 +133,7 @@ const (
 	cmdService
 	cmdStopServer
 	cmdUpgrade
+	cmdRemoteUpgrade
 	cmdHelp
 )
 
@@ -173,6 +174,7 @@ var palette = []paletteCmd{
 	{cmdService, "/service", "", "", "start the server at login"},
 	{cmdStopServer, "/stop-server", "", "", "stop tm's server; sessions keep running"},
 	{cmdUpgrade, "/self-upgrade", "", "", "upgrade tm to its latest release"},
+	{cmdRemoteUpgrade, "/remote-upgrade", "", "", "upgrade tm on the machines of connected namespaces"},
 	{cmdHelp, "/help", "", "", "keys and commands"},
 }
 
@@ -246,7 +248,7 @@ const (
 	modeInput               // a free-text prompt
 	modeService             // what a /service action did
 	modeUpgrade             // what /self-upgrade did, or that it is running
-	modeProgress            // how far a /pass-namespaces is, which is waited out
+	modeProgress            // how far a /pass-namespaces or /remote-upgrade is, which is waited out
 )
 
 // pickPurpose says what the active picker selects, so Enter dispatches correctly.
@@ -356,6 +358,10 @@ type Model struct {
 	// counts them, so what one that was given up still answers is told apart.
 	pass    *passWalk
 	passGen int
+	// upgrades is the /remote-upgrade under way (see remoteupgrade.go), and
+	// upgradesGen numbers them likewise.
+	upgrades    *upgradeWalk
+	upgradesGen int
 
 	// pendingName is that session's (or namespace's) label as the rename prompt
 	// opened, kept so the notice printed afterwards can name both sides of the
@@ -753,8 +759,9 @@ func (m *Model) offers(id cmdID) bool {
 	case cmdForwardPort:
 		// /forward-port is between this machine and another, likewise.
 		return len(m.copyTargets()) > 0
-	case cmdPassNamespaces:
-		// /pass-namespaces is between machines, likewise.
+	case cmdPassNamespaces, cmdRemoteUpgrade:
+		// /pass-namespaces is between machines, likewise, and
+		// /remote-upgrade upgrades the others.
 		return len(m.remotes()) > 0
 	default:
 		return true
@@ -1047,6 +1054,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.onPassMachine(msg)
 	case passDoneMsg:
 		return m.onPassDone(msg)
+	case upgradeMachineMsg:
+		return m.onUpgradeMachine(msg)
+	case upgradeMachineDone:
+		return m.onUpgradeMachineDone(msg)
 	case addressDone:
 		return m.onAddressDone(msg)
 	case farMsg:
@@ -1093,6 +1104,7 @@ func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 	case modeProgress:
 		m.passKey(msg)
+		m.upgradesKey(msg)
 	}
 
 	return m, nil
@@ -1520,7 +1532,7 @@ func (m Model) selectMenu(p menuPayload) (tea.Model, tea.Cmd) {
 		m.showCopyWays()
 	case cmdForwardPort:
 		m.showForwardWays()
-	case cmdStatus, cmdService, cmdStopServer, cmdUpgrade:
+	case cmdStatus, cmdService, cmdStopServer, cmdUpgrade, cmdRemoteUpgrade:
 		return m.selectServerCmd(p.cmdID)
 	case cmdHelp:
 		return m.page(m.viewHelp())
@@ -1550,6 +1562,8 @@ func (m Model) selectServerCmd(id cmdID) (tea.Model, tea.Cmd) {
 		return m.stopServer()
 	case cmdUpgrade:
 		return m.showUpgrade()
+	case cmdRemoteUpgrade:
+		return m.showRemoteUpgrade()
 	}
 
 	return m, nil
@@ -2129,6 +2143,8 @@ func helpCommands(switchHint string) [][2]string {
 		{"/service", "start the server at login, stop doing so, or see whether it does"},
 		{"/stop-server", "stop tm's server and leave; sessions keep running, and tm starts it again"},
 		{"/self-upgrade", "install tm's latest release, restart the server from it, and reopen tm"},
+		{"/remote-upgrade", "have the machine of every connected namespace do the same to its tm " +
+			"(shown once one is connected)"},
 		{"/help", "show this help"},
 	}
 }
