@@ -259,6 +259,7 @@ const (
 	pickRenameNamespace
 	pickShare
 	pickImport
+	pickImportNamespaces
 	pickService
 	pickNewSessionDir
 	pickCopyWay
@@ -341,6 +342,8 @@ type Model struct {
 	far       *farDirs
 	// plan is the /copy being put together (see copy.go).
 	plan Copy
+	// imp is the /import-namespaces being put together (see import.go).
+	imp importPlan
 
 	// pendingName is that session's (or namespace's) label as the rename prompt
 	// opened, kept so the notice printed afterwards can name both sides of the
@@ -387,7 +390,8 @@ type Model struct {
 	serviceLines  []string
 	serviceBusy   bool
 
-	// connecting is set while a /connect runs (see connect).
+	// connecting is set while a /connect runs (see connect), or a step of an
+	// /import-namespaces that asks another machine.
 	connecting bool
 
 	// upgrader is what /self-upgrade installs the latest release with, nil when this
@@ -1006,6 +1010,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.onUpgradeDone(msg)
 	case connectDone:
 		return m.onConnectDone(msg)
+	case importableDone:
+		return m.onImportable(msg)
 	case importDone:
 		return m.onImportDone(msg)
 	case addressDone:
@@ -1296,6 +1302,10 @@ func (m Model) updatePick(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 
 	action, cmd := m.pick.update(msg)
+	if m.pick.multi && action == pickNothing {
+		m.status = m.pick.multiHint()
+	}
+
 	switch action {
 	case pickCanceled:
 		// On the main menu esc leaves tm (sessions keep running); in a
@@ -1337,7 +1347,7 @@ func (m Model) selectPicked(it pickerItem) (tea.Model, tea.Cmd) {
 		if p, ok := it.payload.(sessPayload); ok {
 			return m.selectSession(p)
 		}
-	case pickUseNamespace, pickImport:
+	case pickUseNamespace:
 		return m.selectNamespace(it.payload)
 	case pickDropNamespace:
 		if p, ok := it.payload.(nsPayload); ok {
@@ -1351,7 +1361,8 @@ func (m Model) selectPicked(it pickerItem) (tea.Model, tea.Cmd) {
 		if a, ok := it.payload.(service.Action); ok {
 			return m.selectService(a)
 		}
-	case pickNewSessionDir, pickCopyWay, pickCopySource, pickCopyDest, pickCopyOverwrite:
+	case pickNewSessionDir, pickCopyWay, pickCopySource, pickCopyDest, pickCopyOverwrite,
+		pickImport, pickImportNamespaces:
 		return m.selectStep(it.payload)
 	case pickRenameNamespace:
 		if p, ok := it.payload.(nsPayload); ok {
@@ -1363,14 +1374,17 @@ func (m Model) selectPicked(it pickerItem) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// selectStep takes the row picked in a step of /new-session or /copy, and
-// opens the next.
+// selectStep takes the row picked in a step of /new-session, /copy or
+// /import-namespaces, and opens the next.
 func (m Model) selectStep(payload any) (tea.Model, tea.Cmd) {
-	if m.pickFor == pickNewSessionDir {
+	switch m.pickFor {
+	case pickNewSessionDir:
 		return m.selectNewSessionDir(payload)
+	case pickImport, pickImportNamespaces:
+		return m.selectImport(payload)
+	default:
+		return m.selectCopy(payload)
 	}
-
-	return m.selectCopy(payload)
 }
 
 // selectSession carries out a pick from one of the session choosers (see
@@ -1387,7 +1401,8 @@ func (m Model) selectSession(p sessPayload) (tea.Model, tea.Cmd) {
 		return m.clearHistory(p)
 	case pickHistory:
 		return m.viewHistory(p)
-	case pickMenu, pickUseNamespace, pickDropNamespace, pickRenameNamespace, pickShare, pickImport, pickService,
+	case pickMenu, pickUseNamespace, pickDropNamespace, pickRenameNamespace, pickShare, pickService,
+		pickImport, pickImportNamespaces,
 		pickNewSessionDir, pickCopyWay, pickCopySource, pickCopyDest, pickCopyOverwrite:
 		// Not session choosers; selectPicked never routes them here.
 	}
@@ -1397,17 +1412,12 @@ func (m Model) selectSession(p sessPayload) (tea.Model, tea.Cmd) {
 
 // selectNamespace handles a row picked from the /use-namespace chooser: the
 // create row makes the typed namespace and switches to it, an existing name
-// just switches. A namespace picked in /import-namespaces's chooser is
-// imported from instead.
+// just switches.
 func (m Model) selectNamespace(payload any) (tea.Model, tea.Cmd) {
 	switch pl := payload.(type) {
 	case newNamespacePayload:
 		return m.createNamespace(pl.name)
 	case nsPayload:
-		if m.pickFor == pickImport {
-			return m.importNamespaces(pl)
-		}
-
 		m.useNamespace(pl.id)
 		m.status = "" // the header names the namespace now
 		m.showMenu()
@@ -2084,8 +2094,8 @@ func (m Model) viewHelp() string {
 		{"/rename-namespace", "rename a namespace"},
 		{"/share-namespace", "share this namespace with another machine, rotate its address, or stop"},
 		{"/connect", "add a namespace another machine shared, from its address"},
-		{"/import-namespaces", "add every namespace a connected machine has connected itself, to use " +
-			"them while that machine is down (shown once one is connected)"},
+		{"/import-namespaces", "add namespaces a connected machine has connected, to use while it is down: " +
+			"space selects, tab a range, enter imports (shown once one is connected)"},
 		{"/copy", "copy a file or folder to the machine of a connected namespace, or from it " +
 			"(shown once one is connected)"},
 		{"/status", "show how many sessions run and how much disk they use"},

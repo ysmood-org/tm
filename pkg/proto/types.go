@@ -87,14 +87,14 @@ const (
 	StateOffline = "offline"
 )
 
-// Imported is how /import-namespaces went for one namespace the machine
-// imported from has connected.
+// Imported is one namespace the machine /import-namespaces imports from has
+// connected: what there is to import, and then how importing it went.
 type Imported struct {
-	// Namespace is the namespace, as that machine knows it: its id, its name
-	// and the host it lives on.
+	// Namespace is the namespace, as that machine knows it: its id, its name,
+	// the host it lives on and, before it is imported, its state there.
 	Namespace Namespace `json:"namespace"`
 	// Already says this machine had it connected before, and Error why it
-	// wasn't connected now; with neither, it was.
+	// wasn't connected now; with neither, it can be, or was.
 	Already bool   `json:"already,omitempty"`
 	Error   string `json:"error,omitempty"`
 }

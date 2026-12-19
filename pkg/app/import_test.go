@@ -9,9 +9,9 @@ import (
 )
 
 // A machine that connected another's namespace takes over, with
-// /import-namespaces, what that one has connected itself: w, which connected x,
-// lists the session of y, which only x had connected — and attaches to it
-// with x's server stopped.
+// /import-namespaces, what that one has connected itself and is selected in
+// the list of it: w, which connected x, lists the session of y, which only x
+// had connected — and attaches to it with x's server stopped.
 func TestImportNamespaces(t *testing.T) {
 	x := setupTM(t)
 	opt := x.withRelay(t)
@@ -37,8 +37,25 @@ func TestImportNamespaces(t *testing.T) {
 	tm := w.startInNS(proto.AllNamespaces)
 	tm.must(menuRow)
 
+	// What x has connected is listed, selected.
 	mark := tm.mark()
 	tm.write("/import-namespaces" + keyEnter)
+	tm.mustFromRemote(mark, "Import from ")
+	tm.mustScreen("[x] ")
+
+	// Space deselects it, and enter then has nothing to import.
+	tm.write(" ")
+	tm.mustScreen("[ ] ")
+	tm.write(keyEnter)
+	tm.mustScreen("nothing is selected")
+
+	// Tab starts a range, and ends it: of the one row, which it selects.
+	mark = tm.mark()
+	tm.write("\t")
+	tm.mustScreen("[+] ")
+	tm.write("\t")
+	tm.mustScreen("[x] ")
+	tm.write(keyEnter)
 	tm.mustFromRemote(mark, "[tm imported ")
 	tm.mustScreen("imported 1 namespace from ")
 	tm.mustFromRemote(mark, "yyy  (")

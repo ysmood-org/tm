@@ -190,6 +190,13 @@ what the system has:
   doesn't count as a use. Rows an Enter out of habit would regret are never remembered, so they
   never come first: `/exit`, `/detach-session`, `/stop-server`, rotating or no longer sharing an
   address, and uninstalling the service.
+- A list that selects several rows rather than one draws each after a box, `[x]` or `[ ]`. Space
+  selects or deselects the row the cursor is on, instead of going into the filter; typing filters
+  as in any list, and Enter takes everything selected, whichever row the cursor is on. Tab selects
+  a range: pressed on one row and then on another, it gives every row from the one to the other
+  what the first didn't have. Until the second press the rows the range covers so far are marked
+  `[+]`, or `[-]` when it deselects, and space or typing gives it up. It is Tab, not a key held
+  with Shift, since many terminals don't tell a program that Shift is held.
 - What a command opens says in its prompt what is being done (`Rename session:`, then
   `Rename session to:`), as the command itself is no longer on screen. Only the main menu's prompt
   is a bare `>`.
@@ -386,11 +393,17 @@ reached; a namespace's name in the header, and in the `*` view, is marked the sa
 
 ### Importing namespaces
 
-`/import-namespaces` adds every namespace a connected machine has connected itself, all at once.
+`/import-namespaces` adds the namespaces a connected machine has connected itself, all at once.
 Say `w` connected a namespace of `x`, and `x` connected namespaces of `y` and `z`: run on `w`, it
 leaves those of `y` and `z` connected on `w` too, like ones `/connect` added — and reached without
 `x`, so they still work while `x` is down. It is listed once a namespace of another machine is
 connected, and asks which machine to import from when there is more than one.
+
+It then lists what that machine has connected and this one hasn't, each with the machine it lives
+on, in a list that selects several: all of it selected, but what that machine can't reach just then
+— its machine is off, its address was rotated. Space selects or deselects a row, Tab a range of
+them (see The menu), typing filters the rows, and Enter imports what is selected, the rows the
+filter hides too.
 
 - No address is typed and no window opened: `w` makes a key for each namespace, `x` asks `y`, over
   the connection `y` let it in on, to let that key in too, and `y` answers with its address
@@ -398,10 +411,10 @@ connected, and asks which machine to import from when there is more than one.
   half, and is in none of the connections that follow.
 - This gives `w` nothing it couldn't take: a machine let into a namespace has shells there, `w` on
   `x` and `x` on `y` (see Reaching further). So neither `x` nor `y` is asked.
-- A namespace `x` can't reach just then — its machine is off, its address was rotated — is left
-  out, with a line that says why; so is one whose machine runs a tm too old to be asked. What was
-  added, and what wasn't, stays in the scrollback, a line each. Running the command again adds
-  what is new since, and skips what is connected already.
+- A selected namespace that can't be imported — `x` can't reach it, or its machine runs a tm too
+  old to be asked — is left out, with a line that says why. What was added, and what wasn't, stays
+  in the scrollback, a line each. Running the command again lists what is new since, without what
+  is connected already.
 - Rotating a namespace's address still cuts off every machine let in, whichever way it came.
   Dropping a namespace on `x` doesn't take it from `w`.
 

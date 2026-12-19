@@ -52,39 +52,61 @@ func TestImportNamespaces(t *testing.T) {
 		return strings.HasPrefix(ns.State, proto.StateOffline)
 	})
 
-	list, err := w.c.ImportNamespaces(hub.ID)
+	// What there is to import: x's three, with how each is doing there, and
+	// not w's own.
+	list, err := w.c.Importable(hub.ID)
 	w.E(err)
 	w.Len(list, 3)
 
-	got := map[string]proto.Imported{}
-	for _, th := range list {
-		got[th.Namespace.Name] = th
+	for _, im := range list {
+		w.False(im.Already)
+		w.Eq(im.Namespace.Remote.Host, store.HostName())
+		w.Eq(im.Namespace.Remote.Addr, "") // an address is told only to the machine let in
+		w.Eq(strings.HasPrefix(im.Namespace.State, proto.StateOffline), im.Namespace.ID == vault.ID)
 	}
 
-	for _, ns := range []proto.Namespace{yard, zoo} {
-		th := got[ns.Name]
-		w.Eq(th.Namespace.ID, ns.ID)
-		w.Eq(th.Namespace.Remote.Host, store.HostName())
-		w.Eq(th.Namespace.Remote.Addr, "") // an address is told only to the machine let in
-		w.Eq(th.Error, "")
-		w.False(th.Already)
-
+	connected := func(ns proto.Namespace) bool {
 		far, ok := w.namespace(ns.ID)
-		w.True(ok)
-		w.True(far.IsRemote())
+
+		return ok && far.IsRemote()
 	}
 
-	w.Has(got["vault"].Error, proto.StateOffline)
+	// Importing some of them leaves the rest.
+	list, err = w.c.ImportNamespaces(hub.ID, []string{yard.ID, vault.ID})
+	w.E(err)
+	w.Len(list, 2)
 
-	_, ok := w.namespace(vault.ID)
-	w.False(ok)
+	for _, im := range list {
+		w.False(im.Already)
 
-	// Importing again finds them connected.
-	list, err = w.c.ImportNamespaces(hub.ID)
+		if im.Namespace.ID == yard.ID {
+			w.Eq(im.Error, "")
+		} else {
+			w.Has(im.Error, proto.StateOffline)
+		}
+	}
+
+	w.True(connected(yard))
+	w.False(connected(zoo))
+	w.False(connected(vault))
+
+	// Importing all of them adds what is new, and finds the rest connected.
+	list, err = w.c.ImportNamespaces(hub.ID, nil)
+	w.E(err)
+	w.Len(list, 3)
+
+	for _, im := range list {
+		w.Eq(im.Already, im.Namespace.ID == yard.ID)
+		w.Eq(im.Error != "", im.Namespace.ID == vault.ID)
+	}
+
+	w.True(connected(zoo))
+
+	list, err = w.c.Importable(hub.ID)
 	w.E(err)
 
-	for _, th := range list {
-		w.Eq(th.Already, th.Namespace.Name != "vault")
+	for _, im := range list {
+		w.Eq(im.Already, im.Namespace.ID != vault.ID)
 	}
 
 	// w's connections are its own: they work with x down, and x's still do
@@ -114,7 +136,7 @@ func TestImportNamespaces(t *testing.T) {
 	})
 
 	// Only another machine can be imported from.
-	_, err = w.c.ImportNamespaces(yard.ID + "-none")
+	_, err = w.c.ImportNamespaces(yard.ID+"-none", nil)
 	w.Has(err.Error(), "machine of a connected one")
 }
 
@@ -172,6 +194,9 @@ func TestLetInScope(t *testing.T) {
 	_, err = r.LetIn(hub.ID, "nonsense")
 	x.Has(err.Error(), "not a machine's key")
 
-	_, err = r.ImportNamespaces(hub.ID)
+	_, err = r.ImportNamespaces(hub.ID, nil)
+	x.Has(err.Error(), "not allowed")
+
+	_, err = r.Importable(hub.ID)
 	x.Has(err.Error(), "not allowed")
 }

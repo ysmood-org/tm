@@ -347,8 +347,10 @@ func (s *Server) handleNamespaces(op string, a proto.Args) (res any, ok bool, er
 		err = s.Unshare(a.ID)
 	case proto.OpNamespacesConnect:
 		res, err = s.Connect(a.Addr)
+	case proto.OpNamespacesImportable:
+		res, err = s.Importable(a.ID)
 	case proto.OpNamespacesImport:
-		res, err = s.ImportNamespaces(a.ID)
+		res, err = s.ImportNamespaces(a.ID, a.IDs)
 	case proto.OpNamespacesBeyond:
 		res, err = s.Beyond()
 	case proto.OpNamespacesLetIn:

@@ -41,6 +41,10 @@ its result (`tui.ActionPage`) and `app` shows it in `less` (`page` in `pkg/app/m
 reopens the menu. Cover such a page with a test on a short terminal (set `e.rows` before
 `e.start()`).
 
+A list to pick several rows from is the same picker with `setMulti` (`pkg/tui/picker.go`): it
+draws the boxes, takes space to select a row, and says what is selected (`checked`). Don't give a
+command rows and keys of its own for it.
+
 ## Linting
 
 ```bash

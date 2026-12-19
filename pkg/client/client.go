@@ -67,10 +67,14 @@ type NamespaceAPI interface {
 	// Connect adds the remote namespace shared at addr — another machine's,
 	// shown there by /share-namespace — and returns it.
 	Connect(addr string) (proto.Namespace, error)
-	// ImportNamespaces adds every namespace the machine of connected namespace
-	// id has connected itself, so they can be used from here while that
-	// machine is down, and says how it went for each.
-	ImportNamespaces(id string) ([]proto.Imported, error)
+	// Importable lists the namespaces the machine of connected namespace id
+	// has connected itself, with how each is doing there and whether it is
+	// connected here already.
+	Importable(id string) ([]proto.Imported, error)
+	// ImportNamespaces adds those of them named by ids — every one, without
+	// ids — so they can be used from here while that machine is down, and
+	// says how it went for each.
+	ImportNamespaces(id string, ids []string) ([]proto.Imported, error)
 }
 
 // SessionAPI manages sessions.

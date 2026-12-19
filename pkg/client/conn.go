@@ -440,12 +440,20 @@ func (c *Client) Connect(addr string) (proto.Namespace, error) {
 	return out, c.call(proto.OpNamespacesConnect, proto.Args{Addr: addr}, &out)
 }
 
-// ImportNamespaces adds the namespaces the machine of remote namespace id has
+// Importable lists the namespaces the machine of remote namespace id has
 // connected.
-func (c *Client) ImportNamespaces(id string) ([]proto.Imported, error) {
+func (c *Client) Importable(id string) ([]proto.Imported, error) {
 	var out []proto.Imported
 
-	return out, c.call(proto.OpNamespacesImport, proto.Args{ID: id}, &out)
+	return out, c.call(proto.OpNamespacesImportable, proto.Args{ID: id}, &out)
+}
+
+// ImportNamespaces adds the namespaces ids that the machine of remote
+// namespace id has connected, or all of them without ids.
+func (c *Client) ImportNamespaces(id string, ids []string) ([]proto.Imported, error) {
+	var out []proto.Imported
+
+	return out, c.call(proto.OpNamespacesImport, proto.Args{ID: id, IDs: ids}, &out)
 }
 
 // Beyond lists the namespaces the server's machine has connected from others.

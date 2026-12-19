@@ -29,6 +29,9 @@ const (
 	// connectWait is how long a namespace that is still connecting is waited
 	// for before a request for its machine gives up.
 	connectWait = 15 * time.Second
+	// settleWait is how long listing the namespaces connected here waits for
+	// those still connecting, to say how they are doing.
+	settleWait = 3 * time.Second
 	// passedOnTimeout bounds a request that the machine asked passes on to
 	// another: it may wait connectWait for that one, then remoteTimeout for
 	// its answer.
@@ -80,7 +83,8 @@ func newer(err error) error {
 
 // Beyond lists the namespaces this machine has connected from other machines,
 // with how each is doing and without its address, which only LetIn gives out.
-// It brings their connections up, for the LetIn that follows.
+// It brings their connections up, for the LetIn that follows, and waits a
+// moment for them.
 func (s *Server) Beyond() ([]proto.Namespace, error) {
 	list, err := s.core.Namespaces()
 	if err != nil {
@@ -97,11 +101,23 @@ func (s *Server) Beyond() ([]proto.Namespace, error) {
 		s.remote(ns.ID)
 
 		ns.Remote = &proto.Remote{Host: ns.Remote.Host}
-		ns.State = s.remoteState(ns.ID)
 		out = append(out, ns)
 	}
 
-	return out, nil
+	// A connection that wasn't needed for a while was let go, and comes up
+	// now: what is listed says how it went, if that is soon known.
+	for deadline := time.Now().Add(settleWait); ; time.Sleep(50 * time.Millisecond) {
+		connecting := false
+
+		for i := range out {
+			out[i].State = s.remoteState(out[i].ID)
+			connecting = connecting || out[i].State == proto.StateConnecting
+		}
+
+		if !connecting || time.Now().After(deadline) {
+			return out, nil
+		}
+	}
 }
 
 // LetIn has the machine with public key peer let into namespace id for good,
@@ -155,25 +171,21 @@ func (s *Server) LetIn(id, peer string) (string, error) {
 	return addr, nil
 }
 
-// ImportNamespaces adds every namespace the machine of remote namespace id has
-// connected, each with a key of its own that its machine lets in, and says how
-// it went for each: connected, connected before, or why not — its machine
-// can't be reached from there, say. Namespaces of this machine, which that one
-// may have connected, are left out.
-func (s *Server) ImportNamespaces(id string) ([]proto.Imported, error) {
+// importable is Importable, with the client it asked the machine through.
+func (s *Server) importable(id string) (*client.Client, []proto.Imported, error) {
 	r := s.remote(id)
 	if r == nil {
-		return nil, errors.New("namespaces are imported from the machine of a connected one")
+		return nil, nil, errors.New("namespaces are imported from the machine of a connected one")
 	}
 
 	c, err := r.await()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	list, err := timed(c.Beyond)
 	if err != nil {
-		return nil, newer(err)
+		return nil, nil, newer(err)
 	}
 
 	out := make([]proto.Imported, 0, len(list))
@@ -184,13 +196,42 @@ func (s *Server) ImportNamespaces(id string) ([]proto.Imported, error) {
 			continue
 		}
 
-		ns.State = ""
 		out = append(out, proto.Imported{Namespace: ns, Already: err == nil})
+	}
+
+	return c, out, nil
+}
+
+// Importable lists the namespaces the machine of remote namespace id has
+// connected: how each is doing there, and whether this machine has it
+// connected already. Namespaces of this machine, which that one may have
+// connected, are left out.
+func (s *Server) Importable(id string) ([]proto.Imported, error) {
+	_, list, err := s.importable(id)
+
+	return list, err
+}
+
+// ImportNamespaces adds the namespaces the machine of remote namespace id has
+// connected — those named by ids, or every one without ids — each with a key
+// of its own that its machine lets in, and says how it went for each:
+// connected, connected before, or why not — its machine can't be reached from
+// there, say.
+func (s *Server) ImportNamespaces(id string, ids []string) ([]proto.Imported, error) {
+	c, out, err := s.importable(id)
+	if err != nil {
+		return nil, err
+	}
+
+	if ids != nil {
+		out = slices.DeleteFunc(out, func(im proto.Imported) bool { return !slices.Contains(ids, im.Namespace.ID) })
 	}
 
 	var wg sync.WaitGroup
 
 	for i := range out {
+		out[i].Namespace.State = ""
+
 		if out[i].Already {
 			continue
 		}
@@ -207,7 +248,7 @@ func (s *Server) ImportNamespaces(id string) ([]proto.Imported, error) {
 	return out, nil
 }
 
-// importNamespaces adds namespace ns, which the machine c reaches has connected:
+// importNamespace adds namespace ns, which the machine c reaches has connected:
 // that machine has a new key of this one's let in, and this one connects with
 // the address it answers.
 func (s *Server) importNamespace(c *client.Client, ns proto.Namespace) error {
