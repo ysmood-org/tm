@@ -191,7 +191,7 @@ func TestStatusNamespaces(t *testing.T) {
 }
 
 // On a narrow terminal a /help description wraps, its lines lined up under its
-// first, rather than being cut at the box's edge.
+// first, rather than being cut at the terminal's edge.
 func TestHelpWraps(t *testing.T) {
 	g := got.T(t)
 
@@ -203,7 +203,7 @@ func TestHelpWraps(t *testing.T) {
 	}
 
 	// The end of a long description is there, on a line of its own, lined up.
-	g.Has(help, "|"+strings.Repeat(" ", 1+2+sectionKey)+"running, and tm starts it")
+	g.Has(help, "\n"+strings.Repeat(" ", 2+sectionKey)+"starts it again")
 }
 
 // /status says so when a macOS server lacks Full Disk Access, and nothing of

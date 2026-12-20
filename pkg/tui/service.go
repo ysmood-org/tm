@@ -138,7 +138,6 @@ func (m Model) onServiceDone(msg serviceDone) (tea.Model, tea.Cmd) {
 // viewService shows what a /service action did, wrapped to fit the box.
 func (m Model) viewService() string {
 	th := styles()
-	inner := m.width - boxChrome
 
 	var b strings.Builder
 
@@ -151,7 +150,7 @@ func (m Model) viewService() string {
 
 	for _, l := range lines {
 		b.WriteString("\n")
-		b.WriteString(ansi.Wrap(l, inner, ""))
+		b.WriteString(ansi.Wrap(l, m.width, ""))
 	}
 
 	return m.box("tm - service", []string{b.String()}) + "\n" + m.footer("press any key to go back")

@@ -53,10 +53,10 @@ func TestPromptsNameTheAction(t *testing.T) {
 	check("/connect", "Connect to address:")
 	check("/service", "Service:")
 
-	// Back on the main menu, the prompt is bare again.
+	// Back on the main menu, the prompt is tm's own again.
 	back := send(check("/kill-session", "Kill session:"), tea.KeyPressMsg{Code: tea.KeyEscape})
 	g.Eq(back.pickFor, pickMenu)
-	g.Eq(prompt(back), "> ")
+	g.Eq(prompt(back), menuPrompt)
 
 	// A rename asks twice: which, then for its new name, the old one filled in.
 	m := send(check("/rename-session", "Rename session:"), keyEnterMsg)
@@ -75,7 +75,7 @@ func TestPromptsNameTheAction(t *testing.T) {
 		g.True(ok)
 
 		if m.mode == modeInput || m.mode == modePick && m.pickFor != pickMenu {
-			g.Desc("%s has a bare prompt", c.label).Neq(prompt(m), "> ")
+			g.Desc("%s has the main menu's prompt", c.label).Neq(prompt(m), menuPrompt)
 			g.Desc("%s has an empty prompt", c.label).Neq(prompt(m), " ")
 		}
 	}

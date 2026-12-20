@@ -95,6 +95,17 @@ func (a listAdapter) FilterValue() string { return a.matchText() }
 // each, matching the two-space indent of unselected rows so labels stay aligned.
 const cursorGlyph = ">"
 
+// menuPrompt is the main menu's prompt, before what is typed to filter its
+// list: tm's name, as the prompts of the steps of a command say what they ask
+// for, rather than a glyph, which would read as the cursor's or as a shell's.
+const menuPrompt = "tm: "
+
+// moreGlyph marks a line that goes on from the row above it: a row too long
+// for the list's width wraps, and what it wraps to would otherwise start in
+// the column the next row's label does, the two read as one list of rows.
+// Like the cursor's glyph it has a space after it.
+const moreGlyph = "|"
+
 // descGap separates a row's label from its desc, and minDesc is the fewest cells
 // a page's values are wrapped to, however narrow the terminal.
 const (
@@ -127,7 +138,8 @@ const minRowText = 16
 // the plain name color, so the two read apart by color as well as by the
 // leading "/" — then its desc, and its hint flush against the right edge of
 // the first line. Nothing is cut: a label or a desc too long for the line
-// goes on under itself, clear of the cursor's column and of the hint's.
+// goes on in the lines below, each after a dim moreGlyph that tells it from a
+// row of its own, clear of the cursor's column and of the hint's.
 func (it pickerItem) rowView(selected bool, w int) []string {
 	th := styles()
 
@@ -179,7 +191,7 @@ func (it pickerItem) rowView(selected bool, w int) []string {
 		spans = append(append(spans, span{text: descGap}), hint...)
 	}
 
-	lines, _ := wrapSpans(spans, len(lead)+textW, len(lead), true)
+	lines, _ := wrapSpans(spans, len(lead)+textW, lead+th.dim.Render(moreGlyph)+" ", true)
 
 	if beside {
 		gap := w - lipgloss.Width(lines[0]) - lipgloss.Width(it.hint)
@@ -288,7 +300,7 @@ func newPicker() picker {
 	l.SetStatusBarItemName("match", "matches") // renders "No matches." when empty
 	l.DisableQuitKeybindings()
 
-	in := newInput("> ")
+	in := newInput(menuPrompt)
 	_ = in.Focus()
 
 	return picker{list: l, input: in, width: 80}
@@ -302,7 +314,7 @@ func (p *picker) setItems(items []pickerItem) {
 	p.source = nil
 	p.narrow = nil
 	p.multi, p.ranging = false, false
-	p.input.Prompt = "> "
+	p.input.Prompt = menuPrompt
 	p.input.SetValue("")
 	p.refilter()
 }
@@ -720,7 +732,7 @@ func (p picker) selected() (pickerItem, bool) {
 }
 
 // listView renders the list below the query line, which the menu draws itself
-// (see Model.inputView), so it can frame each in its own bordered section (the
+// (see Model.inputView), so it can frame each in a section of its own (the
 // query box and the list box — see Model.box).
 //
 // It draws the rows of the list's current page (see pickerItem.rowView), each

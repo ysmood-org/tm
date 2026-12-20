@@ -14,11 +14,11 @@ import (
 )
 
 // inputRows is the rows of the menu's query box as they are on the screen:
-// those between its top border and the divider under it.
+// those between its top rule and the divider under it.
 func inputRows(m Model) []string {
 	lines := strings.Split(ansi.Strip(m.View().Content), "\n")
 
-	return lines[1:slices.IndexFunc(lines[1:], func(l string) bool { return strings.HasPrefix(l, "+") })+1]
+	return lines[1:slices.IndexFunc(lines[1:], func(l string) bool { return strings.HasPrefix(l, ruleGlyph) })+1]
 }
 
 // keepOrReplace is the rows of /copy's last step, asked when something of
@@ -236,8 +236,8 @@ func TestCopyLongName(t *testing.T) {
 		var b strings.Builder
 
 		for _, row := range inputRows(m) {
-			g.Eq(ansi.StringWidth(row), 60)
-			b.WriteString(strings.TrimSuffix(strings.TrimPrefix(row, "| "), " |"))
+			g.Lte(ansi.StringWidth(row), 60)
+			b.WriteString(row)
 		}
 
 		return b.String()
@@ -268,18 +268,18 @@ func TestInputLineWraps(t *testing.T) {
 
 	rows, cur := wrapSpans([]span{
 		{text: "ab: ", style: bold}, {text: "0123456789"}, {text: " ", cursor: true},
-	}, 6, 0, false)
+	}, 6, "", false)
 	g.Eq(rows, []string{bold.Render("ab: ") + "01", "234567", "89 "})
 	g.Eq(cur, 2)
 
 	// A row is counted in cells: these characters are two wide each. The
 	// cursor, after a row that is full, is on a row of its own.
-	rows, cur = wrapSpans([]span{{text: strings.Repeat("\u6587", 4)}, {text: " ", cursor: true}}, 4, 0, false)
+	rows, cur = wrapSpans([]span{{text: strings.Repeat("\u6587", 4)}, {text: " ", cursor: true}}, 4, "", false)
 	g.Eq(rows, []string{strings.Repeat("\u6587", 2), strings.Repeat("\u6587", 2), " "})
 	g.Eq(cur, 2)
 
 	m := send(New(newAPI(newStore(g, t))), tea.WindowSizeMsg{Width: minBoxWidth, Height: 24})
-	w := minBoxWidth - boxChrome
+	w := minBoxWidth
 	text := strings.Repeat("a", w) + strings.Repeat("b", w) + strings.Repeat("c", w) +
 		strings.Repeat("d", w) + strings.Repeat("e", w)
 

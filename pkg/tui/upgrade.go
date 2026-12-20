@@ -109,8 +109,6 @@ func (m Model) onUpgradeDone(msg upgradeDone) (tea.Model, tea.Cmd) {
 
 // viewUpgrade shows the upgrade running, or what it did.
 func (m Model) viewUpgrade() string {
-	inner := m.width - boxChrome
-
 	lines := m.upgradeLines
 	footer := "press any key to go back"
 
@@ -126,7 +124,7 @@ func (m Model) viewUpgrade() string {
 			b.WriteString("\n")
 		}
 
-		b.WriteString(ansi.Wrap(l, inner, ""))
+		b.WriteString(ansi.Wrap(l, m.width, ""))
 	}
 
 	return m.box("tm - upgrade", []string{b.String()}) + "\n" + m.footer(footer)

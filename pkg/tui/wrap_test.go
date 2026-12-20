@@ -73,17 +73,16 @@ func TestModelNoticeWraps(t *testing.T) {
 	g.Eq(plain.String(), ansi.Strip(attach.KilledSessionNotice(name)))
 }
 
-// A line of a box longer than the box is wide goes on in the rows below,
-// inside the border.
+// A line of a box longer than the box is wide goes on in the rows below.
 func TestBoxWrapsLongLines(t *testing.T) {
 	g := got.T(t)
 
 	m := send(New(newAPI(newStore(g, t))), tea.WindowSizeMsg{Width: minBoxWidth, Height: 24})
-	w := minBoxWidth - boxChrome
+	w := minBoxWidth
 
 	lines := strings.Split(ansi.Strip(m.box("t", []string{strings.Repeat("a", w) + strings.Repeat("b", 3)})), "\n")
 	g.Eq(lines[1:3], []string{
-		"| " + strings.Repeat("a", w) + " |",
-		"| bbb" + strings.Repeat(" ", w-3) + " |",
+		strings.Repeat("a", w),
+		"bbb",
 	})
 }

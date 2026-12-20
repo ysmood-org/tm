@@ -293,12 +293,10 @@ func (m Model) viewUpgrades() string {
 // progressBox is the screen of something waited for on other machines: a
 // line that says what, and a bar that says how far it is, done of total.
 func (m Model) progressBox(title, what string, done, total int, footer string) string {
-	inner := m.width - boxChrome
-
-	bar := progressBar(done, total, max(1, min(barWidth, inner-2))) + " " +
+	bar := progressBar(done, total, max(1, min(barWidth, m.width-2))) + " " +
 		strconv.Itoa(done) + " of " + strconv.Itoa(total)
 
-	lines := ansi.Wrap(what+ellipsis, inner, "") + "\n" + ansi.Wrap(bar, inner, "")
+	lines := ansi.Wrap(what+ellipsis, m.width, "") + "\n" + ansi.Wrap(bar, m.width, "")
 
 	return m.box(title, []string{lines}) + "\n" + m.footer(footer)
 }

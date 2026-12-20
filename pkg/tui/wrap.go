@@ -21,7 +21,7 @@ import (
 // prompt.
 
 // maxInputRows caps the rows an input line wraps to, and maxStatusRows those
-// of a status too long for the box's top border: the menu renders inline,
+// of a status too long for the box's top rule: the menu renders inline,
 // where a frame taller than the terminal loses its top rows, so what it draws
 // stays bounded. A longer input line shows the rows around its cursor.
 const (
@@ -115,7 +115,7 @@ func (m Model) inputView(in textarea.Model) string {
 // takes, up to maxInputRows — those that end with the cursor's when there are
 // more.
 func (m Model) wrapInput(spans []span) string {
-	rows, cur := wrapSpans(spans, m.width-boxChrome, 0, false)
+	rows, cur := wrapSpans(spans, m.width, "", false)
 
 	if over := len(rows) - maxInputRows; over > 0 {
 		start := min(max(0, cur-maxInputRows+1), over)
@@ -127,11 +127,11 @@ func (m Model) wrapInput(spans []span) string {
 
 // wrapSpans breaks spans into rows of at most w cells, each span's text in
 // its style on whichever rows it lands on, and reports the row the cursor's
-// span starts on. The rows after the first start hang cells in, with that
-// much less text; words is cutRows'. Rows are styled one by one: the box
-// draws its border between them, so a style can't run from one row into the
+// span starts on. The rows after the first start with hang, drawn as it is,
+// and have that much less text; words is cutRows'. Rows are styled one by one: each is
+// written as a line of its own, so a style can't run from one row into the
 // next.
-func wrapSpans(spans []span, w, hang int, words bool) (rows []string, cur int) {
+func wrapSpans(spans []span, w int, hang string, words bool) (rows []string, cur int) {
 	var plain strings.Builder
 	for _, s := range spans {
 		plain.WriteString(s.text)
@@ -139,11 +139,11 @@ func wrapSpans(spans []span, w, hang int, words bool) (rows []string, cur int) {
 
 	walk := spanWalk{spans: spans}
 
-	for i, c := range cutRows(plain.String(), w, hang, words) {
+	for i, c := range cutRows(plain.String(), w, lipgloss.Width(hang), words) {
 		var b strings.Builder
 
 		if i > 0 {
-			b.WriteString(strings.Repeat(" ", hang))
+			b.WriteString(hang)
 		}
 
 		if walk.take(c.n, &b) {

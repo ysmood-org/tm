@@ -374,7 +374,7 @@ type Model struct {
 	// session's live directory comes in; "" when it is home itself.
 	home, realHome string
 
-	// width is the terminal width, used to size the bordered boxes and the picker
+	// width is the terminal width, used to size the boxes and the picker
 	// content inside them (see setWidth, box).
 	width int
 
@@ -426,18 +426,19 @@ type Model struct {
 }
 
 const (
-	// boxChrome is the horizontal cells a bordered box adds around its content:
-	// the two vertical borders plus a one-space pad on each side.
-	boxChrome = 4
 	// minBoxWidth keeps a box drawable before the first WindowSizeMsg arrives and
 	// on very narrow terminals.
 	minBoxWidth = 24
+	// ruleGlyph is what a box's horizontal edges are drawn with, and ruleLead
+	// how many of them come before a title in the top one.
+	ruleGlyph = "-"
+	ruleLead  = 2
 )
 
 // New builds the menu model over api. It opens in the default namespace.
 func New(api client.API) Model {
 	m := Model{
-		api: api, input: newInput("> "), pick: newPicker(), clipboard: clipboard.ReadAll,
+		api: api, input: newInput(menuPrompt), pick: newPicker(), clipboard: clipboard.ReadAll,
 		closed: make(chan struct{}), dirHistory: dirs.Zoxide, far: newFarDirs(),
 	}
 	if sub, ok := api.(client.Subscriber); ok {
@@ -453,17 +454,15 @@ func New(api client.API) Model {
 }
 
 // setWidth records the terminal width and sizes the picker's input and list to
-// the content area inside the box border (the terminal width minus the box
-// chrome), so their rows fill each bordered line exactly without wrapping.
+// it: a box has no sides, so its rows have all of it.
 func (m *Model) setWidth(w int) {
 	if w < minBoxWidth {
 		w = minBoxWidth
 	}
 
 	m.width = w
-	inner := w - boxChrome
-	m.pick.setWidth(inner)
-	m.input.SetWidth(inner)
+	m.pick.setWidth(w)
+	m.input.SetWidth(w)
 }
 
 // newInput builds the single-line textarea used for every text field: the
@@ -886,7 +885,7 @@ func commandsOnly(query string, all []pickerItem) (string, []pickerItem) {
 
 // openPicker lists items to pick from for p. The prompt says what is being done,
 // since the command that opened the list is no longer on screen: only the main
-// menu, which does nothing by itself, has a bare "> ".
+// menu, which does nothing by itself, has tm's own (menuPrompt).
 func (m *Model) openPicker(p pickPurpose, prompt string, items []pickerItem) {
 	m.mode = modePick
 	m.pickFor = p
@@ -2027,7 +2026,7 @@ func (m Model) View() tea.View {
 const maxRows = 10
 
 // viewPick frames the menu as two stacked boxes sharing a divider: the query box
-// (its top border titled with the session/namespace/status header) above the list
+// (its top rule titled with the session/namespace/status header) above the list
 // box, matching the inline picker layout.
 func (m Model) viewPick() string {
 	input := m.inputView(m.pick.input)
@@ -2039,8 +2038,8 @@ func (m Model) viewPick() string {
 }
 
 // headerBox is box under the menu's header: the session (when nested) and the
-// active namespace, then any transient status note, in the top border. What
-// is too long for the border is not cut: a status that doesn't fit beside the
+// active namespace, then any transient status note, in the top rule. What
+// is too long for the rule is not cut: a status that doesn't fit beside the
 // rest goes into a section of its own on top, wrapped, and so does the whole
 // header when a long name makes the rest too long by itself.
 func (m Model) headerBox(sections []string) string {
@@ -2051,7 +2050,7 @@ func (m Model) headerBox(sections []string) string {
 		return m.box(full, sections)
 	}
 
-	// The status by itself, under the rest in the border, or all of it.
+	// The status by itself, under the rest in the rule, or all of it.
 	inside := full
 	if status != "" && lipgloss.Width(title) <= room {
 		inside = status
@@ -2059,7 +2058,7 @@ func (m Model) headerBox(sections []string) string {
 		title = ""
 	}
 
-	rows := WrapLine(inside, m.width-boxChrome)
+	rows := WrapLine(inside, m.width)
 	rows = rows[:min(len(rows), maxStatusRows)]
 
 	return m.box(title, append([]string{strings.Join(rows, "\n")}, sections...))
@@ -2108,92 +2107,62 @@ func (m Model) headerParts() (title, status string) {
 	return title, status
 }
 
-// box draws a rounded border around one or more stacked sections, the title
-// embedded in the top border and a divider drawn between sections. Every menu
-// view is framed with it; the width is m.width and each content line is fitted to
-// the inner area so the borders stay aligned (see pad): one too long for it
-// goes on in the rows below (see WrapLine) rather than being cut.
+// box stacks one or more sections between horizontal rules: one on top with
+// the title in it, a divider between sections, and one at the bottom. It has
+// no sides — a row's text has the terminal's whole width, and a line that goes
+// on under a row (see pickerItem.rowView) is marked by the only upright there
+// is. Every menu view is framed with it; the width is m.width, and a line too
+// long for it goes on in the rows below (see WrapLine) rather than being cut.
 func (m Model) box(title string, sections []string) string {
-	th := styles()
-	bd := lipgloss.ASCIIBorder()
-	contentW := m.width - boxChrome
-	left := th.box.Render(bd.Left)
-	right := th.box.Render(bd.Right)
-
-	// rule draws a full-width horizontal edge between the given corners (the
-	// divider and the bottom border).
-	rule := func(l, r string) string {
-		return th.box.Render(l + strings.Repeat(bd.Top, m.width-2) + r)
-	}
+	rule := styles().box.Render(strings.Repeat(ruleGlyph, m.width))
 
 	var b strings.Builder
 
-	b.WriteString(m.topBorder(title))
+	b.WriteString(m.topRule(title))
 
 	for i, sec := range sections {
 		if i > 0 {
 			b.WriteString("\n")
-			b.WriteString(rule(bd.MiddleLeft, bd.MiddleRight))
+			b.WriteString(rule)
 		}
 
 		for ln := range strings.SplitSeq(sec, "\n") {
-			for _, row := range WrapLine(ln, contentW) {
+			for _, row := range WrapLine(ln, m.width) {
 				b.WriteString("\n")
-				b.WriteString(left)
-				b.WriteString(" ")
-				b.WriteString(pad(row, contentW))
-				b.WriteString(" ")
-				b.WriteString(right)
+				b.WriteString(row)
 			}
 		}
 	}
 
 	b.WriteString("\n")
-	b.WriteString(rule(bd.BottomLeft, bd.BottomRight))
+	b.WriteString(rule)
 
 	return b.String()
 }
 
-// titleRoom is the cells the box's top border has for a title: its width less
-// the corners, the stretch of border before the title and the spaces around
-// it.
+// titleRoom is the cells the box's top rule has for a title: its width less
+// the stretch of rule before the title, the spaces around it, and one cell of
+// rule after it.
 func (m Model) titleRoom() int {
-	bd := lipgloss.ASCIIBorder()
-
-	return m.width - lipgloss.Width(bd.TopLeft+bd.Top) - lipgloss.Width(bd.TopRight) - 2
+	return m.width - ruleLead - 2 - 1
 }
 
-// topBorder builds the box's top edge with the title sitting just after the left
-// corner and border fill running out to the right corner. A title too long
-// for it is cut — the box's own titles are short, and the menu's header, which
-// may not be, is fitted first (see headerBox) — and with no title the edge is
-// plain.
-func (m Model) topBorder(title string) string {
+// topRule builds the box's top edge with the title sitting just after its
+// start and the rule running out to the right. A title too long for it is cut
+// — the box's own titles are short, and the menu's header, which may not be,
+// is fitted first (see headerBox) — and with no title the edge is plain.
+func (m Model) topRule(title string) string {
 	th := styles()
-	bd := lipgloss.ASCIIBorder()
 
 	if title == "" {
-		return th.box.Render(bd.TopLeft + strings.Repeat(bd.Top, m.width-2) + bd.TopRight)
+		return th.box.Render(strings.Repeat(ruleGlyph, m.width))
 	}
 
-	left := bd.TopLeft + bd.Top // "+-"
 	title = ansi.Truncate(title, max(0, m.titleRoom()), ellipsis)
 	label := " " + title + " "
+	fill := max(0, m.width-ruleLead-lipgloss.Width(label))
 
-	fill := max(0, m.width-lipgloss.Width(left)-lipgloss.Width(label)-lipgloss.Width(bd.TopRight))
-
-	return th.box.Render(left) + label + th.box.Render(strings.Repeat(bd.Top, fill)+bd.TopRight)
-}
-
-// pad fills s out to w display cells with spaces, so each boxed line ends
-// flush at the border. A line wider than that is wrapped before it gets here
-// (see box).
-func pad(s string, w int) string {
-	if gap := w - lipgloss.Width(s); gap > 0 {
-		s += strings.Repeat(" ", gap)
-	}
-
-	return s
+	return th.box.Render(strings.Repeat(ruleGlyph, ruleLead)) + label + th.box.Render(strings.Repeat(ruleGlyph, fill))
 }
 
 // helpCommands is the rows of /help's list of commands, the first of which
@@ -2297,7 +2266,7 @@ func buildInfo() (version, repo string) {
 }
 
 // viewInput frames the active free-text prompt (naming a session, a custom line
-// count) in the same box as the menu, its header carried in the top border.
+// count) in the same box as the menu, its header carried in the top rule.
 func (m Model) viewInput() string {
 	return m.headerBox([]string{m.inputView(m.input)})
 }

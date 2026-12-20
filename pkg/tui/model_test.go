@@ -1421,7 +1421,7 @@ func TestModelWithCurrentSessionAdoptsNamespace(t *testing.T) {
 
 // A long namespace name — the default one is named after the host, and hosts
 // can be named so — is not cut in the header, and neither is the status: what
-// the box's top border has no room for goes under it, wrapped.
+// the box's top rule has no room for goes under it, wrapped.
 func TestModelHeaderWrapsWhatIsLong(t *testing.T) {
 	g := got.T(t)
 	st := newStore(g, t)
@@ -1436,27 +1436,26 @@ func TestModelHeaderWrapsWhatIsLong(t *testing.T) {
 
 		out := strings.Split(ansi.Strip(send(m, tea.WindowSizeMsg{Width: width, Height: 24}).View().Content), "\n")
 		for _, l := range out {
-			g.Eq(ansi.StringWidth(l), width)
+			g.Lte(ansi.StringWidth(l), width)
 		}
 
 		return out
 	}
 
-	// All of it in the border.
+	// All of it in the top rule.
 	v := lines(120)
 	g.Has(v[0], "namespace: "+long+" | connected to far")
 
 	// The status has no room beside the name: it is a section of its own.
 	v = lines(80)
 	g.Has(v[0], "namespace: "+long)
-	g.Eq(strings.TrimRight(v[1], " |"), "| connected to far")
-	g.Has(v[2], "+---")
+	g.Eq(v[1], "connected to far")
+	g.Eq(v[2], strings.Repeat(ruleGlyph, 80))
 
-	// Neither has the name: the border is plain, and all of it is inside.
+	// Neither has the name: the rule is plain, and all of it is under it.
 	v = lines(50)
-	g.Eq(v[0], "+"+strings.Repeat("-", 48)+"+")
-	g.Eq(strings.TrimSuffix(v[1], " |")+strings.TrimSuffix(strings.TrimPrefix(v[2], "| "), " |"),
-		"| namespace: "+long+" | connected to far  ")
+	g.Eq(v[0], strings.Repeat(ruleGlyph, 50))
+	g.Eq(v[1]+v[2], "namespace: "+long+" | connected to far")
 }
 
 // A remote namespace is marked before its name in the header, without its

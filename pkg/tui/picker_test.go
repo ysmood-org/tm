@@ -86,7 +86,7 @@ func TestPickerSessionDir(t *testing.T) {
 	st := newStore(g, t)
 
 	dirs := map[string]string{
-		sessWeb: "/home/u/repos/web", sessAPI: "/srv/api", "root": "/home/u", "linked": "/data/u/notes",
+		sessWeb: "/home/u/repos/webserver", sessAPI: "/srv/api", "root": "/home/u", "linked": "/data/u/notes",
 	}
 	for name, cwd := range dirs {
 		g.E(st.SaveSession(store.Session{ID: name, Name: name, Namespace: nsDefault, Cwd: cwd}))
@@ -96,8 +96,10 @@ func TestPickerSessionDir(t *testing.T) {
 	m.home, m.realHome = "/home/u", "/data/u"
 	m.showMenu()
 
+	const webDir = "~/repos/webserver"
+
 	row := func(m Model, name string) string {
-		return strings.TrimRight(ansi.Strip(rowOf(g, m.View().Content, name)), " |")
+		return strings.TrimRight(ansi.Strip(rowOf(g, m.View().Content, name)), " ")
 	}
 
 	// The column starts two cells past the longest name, "webserver".
@@ -111,11 +113,11 @@ func TestPickerSessionDir(t *testing.T) {
 
 		r := row(m, name)
 		g.Has(r, name+strings.Repeat(" ", len(sessWeb)-len(name)+2)+dir)
-		g.Eq(at(r, dir), at(row(m, sessWeb), "~/repos/web"))
+		g.Eq(at(r, dir), at(row(m, sessWeb), webDir))
 	}
 
 	v := send(m, tea.WindowSizeMsg{Width: 80, Height: 24})
-	col(v, sessWeb, "~/repos/web")
+	col(v, sessWeb, webDir)
 	col(v, sessAPI, "/srv/api")
 	col(v, "root", "~")
 	col(v, "linked", "~/notes")
@@ -127,14 +129,19 @@ func TestPickerSessionDir(t *testing.T) {
 	k := send(typeStr(v, "kill"), keyEnterMsg)
 	col(k, sessAPI, "/srv/api")
 
-	// Narrow: the path goes in the row below, under the name, rather than
-	// being cut.
+	// Narrow: the path goes in the row below, under the name and after the
+	// mark of a line that goes on, rather than being cut.
 	n := ansi.Strip(send(m, tea.WindowSizeMsg{Width: minBoxWidth, Height: 24}).View().Content)
-	g.Has(n, "|   "+sessWeb+"          |\n|   ~/repos/web        |\n")
+
+	var rows []string
 
 	for l := range strings.SplitSeq(n, "\n") {
-		g.Eq(ansi.StringWidth(l), minBoxWidth)
+		g.Lte(ansi.StringWidth(l), minBoxWidth)
+
+		rows = append(rows, strings.TrimRight(l, " "))
 	}
+
+	g.Has(strings.Join(rows, "\n"), "\n  "+sessWeb+"\n  | "+webDir+"\n")
 }
 
 // A row too long for the list's width wraps: its lines start under its label,
@@ -156,16 +163,16 @@ func TestPickerRowsWrap(t *testing.T) {
 	}
 
 	path := pickerItem{label: "/srv/a/very/long/path/that/goes/on/and/on"}
-	g.Eq(view(path, true, 24), []string{"> /srv/a/very/long/path/", "  that/goes/on/and/on"})
-	g.Eq(view(path, false, 24), []string{"  /srv/a/very/long/path/", "  that/goes/on/and/on"})
+	g.Eq(view(path, true, 24), []string{"> /srv/a/very/long/path/", "  | that/goes/on/and/on"})
+	g.Eq(view(path, false, 24), []string{"  /srv/a/very/long/path/", "  | that/goes/on/and/on"})
 	g.Eq(view(path, false, 60), []string{"  /srv/a/very/long/path/that/goes/on/and/on"})
 
 	// The hint keeps its column, on the first line.
 	cmd := pickerItem{label: "/exit", desc: "leave tm; sessions keep running", brief: true, hint: "Ctrl-D", isCmd: true}
-	g.Eq(view(cmd, false, 30), []string{"  /exit  leave tm;      Ctrl-D", "  sessions keep running"})
+	g.Eq(view(cmd, false, 30), []string{"  /exit  leave tm;      Ctrl-D", "  | sessions keep", "  | running"})
 
 	// In a box too narrow for that it follows the rest.
-	g.Eq(view(cmd, false, 20), []string{"  /exit  leave tm;", "  sessions keep", "  running  Ctrl-D"})
+	g.Eq(view(cmd, false, 20), []string{"  /exit  leave tm;", "  | sessions keep", "  | running  Ctrl-D"})
 }
 
 // A list whose rows wrap still takes at most maxRows lines: it shows the rows
@@ -192,7 +199,7 @@ func TestPickerListBoundedWhenRowsWrap(t *testing.T) {
 		var out []string
 
 		for _, l := range lines {
-			if !strings.HasPrefix(l, "  x") {
+			if !strings.HasPrefix(l, "  "+moreGlyph) {
 				out = append(out, l[:3])
 			}
 		}

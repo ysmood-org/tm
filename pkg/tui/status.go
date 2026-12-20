@@ -272,12 +272,12 @@ const sectionKey = 18
 // writeSection writes a titled block of label/value rows, the layout the /help
 // and /status pages share, followed by a blank line. A value too long for the
 // page's width wraps, its lines lined up under its first, rather than being
-// cut at the box's edge.
+// cut at the page's edge.
 func (m Model) writeSection(b *strings.Builder, title string, rows [][2]string) {
 	th := styles()
 	key := th.cmd.Width(sectionKey)
 	indent := strings.Repeat(" ", 2+sectionKey)
-	width := max(minDesc, m.width-boxChrome-len(indent))
+	width := max(minDesc, m.width-len(indent))
 
 	b.WriteString(th.session.Render(title))
 	b.WriteString("\n")

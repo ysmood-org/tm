@@ -112,7 +112,7 @@ func (m Model) selectCopy(payload any) (tea.Model, tea.Cmd) {
 	case bool:
 		if !p {
 			// What was done comes first: the status is cut where the box's
-			// top border ends, and a long name must not cost it.
+			// top rule ends, and a long name must not cost it.
 			m.status = "kept " + m.plan.Name
 			m.showMenu()
 

@@ -286,7 +286,7 @@ func TestForwardPortRows(t *testing.T) {
 
 	m = send(New(api).WithNamespace(nsFar), tea.WindowSizeMsg{Width: 30, Height: 12})
 	m = enterFar(enterFar(m, "/forward-port"), "")
-	g.Has(narrow(m), "8080/usr/local/bintcp/node/srv/www/site/server.js--port8080--workers4")
+	g.Has(narrow(m), "8080/usr/local/bin/nodtcpe/srv/www/site/server.js--port8080--workers4")
 
 	m = send(m, keyEnterMsg)
 	g.Has(narrow(m), "tolocalhost:8080on"+nsFar)
