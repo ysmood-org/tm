@@ -128,6 +128,11 @@ func (pickerDelegate) Spacing() int                                 { return 0 }
 func (pickerDelegate) Update(tea.Msg, *list.Model) tea.Cmd          { return nil }
 func (pickerDelegate) Render(io.Writer, list.Model, int, list.Item) {}
 
+// rowMargin is the cells left free at the end of the list's rows: a row's
+// hint, or the end of a line that wraps, is not drawn against the terminal's
+// edge, which a box has no side at.
+const rowMargin = 1
+
 // minRowText is the fewest cells a row's label and desc are left beside its
 // hint: in a box narrower than that the hint follows them instead.
 const minRowText = 16
@@ -752,7 +757,7 @@ func (p picker) listView() string {
 	views := make([][]string, end-start)
 	for i := range views {
 		if a, ok := items[start+i].(listAdapter); ok {
-			views[i] = a.rowView(i == sel, p.width)
+			views[i] = a.rowView(i == sel, p.width-rowMargin)
 		}
 	}
 

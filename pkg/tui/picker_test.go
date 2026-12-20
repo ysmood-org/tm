@@ -181,7 +181,7 @@ func TestPickerListBoundedWhenRowsWrap(t *testing.T) {
 	g := got.T(t)
 
 	p := newPicker()
-	p.setWidth(12)
+	p.setWidth(12 + rowMargin)
 
 	items := make([]pickerItem, 8)
 	for i := range items {
