@@ -270,6 +270,11 @@ func menuAction(api client.API, res tui.Result, cur menuState) (next menuState, 
 		exportHistory(api, res.Export, cur.curID)
 
 		return cur, true, false
+	case tui.ActionServiceInstall:
+		// /service install asks on the terminal, then reopens the menu.
+		cur.status = installService(cur.curID)
+
+		return cur, true, false
 	}
 
 	return cur, false, false
@@ -772,31 +777,33 @@ func runInSession(api *client.Client, host string) error {
 		_, _ = os.Stdout.Write(attach.UpgradedNotice(res.Version))
 	}
 
-	if res.Action == tui.ActionHistory {
-		// Page the chosen session's log in less, then drop back to the shell this
-		// inner tm was launched from (this menu runs once and returns).
+	inSessionAction(api, res)
+
+	return nil
+}
+
+// inSessionAction carries out, for runInSession, what takes the terminal from
+// the menu, then drops back to the shell this inner tm was launched from (its
+// menu runs once and returns). This tm is a command run in the session's shell:
+// what it says is some of its output, as at the top level.
+func inSessionAction(api *client.Client, res tui.Result) {
+	switch res.Action {
+	case tui.ActionHistory:
+		// Page the chosen session's log in less.
 		if herr := viewHistory(api, res.NS, res.ID); herr != nil {
 			fmt.Fprintln(os.Stderr, "tm: view history:", herr)
 		}
-	}
-
-	if res.Action == tui.ActionPage {
+	case tui.ActionPage:
 		if perr := page(strings.NewReader(res.Page)); perr != nil {
 			fmt.Fprintln(os.Stderr, "tm: open the pager:", perr)
 		}
-	}
-
-	if res.Action == tui.ActionCopy {
-		// This inner tm is a command run in the session's shell: the copy's
-		// line is one of its output, as at the top level.
+	case tui.ActionCopy:
 		copyItem(api, res.Copy, "")
-	}
-
-	if res.Action == tui.ActionExport {
+	case tui.ActionExport:
 		exportHistory(api, res.Export, "")
+	case tui.ActionServiceInstall:
+		installService("")
 	}
-
-	return nil
 }
 
 // runNested runs tm nested inside the shell of session host, on its terminal,

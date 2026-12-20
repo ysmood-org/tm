@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -30,9 +31,30 @@ func testService(t *testing.T, homeName string, environ []string) (*Service, *fa
 
 	f := &fakeManager{}
 	s.run = f.run
+	s.runTerm = func(name string, args ...string) error {
+		_, err := f.run(nil, name, args...)
+
+		return err
+	}
 	s.lingerDir = filepath.Join(home, "linger")
+	s.systemdDir = filepath.Join(home, "systemd")
+	s.runtimeBase = filepath.Join(home, "user")
+	g := got.T(t)
+	g.E(os.MkdirAll(s.systemdDir, 0o755))
+	startManager(t, s)
 
 	return s, f
+}
+
+// startManager has the user's systemd run, as far as the service can tell: its
+// socket is in their runtime directory.
+func startManager(t *testing.T, s *Service) {
+	t.Helper()
+
+	g := got.T(t)
+	dir := filepath.Join(s.runtimeBase, strconv.Itoa(s.uid), "systemd")
+	g.E(os.MkdirAll(dir, 0o700))
+	g.E(os.WriteFile(filepath.Join(dir, "private"), nil, 0o600))
 }
 
 // testExe is an executable file standing in for a tm binary that is there.
@@ -48,14 +70,17 @@ func testExe(t *testing.T) string {
 // fakeManager stands in for a service manager's command, recording each call.
 type fakeManager struct {
 	calls []string
+	// env is the environment of the last call, nil for this process's.
+	env []string
 	// answer gives a call's output and error; nil answers every call with
 	// nothing, successfully.
 	answer func(call string) (string, error)
 }
 
-func (f *fakeManager) run(name string, args ...string) (string, error) {
+func (f *fakeManager) run(env []string, name string, args ...string) (string, error) {
 	call := strings.Join(append([]string{name}, args...), " ")
 	f.calls = append(f.calls, call)
+	f.env = env
 
 	if f.answer == nil {
 		return "", nil
@@ -241,6 +266,6 @@ func TestRunTimeout(t *testing.T) {
 
 	t.Cleanup(func() { runTimeout = old })
 
-	_, err := run("sleep", "10")
+	_, err := run(nil, "sleep", "10")
 	g.Has(err.Error(), "no answer in 100ms")
 }

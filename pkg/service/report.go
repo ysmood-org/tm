@@ -36,16 +36,19 @@ func (s *Service) Run(a Action) ([]string, error) {
 
 // install installs the service, then waits for the server it starts.
 func (s *Service) install() ([]string, error) {
+	lines, err := s.prepare()
+	if err != nil {
+		return lines, err
+	}
+
 	before, err := s.Status()
 	if err != nil {
-		return nil, err
+		return lines, err
 	}
 
 	if err := s.Install(); err != nil {
-		return nil, err
+		return lines, err
 	}
-
-	var lines []string
 
 	if before.Installed && before.Current && before.Loaded {
 		lines = append(lines, "Already installed: "+s.Where())
@@ -57,17 +60,18 @@ func (s *Service) install() ([]string, error) {
 		// The server tm started on demand holds the home, so the service's exited
 		// at once. Stopping that one to hand over would cut off every terminal
 		// attached to it; the service runs the next one instead.
-		lines = append(lines, "The tm server starts at login from now on. "+
+		lines = append(lines, "The tm server starts at "+s.startsAt()+" from now on. "+
 			"The one tm started earlier keeps serving until then.")
 	} else {
 		if err := s.waitServer(); err != nil {
 			return lines, err
 		}
 
-		lines = append(lines, "The tm server starts at login from now on, and is running.")
+		lines = append(lines, "The tm server starts at "+s.startsAt()+" from now on, and is running.")
 	}
 
-	if before.LingerOff {
+	// Where it could ask, prepare asked about it already.
+	if before.LingerOff && s.Ask == nil {
 		lines = append(lines, enableLinger)
 	}
 
@@ -99,23 +103,14 @@ func (s *Service) uninstall() ([]string, error) {
 
 // statusLines says whether the service is installed, and whether a server runs.
 // On Linux it also says when the user's systemd runs only while they are logged
-// in, and how to have it run from boot.
+// in, or doesn't run for them at all, and how to have it run from boot.
 func (s *Service) statusLines() ([]string, error) {
 	st, err := s.Status()
 	if err != nil {
 		return nil, err
 	}
 
-	var lines []string
-
-	switch {
-	case !st.Installed:
-		lines = append(lines, "service  not installed")
-	case st.Loaded:
-		lines = append(lines, fmt.Sprintf("service  %s (%s, enabled)", s.Where(), s.Manager()))
-	default:
-		lines = append(lines, fmt.Sprintf("service  %s (%s, not enabled)", s.Where(), s.Manager()))
-	}
+	lines := []string{s.serviceLine(st)}
 
 	switch {
 	case st.PID > 0:
@@ -126,7 +121,10 @@ func (s *Service) statusLines() ([]string, error) {
 		lines = append(lines, "server   not running")
 	}
 
-	if st.Installed && st.LingerOff {
+	// What can't be reached says how to make it so, lingering included.
+	linger := st.Installed && st.LingerOff && st.Unreachable == ""
+
+	if linger {
 		lines = append(lines, "linger   not enabled: the server starts at login and stops at logout")
 	}
 
@@ -134,11 +132,29 @@ func (s *Service) statusLines() ([]string, error) {
 		lines = append(lines, "The service was installed from another tm binary or version: install it again to update it.")
 	}
 
-	if st.Installed && st.LingerOff {
+	if st.Unreachable != "" {
+		lines = append(lines, st.Unreachable)
+	}
+
+	if linger {
 		lines = append(lines, enableLinger)
 	}
 
 	return lines, nil
+}
+
+// serviceLine says whether the service is installed, and how its manager has it.
+func (s *Service) serviceLine(st State) string {
+	switch {
+	case !st.Installed:
+		return "service  not installed"
+	case st.Unreachable != "":
+		return fmt.Sprintf("service  %s (%s, not reachable)", s.Where(), s.Manager())
+	case st.Loaded:
+		return fmt.Sprintf("service  %s (%s, enabled)", s.Where(), s.Manager())
+	default:
+		return fmt.Sprintf("service  %s (%s, not enabled)", s.Where(), s.Manager())
+	}
 }
 
 // startTimeout bounds how long install waits for the service's server to answer.

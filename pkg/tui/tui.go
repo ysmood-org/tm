@@ -103,6 +103,12 @@ const (
 	// it has torn down, saying on the terminal how far it is, then reopens the
 	// menu.
 	ActionExport
+	// ActionServiceInstall is /service install where installing asks the user
+	// something first — on Linux, whether to turn lingering on, which can take
+	// sudo, and its password. Only the terminal can ask that, so the menu quits
+	// and app.Run installs there, as `tm service install` does, then reopens the
+	// menu.
+	ActionServiceInstall
 )
 
 // Result is the menu's outcome: what to do, and which session it applies to —

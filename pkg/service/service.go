@@ -46,6 +46,11 @@ type Service struct {
 	// Env is what the server is given on top of what the service manager
 	// provides, as KEY=VALUE (see pinnedEnv).
 	Env []string
+	// Ask, when set, puts a question to the user and reports whether they said
+	// yes: install asks before it changes anything beyond the service, such as
+	// turning lingering on for a Linux user. An error, such as the user
+	// stopping it, stops the install. Unset, install says what to do instead.
+	Ask func(question string) (bool, error)
 
 	// home is the user's home directory, and configDir the user's config
 	// directory: per-user units live under them.
@@ -53,8 +58,22 @@ type Service struct {
 	// lingerDir is where systemd-logind marks the users it starts a systemd for
 	// at boot, a file each (Linux only).
 	lingerDir string
+	// environ is the environment the service was described from, which the
+	// service manager's commands run with (Linux adjusts it, see userManager).
+	environ []string
+	// uid is the user the service is for, the effective one: a user's own
+	// service manager is the one it reaches.
+	uid int
+	// runtimeBase holds each user's runtime directory, one named after their
+	// uid, and systemdDir is there only when systemd runs the system (Linux
+	// only).
+	runtimeBase, systemdDir string
 	// run runs one of the service manager's commands and returns its output.
-	run func(name string, args ...string) (string, error)
+	// A nil env runs it with this process's environment.
+	run func(env []string, name string, args ...string) (string, error)
+	// runTerm runs a command on the user's terminal, which it can ask them
+	// things on, as sudo asks for a password.
+	runTerm func(name string, args ...string) error
 }
 
 // State is what Status finds.
@@ -72,6 +91,9 @@ type State struct {
 	// to their logout, as lingering is off for them (`loginctl enable-linger`
 	// turns it on). Linux only: always false elsewhere.
 	LingerOff bool
+	// Unreachable says why the service manager can't be reached, empty when it
+	// can: on Linux, a user with no systemd running for them. Linux only.
+	Unreachable string
 	// PID is the process id of the server the service manager runs, 0 when it
 	// runs none (or doesn't track one).
 	PID int
@@ -111,14 +133,19 @@ func newService(exe string, p config.Paths, environ []string, home, configDir st
 	}
 
 	return &Service{
-		Name:      name,
-		Exe:       exe,
-		Paths:     p,
-		Env:       pinnedEnv(p, isDefault, environ),
-		home:      home,
-		configDir: configDir,
-		lingerDir: "/var/lib/systemd/linger",
-		run:       run,
+		Name:        name,
+		Exe:         exe,
+		Paths:       p,
+		Env:         pinnedEnv(p, isDefault, environ),
+		home:        home,
+		configDir:   configDir,
+		lingerDir:   "/var/lib/systemd/linger",
+		environ:     environ,
+		uid:         os.Geteuid(),
+		runtimeBase: "/run/user",
+		systemdDir:  "/run/systemd/system",
+		run:         run,
+		runTerm:     runTerm,
 	}, nil
 }
 
@@ -219,14 +246,17 @@ func fileState(path, content string) (installed, current bool) {
 // never returns for an agent whose program is gone.
 var runTimeout = 15 * time.Second
 
-// run runs a command and returns its combined output, trimmed, with the
-// output folded into the error when it fails, or when it takes longer than
-// runTimeout, when it is killed.
-func run(name string, args ...string) (string, error) {
+// run runs a command, with env as its environment unless that is nil, and
+// returns its combined output, trimmed, with the output folded into the error
+// when it fails, or when it takes longer than runTimeout, when it is killed.
+func run(env []string, name string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
 	defer cancel()
 
-	out, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Env = env
+
+	out, err := cmd.CombinedOutput()
 	s := strings.TrimSpace(string(out))
 
 	if ctx.Err() != nil {
@@ -242,4 +272,16 @@ func run(name string, args ...string) (string, error) {
 	}
 
 	return s, nil
+}
+
+// runTerm runs a command on this process's terminal, for as long as it takes,
+// saying first what it runs: what it asks there, as sudo asks for a password,
+// doesn't say.
+func runTerm(name string, args ...string) error {
+	_, _ = fmt.Fprintln(os.Stdout, "Running "+strings.Join(append([]string{name}, args...), " "))
+
+	cmd := exec.Command(name, args...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+
+	return cmd.Run()
 }

@@ -17,6 +17,9 @@ type Service interface {
 	Run(a service.Action) ([]string, error)
 	// Manager names the service manager the service is kept by.
 	Manager() string
+	// InstallAsks reports whether installing puts a question to the user
+	// first, which only the terminal can (see ActionServiceInstall).
+	InstallAsks() bool
 }
 
 // WithService gives the menu the login service /service manages. Without one,
@@ -95,8 +98,17 @@ func (m *Model) showService() {
 }
 
 // selectService runs the picked action in the background, on a screen that
-// shows its outcome once it is done.
+// shows its outcome once it is done — but an install that asks the user
+// something first, as `tm service install` does, quits the menu for app.Run to
+// install on the terminal (see ActionServiceInstall).
 func (m Model) selectService(a service.Action) (tea.Model, tea.Cmd) {
+	if a == service.ActionInstall && m.svc.InstallAsks() {
+		m.result = Result{Action: ActionServiceInstall}
+		m.quit = true
+
+		return m, tea.Quit
+	}
+
 	m.mode = modeService
 	m.serviceAction = a
 	m.serviceLines = nil

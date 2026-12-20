@@ -16,9 +16,12 @@ type fakeService struct {
 	state service.State
 	ran   []service.Action
 	err   error
+	asks  bool
 }
 
 func (f *fakeService) Status() (service.State, error) { return f.state, nil }
+
+func (f *fakeService) InstallAsks() bool { return f.asks }
 
 func (f *fakeService) Manager() string { return "launchd" }
 
@@ -130,4 +133,24 @@ func TestModelServiceNone(t *testing.T) {
 	m := openService(t, nil)
 	g.Eq(m.pickFor, pickMenu)
 	g.Has(m.status, "no login service")
+}
+
+// An install that asks the user something first leaves it to the terminal:
+// the menu quits for app.Run to install there. The other actions don't ask,
+// and run behind the menu as ever.
+func TestModelServiceInstallAsks(t *testing.T) {
+	g := got.T(t)
+	svc := &fakeService{asks: true}
+
+	_ = pickedService(g, openService(t, svc)) // status
+	g.Eq(svc.ran, []service.Action{service.ActionStatus})
+
+	m := send(openService(t, svc), keyDownMsg) // install
+	next, cmd := m.Update(keyEnterMsg)
+	m = next.(Model)
+
+	g.True(m.quit)
+	g.Eq(m.Result().Action, ActionServiceInstall)
+	g.Len(svc.ran, 1)
+	g.NotNil(cmd)
 }

@@ -162,9 +162,19 @@ what the system has:
   `tm service install` again after moving tm, or to pick up changes; `tm service` says when it is
   out of date.
 - A service is per `TM_HOME`: another home's is named `tm-<hash>` instead of `tm`.
-- On Linux, a user's systemd runs from login to logout. To start the server at boot, before you
-  log in, and keep it after you log out, run `loginctl enable-linger`; `tm service` says when
-  lingering is off.
+- On Linux, a user's systemd runs from login to logout, unless lingering is on for them: then from
+  boot to shutdown, and the server with it. Where lingering is off, `tm service install` asks
+  whether to turn it on. It runs `loginctl enable-linger <user>`, which logind lets many a user do
+  for themselves, and where it refuses, `sudo loginctl enable-linger <user>`. With no terminal to
+  ask on, it says to run it instead; `tm service` says when lingering is off. The menu's
+  `/service` install asks the same: it steps aside for the install to ask on the terminal, as
+  `tm service install` does — over a session, on the alternate screen, which leaves the session's
+  screen as it was — then reopens. Ctrl-C at the question stops the install.
+- A shell `su` or `sudo` started as another user is no login session: that user may have no
+  systemd running at all, and the shell keeps `$XDG_RUNTIME_DIR` from the user who ran `su`, whose
+  systemd refuses anyone else. `tm` reaches the user's own systemd in `/run/user/<uid>` whatever
+  `$XDG_RUNTIME_DIR` says. Where none runs, the service can't be installed until lingering is on,
+  which starts it: `tm service install` asks to turn it on, as above, and goes on once it runs.
 - The service only starts the server; the server is the same as one `tm` started. On macOS and
   Linux, stopping the service (`systemctl --user stop tm`, uninstalling it) ends the server the way
   a crash does, so the sessions keep running and a new server takes over. `tm server --stop` stops

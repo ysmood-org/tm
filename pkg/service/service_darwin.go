@@ -20,6 +20,9 @@ func (s *Service) Where() string {
 // domain is the launchd domain of the user's login session, where agents run.
 func domain() string { return "gui/" + strconv.Itoa(os.Getuid()) }
 
+// launchctl runs launchctl.
+func (s *Service) launchctl(args ...string) (string, error) { return s.run(nil, "launchctl", args...) }
+
 // target is the service in its launchd domain.
 func (s *Service) target() string { return domain() + "/" + s.launchdLabel() }
 
@@ -34,7 +37,7 @@ func (s *Service) Install() error {
 			return nil
 		}
 
-		_, err := s.run("launchctl", "kickstart", s.target())
+		_, err := s.launchctl("kickstart", s.target())
 
 		return err
 	}
@@ -44,7 +47,7 @@ func (s *Service) Install() error {
 	}
 
 	if loaded {
-		if _, err := s.run("launchctl", "bootout", s.target()); err != nil {
+		if _, err := s.launchctl("bootout", s.target()); err != nil {
 			return err
 		}
 	}
@@ -78,7 +81,7 @@ func (s *Service) Start() error {
 			return s.Install()
 		}
 
-		if _, err := s.run("launchctl", "kickstart", s.target()); err == nil {
+		if _, err := s.launchctl("kickstart", s.target()); err == nil {
 			return nil
 		}
 	}
@@ -86,14 +89,14 @@ func (s *Service) Start() error {
 	path, content := s.jobFile(), s.jobPlist()
 	_, current := fileState(path, content)
 
-	out, err := s.run("launchctl", "print", s.jobTarget())
+	out, err := s.launchctl("print", s.jobTarget())
 	loaded := err == nil
 
 	switch {
 	case loaded && pidLine.MatchString(out):
 		return nil
 	case loaded && current:
-		_, err := s.run("launchctl", "kickstart", s.jobTarget())
+		_, err := s.launchctl("kickstart", s.jobTarget())
 
 		return err
 	case !current:
@@ -103,14 +106,14 @@ func (s *Service) Start() error {
 	}
 
 	if loaded {
-		if _, err := s.run("launchctl", "bootout", s.jobTarget()); err != nil {
+		if _, err := s.launchctl("bootout", s.jobTarget()); err != nil {
 			return err
 		}
 
 		return s.bootstrap(path)
 	}
 
-	_, err = s.run("launchctl", "bootstrap", domain(), path)
+	_, err = s.launchctl("bootstrap", domain(), path)
 
 	return err
 }
@@ -124,7 +127,7 @@ func (s *Service) bootstrap(file string) error {
 	deadline := time.Now().Add(bootstrapTimeout)
 
 	for {
-		_, err := s.run("launchctl", "bootstrap", domain(), file)
+		_, err := s.launchctl("bootstrap", domain(), file)
 		if err == nil || time.Now().After(deadline) {
 			return err
 		}
@@ -139,7 +142,7 @@ func (s *Service) Uninstall() (bool, error) {
 	loaded := s.loaded()
 
 	if loaded {
-		if _, err := s.run("launchctl", "bootout", s.target()); err != nil {
+		if _, err := s.launchctl("bootout", s.target()); err != nil {
 			return true, err
 		}
 	}
@@ -157,7 +160,7 @@ func (s *Service) Status() (State, error) {
 	st := State{Running: s.running()}
 	st.Installed, st.Current = fileState(s.Where(), s.launchdPlist())
 
-	if out, err := s.run("launchctl", "print", s.target()); err == nil {
+	if out, err := s.launchctl("print", s.target()); err == nil {
 		st.Loaded = true
 
 		if m := pidLine.FindStringSubmatch(out); m != nil {
@@ -187,7 +190,7 @@ var pidLine = regexp.MustCompile(`(?m)^\s*pid = (\d+)$`)
 
 // loaded reports whether launchd has the agent.
 func (s *Service) loaded() bool {
-	_, err := s.run("launchctl", "print", s.target())
+	_, err := s.launchctl("print", s.target())
 
 	return err == nil
 }
