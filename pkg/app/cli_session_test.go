@@ -33,13 +33,23 @@ const (
 func (e *tmEnv) tmFails(args ...string) (string, int) {
 	e.Helper()
 
+	return e.tmFailsWith("", args...)
+}
+
+// tmFailsWith is tmFails with input for tm to read from stdin.
+func (e *tmEnv) tmFailsWith(input string, args ...string) (string, int) {
+	e.Helper()
+
 	cmd := exec.Command(e.bin, args...)
 	cmd.Env = e.env
+	cmd.Stdin = strings.NewReader(input)
 	out, err := cmd.CombinedOutput()
 
 	var exit *exec.ExitError
 
-	e.Desc("%q: %s", args, out).True(errors.As(err, &exit))
+	if !errors.As(err, &exit) {
+		e.Fatalf("%.200q was not refused (%v): %s", args, err, out)
+	}
 
 	return string(out), exit.ExitCode()
 }

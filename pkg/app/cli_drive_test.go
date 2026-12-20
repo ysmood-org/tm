@@ -149,13 +149,18 @@ func TestSendRefusals(t *testing.T) {
 		{[]string{cliSession, cliSend}, "tm session send takes <session> [text...]"},
 		{[]string{cliSession, cliSend, sessA}, "nothing to type"},
 		{[]string{cliSession, cliSend, sessA, "x", "--timeout", "0s"}, "--timeout takes how long to wait"},
-		{[]string{cliSession, cliSend, sessA, strings.Repeat("x", proto.MaxDriveText+1)}, "too much text to type at once"},
 		{[]string{cliSession, cliSend, "nope", "x"}, `no session "nope"`},
 	} {
 		said, code := e.tmFails(c.args...)
 		e.Desc("%.80q: %s", c.args, said).Eq(code, 2)
 		e.Has(said, c.says)
 	}
+
+	// More text than a request holds. From stdin: Linux takes no argument
+	// that long.
+	said, code := e.tmFailsWith(strings.Repeat("x", proto.MaxDriveText+1), cliSession, cliSend, sessA)
+	e.Eq(code, 2)
+	e.Has(said, "too much text to type at once")
 
 	// Run in the session itself, it would type into the program that ran it.
 	cmd := exec.Command(e.bin, cliSession, cliSend, sessA, "x")
@@ -168,8 +173,8 @@ func TestSendRefusals(t *testing.T) {
 	e.tmRun(cliSession, cliSend, sessA, cliEnter, "sleep 300")
 
 	start := time.Now()
-	said, code := e.tmFails(cliSession, cliSend, sessA, "--timeout", "1s",
-		strings.Repeat(strings.Repeat("x", 63)+"\n", 1024))
+	said, code = e.tmFailsWith(strings.Repeat(strings.Repeat("x", 63)+"\n", 1024),
+		cliSession, cliSend, sessA, "--timeout", "1s")
 	e.Eq(code, 124)
 	e.Has(said, "timed out after 1s")
 	e.Lt(time.Since(start), 10*time.Second)
