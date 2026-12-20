@@ -53,6 +53,24 @@ func (e *tmEnv) stateOf(id string) string {
 	return "missing"
 }
 
+// connect adds the namespace shared at addr with /connect, from the open menu,
+// and switches to it when asked whether to: the second row, under staying.
+func (tm *term) connect(addr string) {
+	tm.Helper()
+
+	mark := tm.mark()
+	tm.write("/connect" + keyEnter)
+	tm.mustFrom(mark, "Connect to address")
+
+	mark = tm.mark()
+	tm.write(addr + keyEnter)
+	tm.mustFromRemote(mark, "connected to")
+	tm.mustFrom(mark, "switch to it")
+
+	tm.send(keyDown)
+	tm.write(keyEnter)
+}
+
 // A namespace shared on one machine is added on another with /connect, and
 // works in its menu like a local one: its session is listed, attached to, and
 // typed into.
@@ -63,12 +81,7 @@ func TestConnectRemoteNamespace(t *testing.T) {
 	tm.must(menuRow)
 
 	mark := tm.mark()
-	tm.write("/connect" + keyEnter)
-	tm.mustFrom(mark, "Connect to address")
-
-	mark = tm.mark()
-	tm.write(addr + keyEnter)
-	tm.mustFromRemote(mark, "connected to")
+	tm.connect(addr)
 	tm.mustFromRemote(mark, "aaa") // the remote session, listed once its list arrives
 
 	tm.enter("aaa")
@@ -96,18 +109,12 @@ func TestExitRemoteSession(t *testing.T) {
 	tm := b.start()
 	tm.must(menuRow)
 
-	mark := tm.mark()
-	tm.write("/connect" + keyEnter)
-	tm.mustFrom(mark, "Connect to address")
-
-	mark = tm.mark()
-	tm.write(addr + keyEnter)
-	tm.mustFromRemote(mark, "connected to")
+	tm.connect(addr)
 
 	tm.enterRemote("aaa")
 	tm.run("REMOTE")
 
-	mark = tm.mark()
+	mark := tm.mark()
 	tm.write("exit" + keyEnter)
 	tm.mustFrom(mark, exitedSess)
 	tm.mustFrom(mark, menuRow)

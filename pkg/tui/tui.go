@@ -288,6 +288,7 @@ const (
 	pickCopyOverwrite
 	pickForwardWay
 	pickForwardTarget
+	pickUseConnected
 )
 
 // emptyName is what a prompt for a name says when nothing was typed.
@@ -430,8 +431,10 @@ type Model struct {
 	serviceLines  []string
 	serviceBusy   bool
 
-	// connecting is set while a /connect runs (see connect).
+	// connecting is set while a /connect runs (see connect). joined is the
+	// namespace it added, while the menu asks whether to use it.
 	connecting bool
+	joined     proto.Namespace
 
 	// upgrader is what /self-upgrade installs the latest release with, nil when this
 	// tm can't (see WithUpgrader). upgradeLines is what the upgrade screen
@@ -1425,7 +1428,7 @@ func (m Model) selectPicked(it pickerItem) (tea.Model, tea.Cmd) {
 		}
 	case pickNewSessionDir, pickCopyWay, pickCopySource, pickCopyDest, pickCopyOverwrite,
 		pickPassTo, pickPassNamespaces, pickForwardWay, pickForwardTarget,
-		pickExportFormat, pickExportDest, pickExportOverwrite:
+		pickExportFormat, pickExportDest, pickExportOverwrite, pickUseConnected:
 		return m.selectStep(it.payload)
 	case pickRenameNamespace:
 		if p, ok := it.payload.(nsPayload); ok {
@@ -1438,9 +1441,15 @@ func (m Model) selectPicked(it pickerItem) (tea.Model, tea.Cmd) {
 }
 
 // selectStep takes the row picked in a step of /new-session, /copy,
-// /forward-port, /pass-namespaces or /export-history, and opens the next.
+// /forward-port, /pass-namespaces, /export-history or /connect, and opens the
+// next.
 func (m Model) selectStep(payload any) (tea.Model, tea.Cmd) {
 	switch m.pickFor {
+	case pickUseConnected:
+		use, _ := payload.(bool)
+		m.useConnected(use)
+
+		return m, nil
 	case pickNewSessionDir:
 		return m.selectNewSessionDir(payload)
 	case pickPassTo, pickPassNamespaces:
@@ -1475,7 +1484,7 @@ func (m Model) selectSession(p sessPayload) (tea.Model, tea.Cmd) {
 	case pickMenu, pickUseNamespace, pickDropNamespace, pickRenameNamespace, pickShare, pickService,
 		pickPassTo, pickPassNamespaces, pickForwardWay, pickForwardTarget,
 		pickExportFormat, pickExportDest, pickExportOverwrite,
-		pickNewSessionDir, pickCopyWay, pickCopySource, pickCopyDest, pickCopyOverwrite:
+		pickNewSessionDir, pickCopyWay, pickCopySource, pickCopyDest, pickCopyOverwrite, pickUseConnected:
 		// Not session choosers; selectPicked never routes them here.
 	}
 
@@ -1830,6 +1839,8 @@ func (m *Model) pickBack() {
 		m.showMenu()
 	case pickForwardTarget:
 		m.showForwardWays()
+	case pickUseConnected:
+		m.useConnected(false) // esc stays, as the default does
 	case pickMenu, pickRenameSession, pickKillSession, pickClearHistory, pickHistory, pickExportHistory,
 		pickUseNamespace, pickDropNamespace, pickRenameNamespace, pickShare, pickService, pickNewSessionDir,
 		pickCopyWay, pickForwardWay:
@@ -1988,9 +1999,10 @@ func (m Model) connect(addr string) (tea.Model, tea.Cmd) {
 	}
 }
 
-// onConnectDone switches to the namespace /connect added. A refused address
-// leaves the prompt open with the reason in the header; either way, a user
-// who left the prompt meanwhile just sees the outcome in the header.
+// onConnectDone asks whether to switch to the namespace /connect added. A
+// refused address leaves the prompt open with the reason in the header; either
+// way, a user who left the prompt meanwhile just sees the outcome in the
+// header, in the namespace they were in.
 func (m Model) onConnectDone(msg connectDone) (tea.Model, tea.Cmd) {
 	m.connecting = false
 
@@ -2000,16 +2012,14 @@ func (m Model) onConnectDone(msg connectDone) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	if m.mode == modeInput && m.inputPurpose == inputConnect {
-		m.useNamespace(msg.ns.ID)
-		m.showMenu()
-	} else {
-		m.namespaces()
-	}
+	m.joined = msg.ns
+	m.namespaces()
+	m.status = m.connectedStatus()
 
-	m.status = "connected to " + m.nsLabel(msg.ns.ID)
-	if msg.ns.Remote != nil {
-		m.status += " on " + msg.ns.Remote.Host
+	if m.mode == modeInput && m.inputPurpose == inputConnect {
+		m.askUseConnected()
+
+		return m, nil
 	}
 
 	if m.mode == modePick && m.pickFor == pickMenu {
@@ -2017,6 +2027,37 @@ func (m Model) onConnectDone(msg connectDone) (tea.Model, tea.Cmd) {
 	}
 
 	return m, nil
+}
+
+// askUseConnected opens /connect's last step: whether to switch to the
+// namespace it added. Staying is on top, so enter takes it, as esc does.
+func (m *Model) askUseConnected() {
+	m.openPicker(pickUseConnected, "Use "+m.nsLabel(m.joined.ID)+"?", []pickerItem{
+		{label: "no", desc: "stay in " + m.nsLabel(m.ns), brief: true, payload: false},
+		{label: "yes", desc: "switch to it", brief: true, payload: true},
+	})
+}
+
+// useConnected answers askUseConnected: it switches to the namespace /connect
+// added when use is set, and goes back to the menu, which says what was
+// connected to either way.
+func (m *Model) useConnected(use bool) {
+	if use {
+		m.useNamespace(m.joined.ID)
+	}
+
+	m.showMenu()
+	m.status = m.connectedStatus()
+}
+
+// connectedStatus says which namespace /connect added, and on which machine.
+func (m *Model) connectedStatus() string {
+	s := "connected to " + m.nsLabel(m.joined.ID)
+	if m.joined.Remote != nil {
+		s += " on " + m.joined.Remote.Host
+	}
+
+	return s
 }
 
 // renameNamespace renames the namespace picked in the /rename-namespace chooser.

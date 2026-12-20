@@ -1319,25 +1319,52 @@ func TestModelShareNamespace(t *testing.T) {
 	g.Has(all.status, "pick a namespace")
 }
 
-// /connect takes a pasted address and switches to the namespace it adds.
+// /connect takes a pasted address, adds the namespace, then asks whether to
+// switch to it: by default, or on esc, it stays in the namespace in use.
 func TestModelConnect(t *testing.T) {
 	g := got.T(t)
 
-	m := send(typeStr(New(newAPI(newStore(g, t))), "/connect"), keyEnterMsg)
-	g.Eq(m.mode, modeInput)
+	connect := func() Model {
+		g.Helper()
 
-	m = send(m, keyEnterMsg) // nothing pasted: the prompt stays
-	g.Eq(m.mode, modeInput)
+		m := send(typeStr(New(newAPI(newStore(g, t))), "/connect"), keyEnterMsg)
+		g.Eq(m.mode, modeInput)
 
-	// Connecting runs in the background, the prompt saying so meanwhile.
-	next, cmd := typeStr(m, "addr").Update(keyEnterMsg)
-	m = next.(Model)
-	g.Eq(m.mode, modeInput)
-	g.Eq(m.status, "connecting...")
-	g.NotNil(cmd)
+		m = send(m, keyEnterMsg) // nothing pasted: the prompt stays
+		g.Eq(m.mode, modeInput)
 
-	m = send(m, cmd())
-	g.Eq(m.mode, modePick)
+		// Connecting runs in the background, the prompt saying so meanwhile.
+		next, cmd := typeStr(m, "addr").Update(keyEnterMsg)
+		m = next.(Model)
+		g.Eq(m.mode, modeInput)
+		g.Eq(m.status, "connecting...")
+		g.NotNil(cmd)
+
+		m = send(m, cmd())
+		g.Eq(m.pickFor, pickUseConnected)
+		g.Eq(m.ns, nsDefault)
+		g.Has(m.status, "connected to")
+		g.Has(m.status, devbox)
+		g.Has(m.pick.input.Prompt, "Use ")
+
+		return m
+	}
+
+	// The default, on top, stays.
+	m := send(connect(), keyEnterMsg)
+	g.Eq(m.pickFor, pickMenu)
+	g.Eq(m.ns, nsDefault)
+	g.Has(m.status, "connected to")
+
+	// So does esc.
+	m = send(connect(), keyEscMsg)
+	g.Eq(m.pickFor, pickMenu)
+	g.Eq(m.ns, nsDefault)
+	g.Has(m.status, "connected to")
+
+	// The other row switches to it.
+	m = send(send(connect(), keyDownMsg), keyEnterMsg)
+	g.Eq(m.pickFor, pickMenu)
 	g.Eq(m.ns, nsFar)
 	g.Has(m.status, "connected to")
 	g.Has(m.status, devbox)
