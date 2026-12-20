@@ -14,6 +14,10 @@ const (
 	flagJSON      = "json"
 )
 
+// cmdList is the command of a group that lists what the group is about, which is also
+// what the group does alone.
+const cmdList = "list"
+
 // How a command's usage names the session, and the namespace, it takes.
 const (
 	argSession   = "<session>"
@@ -47,7 +51,7 @@ func sessionCommands() *cli.Command {
 		Action: action("session", sessionList),
 		Commands: []*cli.Command{
 			{
-				Name:   "list",
+				Name:   cmdList,
 				Usage:  "list the sessions",
 				Flags:  []cli.Flag{listNamespace(), jsonFlag()},
 				Action: action("session list", sessionList),
@@ -156,7 +160,7 @@ func namespaceCommands() *cli.Command {
 		Action: action("namespace", list),
 		Commands: []*cli.Command{
 			{
-				Name:   "list",
+				Name:   cmdList,
 				Usage:  "list the namespaces, this machine's and those connected from others",
 				Flags:  []cli.Flag{jsonFlag()},
 				Action: action("namespace list", list),
@@ -182,6 +186,78 @@ func namespaceCommands() *cli.Command {
 					"one. A namespace connected from another machine is only forgotten here.",
 				ArgsUsage: argNamespace,
 				Action:    takes(func(_ *cli.Command, args []string) error { return app.NamespaceDrop(args[0]) }),
+			},
+		},
+	}
+}
+
+// copyCommand is `tm copy`.
+func copyCommand() *cli.Command {
+	const replace, as = "replace", "as"
+
+	return &cli.Command{
+		Name:  "copy",
+		Usage: "copy a file or a folder to or from another machine",
+		Description: "One of <from> and <to-directory> is on the machine of a namespace connected from it,\n" +
+			"written <namespace>:<path> as scp writes it; a path that doesn't start at the root\n" +
+			"starts at the home directory there. The item goes into the directory under its own\n" +
+			"name. How far the copy is shows on stderr, and Ctrl-C stops it.\n\n" +
+			"   tm copy notes.txt devbox:work\n" +
+			"   tm copy devbox:/var/log/app . --as app-logs",
+		ArgsUsage: "<from> <to-directory>",
+		Flags: []cli.Flag{
+			&cli.StringFlag{Name: as, Usage: "call it `NAME` where it goes"},
+			&cli.BoolFlag{Name: replace, Usage: "replace what is called that there already"},
+		},
+		Action: takes(func(cmd *cli.Command, args []string) error {
+			return app.CopyCommand(app.CopyArgs{From: args[0], To: args[1], As: cmd.String(as), Replace: cmd.Bool(replace)})
+		}),
+	}
+}
+
+// portCommands is `tm port ...`.
+func portCommands() *cli.Command {
+	const listen, reverse, name = "listen", "reverse", "name"
+
+	list := takes(func(cmd *cli.Command, args []string) error {
+		return app.PortList(append(args, "")[0], cmd.Bool(flagJSON))
+	})
+
+	return &cli.Command{
+		Name:      "port",
+		Usage:     "forward a port to or from another machine",
+		ArgsUsage: "[" + argNamespace + "]",
+		Action:    list,
+		Commands: []*cli.Command{
+			{
+				Name:      cmdList,
+				Usage:     "list the ports something listens on, here or at a namespace's machine",
+				ArgsUsage: "[" + argNamespace + "]",
+				Flags:     []cli.Flag{jsonFlag()},
+				Action:    list,
+			},
+			{
+				Name:  "forward",
+				Usage: "forward a port and print the id of the session that does",
+				Description: "<target> is a port, or a host and a port, reached from the machine of <namespace>:\n" +
+					"the port is listened on here, as ssh -L has it. --reverse has that machine listen,\n" +
+					"and this one reach the target, as ssh -R. What forwards is a session: `tm session\n" +
+					"read` says whether it could listen, and `tm session kill` ends it.",
+				ArgsUsage: argNamespace + " <target>",
+				Flags: []cli.Flag{
+					&cli.StringFlag{
+						Name:  listen,
+						Usage: "listen on `ADDR`: 8080, :8080 for every address, or 10.0.0.5:8080 (default: the target's port)",
+					},
+					&cli.BoolFlag{Name: reverse, Usage: "listen on the other machine, and reach the target from this one"},
+					&cli.StringFlag{Name: name, Usage: "the session's `NAME`"},
+				},
+				Action: takes(func(cmd *cli.Command, args []string) error {
+					return app.PortForward(app.ForwardArgs{
+						NS: args[0], Target: args[1], Listen: cmd.String(listen),
+						Reverse: cmd.Bool(reverse), Name: cmd.String(name),
+					})
+				}),
 			},
 		},
 	}

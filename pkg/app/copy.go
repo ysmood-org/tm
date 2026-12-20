@@ -3,8 +3,11 @@ package app
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -48,7 +51,7 @@ func onLine(over, name string, doing func(name, progress string) string, run fun
 
 	// Said at once: counting what a large folder holds, and reaching the
 	// other machine, both come before the first byte.
-	line := &copyLine{name: name, width: width, doing: doing}
+	line := &copyLine{name: name, width: width, doing: doing, out: os.Stdout}
 	line.draw(doing(name, "..."))
 
 	notice := run(line)
@@ -167,19 +170,28 @@ func copyOver(
 // to and how much of it, or why it wasn't.
 func copyNotice(plan tui.Copy, stat proto.CopyStat, err error) string {
 	if err != nil {
-		reason := err.Error()
-
-		switch {
-		case errors.Is(err, errCopyStopped):
-			reason = "stopped"
-		case strings.Contains(reason, "unknown stream kind"):
-			// The other machine's tm is from before /copy.
-			reason = "the tm on " + plan.Label + " is too old to copy with: upgrade it"
-		}
-
-		return attach.CopyFailedNotice(plan.Name, reason)
+		return attach.CopyFailedNotice(plan.Name, copyFailure(plan, err))
 	}
 
+	return attach.CopiedNotice(plan.Name, copyDetail(plan, stat))
+}
+
+// copyFailure is why a copy came to nothing, in words.
+func copyFailure(plan tui.Copy, err error) string {
+	switch {
+	case errors.Is(err, errCopyStopped):
+		return "stopped"
+	case strings.Contains(err.Error(), "unknown stream kind"):
+		// The other machine's tm is from before /copy.
+		return "the tm on " + plan.Label + " is too old to copy with: upgrade it"
+	}
+
+	return err.Error()
+}
+
+// copyDetail is what a copy that went through did: how much went where, and
+// what it left out.
+func copyDetail(plan tui.Copy, stat proto.CopyStat) string {
 	// How much comes first: it is what a glance at the line is for, before a
 	// long path or machine name.
 	noun := " files, "
@@ -203,7 +215,7 @@ func copyNotice(plan tui.Copy, stat proto.CopyStat, err error) string {
 		}
 	}
 
-	return attach.CopiedNotice(plan.Name, detail)
+	return detail
 }
 
 // copyLine is the terminal line a copy draws itself on: how far it is while
@@ -215,6 +227,9 @@ type copyLine struct {
 	name  string
 	width int
 	doing func(name, progress string) string
+	// out is the terminal the line is drawn on; with none nothing is drawn,
+	// for a copy nobody watches.
+	out io.Writer
 
 	mu   sync.Mutex
 	last time.Time
@@ -258,6 +273,10 @@ func (l *copyLine) wrap(text string) []string {
 // draw redraws the line as text, from the first of the rows it took last
 // time.
 func (l *copyLine) draw(text string) {
+	if l.out == nil {
+		return
+	}
+
 	var b strings.Builder
 
 	b.WriteString("\r")
@@ -272,7 +291,7 @@ func (l *copyLine) draw(text string) {
 
 	b.WriteString("\x1b[J" + strings.Join(rows, "\r\n"))
 
-	_, _ = os.Stdout.WriteString(b.String())
+	_, _ = io.WriteString(l.out, b.String())
 }
 
 // end leaves the line as notice, for good.
@@ -281,4 +300,152 @@ func (l *copyLine) end(notice string) {
 	defer l.mu.Unlock()
 
 	l.draw(notice)
+}
+
+// CopyArgs is what `tm copy` was asked for.
+type CopyArgs struct {
+	// From is the file or folder to copy and To the directory it goes into.
+	// One of the two is on another machine, written <namespace>:<path>.
+	From, To string
+	// As is what the item is called where it goes, when not what it is called
+	// where it comes from, and Replace lets it take the place of what is
+	// called that there already.
+	As      string
+	Replace bool
+}
+
+// CopyCommand is `tm copy`: a file or a folder copied to or from the machine
+// of a namespace connected from it, as the menu's /copy copies one. How far
+// it is shows on stderr, when that is a terminal, and Ctrl-C stops it.
+func CopyCommand(o CopyArgs) error {
+	fromNS, fromPath, fromFar := farPath(o.From)
+	toNS, toPath, toFar := farPath(o.To)
+
+	if fromFar == toFar {
+		return usagef("one of the two is on another machine, written <namespace>:<path>: %s, %s", o.From, o.To)
+	}
+
+	plan := tui.Copy{Upload: toFar, Name: o.As, Overwrite: o.Replace}
+	nsVal := fromNS
+
+	var err error
+
+	if plan.Upload {
+		nsVal, plan.Dir = toNS, farAbs(toPath)
+
+		if plan.Src, err = filepath.Abs(o.From); err != nil {
+			return err
+		}
+	} else {
+		plan.Src = farAbs(fromPath)
+
+		if plan.Dir, err = filepath.Abs(o.To); err != nil {
+			return err
+		}
+	}
+
+	if plan.Name == "" {
+		plan.Name = lastElem(plan.Src)
+	}
+
+	return command(func(c *client.Client) error {
+		ns, err := namespaceNamed(c, nsVal)
+		if err != nil {
+			return err
+		}
+
+		if !ns.IsRemote() {
+			return usagef("namespace %s is this machine's: a copy goes to or from another", ns.Name)
+		}
+
+		if err := reach(c, ns); err != nil {
+			return err
+		}
+
+		plan.NS, plan.Label = ns.ID, ns.Name
+
+		return copyWatched(c, plan)
+	})
+}
+
+// copyWatched carries plan out, drawing how far it is on stderr when someone
+// can see it there, and leaving what came of it on that line. What a copy
+// left out is said whoever watches.
+func copyWatched(c *client.Client, plan tui.Copy) error {
+	line := &copyLine{name: plan.Name, doing: copyingLine}
+
+	if term.IsTerminal(os.Stderr.Fd()) {
+		line.out = os.Stderr
+
+		if line.width, _, _ = term.GetSize(os.Stderr.Fd()); line.width <= 0 {
+			line.width = 80
+		}
+
+		line.draw(copyingLine(plan.Name, "..."))
+	}
+
+	stat, err := runCopy(c, plan, line)
+	if err != nil {
+		line.end("")
+
+		return errors.New(copyFailure(plan, err))
+	}
+
+	done := "copied " + plan.Name + " " + copyDetail(plan, stat)
+
+	switch {
+	case line.out != nil:
+		line.end(done)
+
+		_, _ = io.WriteString(os.Stderr, "\n")
+	case len(stat.Skipped) > 0:
+		_, _ = io.WriteString(os.Stderr, done+"\n")
+	}
+
+	return nil
+}
+
+// copyingLine is the line of a `tm copy` under way.
+func copyingLine(name, progress string) string {
+	return "copying " + name + " " + progress
+}
+
+// farPath takes a side of a copy apart: one on another machine is written
+// <namespace>:<path>, as scp writes it, so what comes before the colon holds
+// no slash — "./a:b" is a file of this machine — and is no drive letter of
+// Windows.
+func farPath(arg string) (ns, path string, far bool) {
+	ns, path, far = strings.Cut(arg, ":")
+	if !far || ns == "" || strings.ContainsAny(ns, `/\`) || (runtime.GOOS == "windows" && len(ns) == 1) {
+		return "", arg, false
+	}
+
+	return ns, path, true
+}
+
+// farAbs is path on the other machine as that machine takes it: absolute, or
+// from the home directory there, which is where a path that isn't starts.
+func farAbs(path string) string {
+	switch {
+	case path == "", path == "~":
+		return "~"
+	case strings.HasPrefix(path, "/"), strings.HasPrefix(path, "~/"), winAbs(path):
+		return path
+	}
+
+	return "~/" + path
+}
+
+// winAbs reports whether path is an absolute path of a Windows machine: one
+// that starts at a drive, or at a share.
+func winAbs(path string) bool {
+	return strings.HasPrefix(path, `\\`) || (len(path) > 2 && path[1] == ':' && (path[2] == '\\' || path[2] == '/'))
+}
+
+// lastElem is what the item at path is called, on whichever machine: the
+// last element of the path, after either kind of slash.
+func lastElem(path string) string {
+	path = strings.TrimRight(path, `/\`)
+
+	return path[strings.LastIndexAny(path, `/\`)+1:]
 }

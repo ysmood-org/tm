@@ -24,6 +24,8 @@ const (
 
 	sessA = "aaa"
 	sessB = "bbb"
+	// site is what the tests rename a session to.
+	site = "site"
 )
 
 // tmFails runs tm with args, which it must refuse, and returns what it said and
@@ -164,22 +166,22 @@ func TestSessionRenameClearKill(t *testing.T) {
 	work := e.namespace("work")
 	e.spawn(sessA, "abcdef")
 
-	e.tmRun(cliSession, "rename", sessA, "web")
+	e.tmRun(cliSession, "rename", sessA, site)
 
 	sess, err := c.Session(e.ns, sessA)
 	e.E(err)
-	e.Eq(sess.Name, "web")
+	e.Eq(sess.Name, site)
 
 	// A name two sessions have is refused, with the labels that tell them apart.
-	_, err = c.CreateSession(proto.CreateSession{ID: "zzz111", NS: work, Name: "web", Shell: testShell})
+	_, err = c.CreateSession(proto.CreateSession{ID: "zzz111", NS: work, Name: site, Shell: testShell})
 	e.E(err)
 
-	said, code := e.tmFails(cliSession, "kill", "web")
+	said, code := e.tmFails(cliSession, "kill", site)
 	e.Eq(code, 2)
-	e.Has(said, "session web is ambiguous: web (aaa), web (zzz1)")
+	e.Has(said, "session site is ambiguous: site (aaa), site (zzz1)")
 
-	e.tmRun(cliSession, "kill", "web (zzz1)")
-	e.tmRun(cliSession, "kill", cliNS, e.ns, "web")
+	e.tmRun(cliSession, "kill", "site (zzz1)")
+	e.tmRun(cliSession, "kill", cliNS, e.ns, site)
 	e.tmRun(cliSession, "clear", "abcd")
 
 	list, err := c.Sessions(proto.AllNamespaces)

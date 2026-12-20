@@ -71,6 +71,8 @@ func root() *cli.Command {
 		Commands: []*cli.Command{
 			sessionCommands(),
 			namespaceCommands(),
+			copyCommand(),
+			portCommands(),
 			serverCommand(),
 			serviceCommand(),
 			{
@@ -205,13 +207,13 @@ func action(label string, run func(*cli.Command) error) cli.ActionFunc {
 	}
 }
 
-// takes is action for a command with arguments of its own, as many as its ArgsUsage
-// names: too few or too many are refused with what it takes.
+// takes is action for a command with arguments of its own, as its ArgsUsage names them:
+// too few or too many are refused with what it takes.
 func takes(run func(cmd *cli.Command, args []string) error) cli.ActionFunc {
 	return func(_ context.Context, cmd *cli.Command) error {
 		args := cmd.Args().Slice()
 
-		if len(args) != len(strings.Fields(cmd.ArgsUsage)) {
+		if least, most := arity(cmd.ArgsUsage); len(args) < least || (most >= 0 && len(args) > most) {
 			return usageError(fmt.Errorf("%s takes %s (see %s --help)", cmd.FullName(), cmd.ArgsUsage, cmd.FullName()))
 		}
 
@@ -221,4 +223,25 @@ func takes(run func(cmd *cli.Command, args []string) error) cli.ActionFunc {
 
 		return nil
 	}
+}
+
+// arity is how few and how many arguments a command whose usage is usage takes. An
+// argument in brackets may be left out, and one that ends in an ellipsis may be many, so
+// there is no most: -1.
+func arity(usage string) (least, most int) {
+	for arg := range strings.FieldsSeq(usage) {
+		if !strings.HasPrefix(arg, "[") {
+			least++
+		}
+
+		if most >= 0 {
+			most++
+		}
+
+		if strings.Contains(arg, "...") {
+			most = -1
+		}
+	}
+
+	return least, most
 }
