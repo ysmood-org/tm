@@ -14,8 +14,11 @@ const (
 	flagJSON      = "json"
 )
 
-// argSession is how a command's usage names the session it takes.
-const argSession = "<session>"
+// How a command's usage names the session, and the namespace, it takes.
+const (
+	argSession   = "<session>"
+	argNamespace = "<namespace>"
+)
 
 // namespaceFlag is -n: the namespace a command is about.
 func namespaceFlag(usage string) cli.Flag {
@@ -138,5 +141,48 @@ func sessionRead() *cli.Command {
 			return app.SessionRead(cmd.String(flagNamespace), args[0],
 				app.ReadSession{Lines: cmd.Int(lines), Color: cmd.Bool(color)})
 		}),
+	}
+}
+
+// namespaceCommands is `tm namespace ...`.
+func namespaceCommands() *cli.Command {
+	list := func(cmd *cli.Command) error { return app.NamespaceList(cmd.Bool(flagJSON)) }
+
+	return &cli.Command{
+		Name:  "namespace",
+		Usage: "list, make, rename and drop namespaces",
+		Description: "A <namespace> is named by its name, or the start of its id. Sessions are started in\n" +
+			"one with `tm session new -n`. Alone, it is list.",
+		Action: action("namespace", list),
+		Commands: []*cli.Command{
+			{
+				Name:   "list",
+				Usage:  "list the namespaces, this machine's and those connected from others",
+				Flags:  []cli.Flag{jsonFlag()},
+				Action: action("namespace list", list),
+			},
+			{
+				Name:      "new",
+				Usage:     "make a namespace and print its id",
+				ArgsUsage: "<name>",
+				Action:    takes(func(_ *cli.Command, args []string) error { return app.NamespaceNew(args[0]) }),
+			},
+			{
+				Name:      "rename",
+				Usage:     "rename a namespace; its sessions stay",
+				ArgsUsage: argNamespace + " <name>",
+				Action: takes(func(_ *cli.Command, args []string) error {
+					return app.NamespaceRename(args[0], args[1])
+				}),
+			},
+			{
+				Name:  "drop",
+				Usage: "drop a namespace; no session ends",
+				Description: "The sessions of a namespace of this machine move, still running, to the default\n" +
+					"one. A namespace connected from another machine is only forgotten here.",
+				ArgsUsage: argNamespace,
+				Action:    takes(func(_ *cli.Command, args []string) error { return app.NamespaceDrop(args[0]) }),
+			},
+		},
 	}
 }

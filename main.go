@@ -70,6 +70,7 @@ func root() *cli.Command {
 		},
 		Commands: []*cli.Command{
 			sessionCommands(),
+			namespaceCommands(),
 			serverCommand(),
 			serviceCommand(),
 			{
