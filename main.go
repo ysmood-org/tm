@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strings"
 
 	"github.com/urfave/cli/v3"
 	"github.com/ysmood/tm/pkg/app"
@@ -40,7 +41,7 @@ func main() {
 
 	fmt.Fprintln(os.Stderr, err)
 
-	if usage := (usageError{}); errors.As(err, &usage) {
+	if usage := (app.UsageError{}); errors.As(err, &usage) {
 		os.Exit(exitUsage)
 	}
 
@@ -48,7 +49,7 @@ func main() {
 }
 
 // usageError is an error in the arguments tm was run with, rather than in what it did.
-type usageError struct{ error }
+func usageError(err error) error { return app.UsageError{Err: err} }
 
 // root is the tm command: the menu when run alone, and the subcommands that take arguments.
 //
@@ -65,9 +66,10 @@ func root() *cli.Command {
 		Version: upgrade.Describe(),
 		Action:  action("", func(*cli.Command) error { return app.Run() }),
 		OnUsageError: func(_ context.Context, cmd *cli.Command, err error, _ bool) error {
-			return usageError{fmt.Errorf("%s: %w (see %s --help)", cmd.FullName(), err, cmd.FullName())}
+			return usageError(fmt.Errorf("%s: %w (see %s --help)", cmd.FullName(), err, cmd.FullName()))
 		},
 		Commands: []*cli.Command{
+			sessionCommands(),
 			serverCommand(),
 			serviceCommand(),
 			{
@@ -90,8 +92,8 @@ func root() *cli.Command {
 					return nil
 				}),
 			},
-			sessionCommand("__worker", "worker", app.RunWorker),
-			sessionCommand(worker.ProxyCommand, "proxy", app.RunProxy),
+			workerCommand("__worker", "worker", app.RunWorker),
+			workerCommand(worker.ProxyCommand, "proxy", app.RunProxy),
 		},
 	}
 }
@@ -159,9 +161,9 @@ func serviceCommand() *cli.Command {
 	}
 }
 
-// sessionCommand is a hidden subcommand that works for one session, named by --id: what
+// workerCommand is a hidden subcommand that works for one session, named by --id: what
 // errors call it is label.
-func sessionCommand(name, label string, run func(id string) error) *cli.Command {
+func workerCommand(name, label string, run func(id string) error) *cli.Command {
 	const id = "id"
 
 	return &cli.Command{
@@ -190,12 +192,30 @@ func action(label string, run func(*cli.Command) error) cli.ActionFunc {
 				what = "command"
 			}
 
-			return usageError{fmt.Errorf("%s: unknown %s %q (see %s --help)",
-				cmd.FullName(), what, cmd.Args().First(), cmd.FullName())}
+			return usageError(fmt.Errorf("%s: unknown %s %q (see %s --help)",
+				cmd.FullName(), what, cmd.Args().First(), cmd.FullName()))
 		}
 
 		if err := run(cmd); err != nil {
 			return fmt.Errorf("%s: %w", prefix, err)
+		}
+
+		return nil
+	}
+}
+
+// takes is action for a command with arguments of its own, as many as its ArgsUsage
+// names: too few or too many are refused with what it takes.
+func takes(run func(cmd *cli.Command, args []string) error) cli.ActionFunc {
+	return func(_ context.Context, cmd *cli.Command) error {
+		args := cmd.Args().Slice()
+
+		if len(args) != len(strings.Fields(cmd.ArgsUsage)) {
+			return usageError(fmt.Errorf("%s takes %s (see %s --help)", cmd.FullName(), cmd.ArgsUsage, cmd.FullName()))
+		}
+
+		if err := run(cmd, args); err != nil {
+			return fmt.Errorf("%s: %w", cmd.FullName(), err)
 		}
 
 		return nil

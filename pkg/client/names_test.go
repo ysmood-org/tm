@@ -90,3 +90,48 @@ func TestSessionNames(t *testing.T) {
 	g.Eq(names["s1"], "x (s1)")
 	g.Eq(names["s12345"], "x (s123)")
 }
+
+// A session is named by its id, the start of it, its name, or the label that
+// tells it from another of its name.
+func TestResolveSession(t *testing.T) {
+	g := got.T(t)
+
+	const apiWork, shortID, webID = "3f2a1111", "9c1d", "abcd3333"
+
+	list := []proto.Session{
+		{ID: apiWork, Name: "api", Namespace: nsWork},
+		{ID: "9c1d2222", Name: "api", Namespace: "play"},
+		{ID: shortID, Name: "short", Namespace: nsWork},
+		{ID: webID, Name: "web (1)", Namespace: nsWork},
+	}
+
+	for sel, id := range map[string]string{
+		apiWork:   apiWork,
+		"3f2a":       apiWork,
+		"api (3f2a)": apiWork,
+		"api (9c1d)": "9c1d2222",
+		"short":      shortID,
+		// A whole id, though another's begins with it.
+		shortID:    shortID,
+		"web (1)": webID,
+		" abcd ":  webID,
+	} {
+		s, found, err := client.ResolveSession(list, sel)
+		g.Desc("%q", sel).E(err)
+		g.Desc("%q", sel).True(found)
+		g.Desc("%q", sel).Eq(s.ID, id)
+	}
+
+	// Too short for the start of an id, and nothing's name.
+	for _, sel := range []string{"3f2", "nope", "api (zzzz)", ""} {
+		_, found, err := client.ResolveSession(list, sel)
+		g.Desc("%q", sel).E(err)
+		g.Desc("%q", sel).False(found)
+	}
+
+	_, _, err := client.ResolveSession(list, "api")
+	g.Eq(err.Error(), "session api is ambiguous: api (3f2a), api (9c1d)")
+
+	_, _, err = client.ResolveSession(list, "9c1d2")
+	g.E(err)
+}

@@ -1,0 +1,142 @@
+package main
+
+import (
+	"github.com/urfave/cli/v3"
+	"github.com/ysmood/tm/pkg/app"
+)
+
+// This file declares the commands that do, without the menu, what a person does in it:
+// for a script, or an agent. What each does is in pkg/app.
+
+// Flags the commands share.
+const (
+	flagNamespace = "namespace"
+	flagJSON      = "json"
+)
+
+// argSession is how a command's usage names the session it takes.
+const argSession = "<session>"
+
+// namespaceFlag is -n: the namespace a command is about.
+func namespaceFlag(usage string) cli.Flag {
+	return &cli.StringFlag{Name: flagNamespace, Aliases: []string{"n"}, Usage: usage}
+}
+
+// inNamespace is -n for a command that takes a session: where to look for it.
+func inNamespace() cli.Flag {
+	return namespaceFlag("look for the session in this `NAMESPACE`: a name, or the start of an id")
+}
+
+// jsonFlag is --json, for a command that lists.
+func jsonFlag() cli.Flag {
+	return &cli.BoolFlag{Name: flagJSON, Usage: "write the list as JSON"}
+}
+
+// sessionCommands is `tm session ...`.
+func sessionCommands() *cli.Command {
+	return &cli.Command{
+		Name:  "session",
+		Usage: "list, start, read and end sessions",
+		Description: "A <session> is named by its id, the start of its id (4 characters or more), or its\n" +
+			"name; where two have the same name, by the label a list shows: \"api (3f2a)\".\n" +
+			"It is looked for in this machine's namespaces and those connected right now, or in\n" +
+			"the one -n names. Alone, it is list.",
+		Action: action("session", sessionList),
+		Commands: []*cli.Command{
+			{
+				Name:   "list",
+				Usage:  "list the sessions",
+				Flags:  []cli.Flag{listNamespace(), jsonFlag()},
+				Action: action("session list", sessionList),
+			},
+			sessionNew(),
+			{
+				Name:      "attach",
+				Usage:     "open tm on a session; the menu key opens the menu as ever",
+				ArgsUsage: argSession,
+				Flags:     []cli.Flag{inNamespace()},
+				Action: takes(func(cmd *cli.Command, args []string) error {
+					return app.SessionAttach(cmd.String(flagNamespace), args[0])
+				}),
+			},
+			sessionRead(),
+			{
+				Name:      "rename",
+				Usage:     "rename a session",
+				ArgsUsage: argSession + " <name>",
+				Flags:     []cli.Flag{inNamespace()},
+				Action: takes(func(cmd *cli.Command, args []string) error {
+					return app.SessionRename(cmd.String(flagNamespace), args[0], args[1])
+				}),
+			},
+			{
+				Name:      "clear",
+				Usage:     "wipe a session's history; it keeps running",
+				ArgsUsage: argSession,
+				Flags:     []cli.Flag{inNamespace()},
+				Action: takes(func(cmd *cli.Command, args []string) error {
+					return app.SessionClear(cmd.String(flagNamespace), args[0])
+				}),
+			},
+			{
+				Name:      "kill",
+				Usage:     "end a session and delete it",
+				ArgsUsage: argSession,
+				Flags:     []cli.Flag{inNamespace()},
+				Action: takes(func(cmd *cli.Command, args []string) error {
+					return app.SessionKill(cmd.String(flagNamespace), args[0])
+				}),
+			},
+		},
+	}
+}
+
+// listNamespace is -n for a list of sessions.
+func listNamespace() cli.Flag {
+	return namespaceFlag("list the sessions of this `NAMESPACE`: a name, the start of an id, or '*' for every one")
+}
+
+func sessionList(cmd *cli.Command) error {
+	return app.SessionList(cmd.String(flagNamespace), cmd.Bool(flagJSON))
+}
+
+// sessionNew is `tm session new`.
+func sessionNew() *cli.Command {
+	const name, cwd = "name", "cwd"
+
+	return &cli.Command{
+		Name:  "new",
+		Usage: "start a session and print its id",
+		Description: "The session starts as the menu's /new-session starts one: in the directory tm is run\n" +
+			"in, with its environment and shell. With no -n it lands in the namespace the menu\n" +
+			"would open in: $TM_NAMESPACE, which a session's shell has, else the one last used.",
+		Flags: []cli.Flag{
+			&cli.StringFlag{Name: name, Usage: "the session's `NAME`; tm proposes one from the directory otherwise"},
+			&cli.StringFlag{Name: cwd, Usage: "start its shell in `DIR` instead"},
+			namespaceFlag("start it in this `NAMESPACE`: a name, or the start of an id"),
+		},
+		Action: action("session new", func(cmd *cli.Command) error {
+			return app.SessionNew(app.NewSession{NS: cmd.String(flagNamespace), Name: cmd.String(name), Cwd: cmd.String(cwd)})
+		}),
+	}
+}
+
+// sessionRead is `tm session read`.
+func sessionRead() *cli.Command {
+	const lines, color = "lines", "color"
+
+	return &cli.Command{
+		Name:      "read",
+		Usage:     "print a session's history: what scrolled off its screen, then the screen",
+		ArgsUsage: argSession,
+		Flags: []cli.Flag{
+			&cli.IntFlag{Name: lines, Value: 200, Usage: "print the last `N` lines; 0 for all of them"}, //nolint:mnd
+			&cli.BoolFlag{Name: color, Usage: "keep the colors and links"},
+			inNamespace(),
+		},
+		Action: takes(func(cmd *cli.Command, args []string) error {
+			return app.SessionRead(cmd.String(flagNamespace), args[0],
+				app.ReadSession{Lines: cmd.Int(lines), Color: cmd.Bool(color)})
+		}),
+	}
+}

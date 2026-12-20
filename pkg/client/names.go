@@ -172,3 +172,66 @@ func DefaultNamespace(list []proto.Namespace) (proto.Namespace, bool) {
 
 	return proto.Namespace{}, false
 }
+
+// ResolveSession finds the session s names among list: s may be a session's
+// id, the start of one (minShortID characters or more), its name, or a label
+// that tells sessions of one name apart, as SessionNames makes them and as
+// the error here lists them: "api (3f2a)". It reports found=false when
+// nothing matches, and an error naming the candidates when more than one
+// does. A whole id is never ambiguous, whatever else it is the start of.
+func ResolveSession(list []proto.Session, s string) (sess proto.Session, found bool, err error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return proto.Session{}, false, nil
+	}
+
+	name, short, labeled := cutLabel(s)
+
+	var hits []proto.Session
+
+	for _, c := range list {
+		switch {
+		case c.ID == s:
+			return c, true, nil
+		case c.Name == s, len(s) >= minShortID && strings.HasPrefix(c.ID, s),
+			labeled && c.Name == name && strings.HasPrefix(c.ID, short):
+			hits = append(hits, c)
+		}
+	}
+
+	switch len(hits) {
+	case 0:
+		return proto.Session{}, false, nil
+	case 1:
+		return hits[0], true, nil
+	}
+
+	ids := make([]string, 0, len(hits))
+	for _, c := range hits {
+		ids = append(ids, c.ID)
+	}
+
+	shorts := shortIDs(ids)
+	cands := make([]string, 0, len(hits))
+
+	for _, c := range hits {
+		cands = append(cands, withID(c.Name, shorts[c.ID]))
+	}
+
+	return proto.Session{}, false, errors.New("session " + s + " is ambiguous: " + strings.Join(cands, ", "))
+}
+
+// cutLabel takes a label withID made apart: the name, and the start of the id.
+func cutLabel(s string) (name, short string, ok bool) {
+	rest, ok := strings.CutSuffix(s, ")")
+	if !ok {
+		return "", "", false
+	}
+
+	i := strings.LastIndex(rest, " (")
+	if i < 0 || i+2 == len(rest) {
+		return "", "", false
+	}
+
+	return rest[:i], rest[i+2:], true
+}

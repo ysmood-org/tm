@@ -7,8 +7,11 @@ import (
 	"testing"
 )
 
-// cliServer is the command for tm's server.
-const cliServer = "server"
+// cliServer is the command for tm's server, and cliExtra an argument no command takes.
+const (
+	cliServer = "server"
+	cliExtra  = "now"
+)
 
 // tm says what its commands are, and each command what it takes, without starting a
 // server.
@@ -16,13 +19,14 @@ func TestHelp(t *testing.T) {
 	e := setupTM(t)
 
 	out := e.tmRun("--help")
-	for _, sub := range []string{cliServer, "service", "version"} {
+	for _, sub := range []string{"session", cliServer, "service", "version"} {
 		e.Has(out, "\n   "+sub+" ")
 	}
 
 	e.False(strings.Contains(out, "__worker"))
 
 	e.Has(e.tmRun(cliServer, "--help"), "\n   restart ")
+	e.Has(e.tmRun("session", "read", "--help"), "tm session read [options] <session>")
 	e.Has(e.tmRun("help", "service"), "uninstall")
 	e.Eq(e.tmRun("--version"), e.tmRun("version"))
 	e.False(e.serverAnswers())
@@ -40,7 +44,7 @@ func TestUnknownArguments(t *testing.T) {
 		{[]string{"sever", "stop"}, `tm: unknown command "sever" (see tm --help)`},
 		{[]string{cliServer, "--stop"}, `tm server: flag provided but not defined: -stop (see tm server --help)`},
 		{[]string{cliServer, "halt"}, `tm server: unknown command "halt" (see tm server --help)`},
-		{[]string{cliServer, "stop", "now"}, `tm server stop: unknown argument "now" (see tm server stop --help)`},
+		{[]string{cliServer, "stop", cliExtra}, `tm server stop: unknown argument "now" (see tm server stop --help)`},
 		{[]string{"service", "start"}, `tm service: unknown command "start" (see tm service --help)`},
 	} {
 		cmd := exec.Command(e.bin, c.args...)
