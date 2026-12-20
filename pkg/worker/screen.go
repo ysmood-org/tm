@@ -83,6 +83,17 @@ type screen struct {
 	modes termModes
 
 	out []byte // history produced by the current call; reused across calls
+
+	// pushed counts the rows that have left the main screen as history (see
+	// push), so a row's place on the screen plus pushed names it for good,
+	// however far it scrolls: what a wait marks where it began with (see
+	// watch.go). resizes counts the resizes, each of which re-wraps the rows
+	// and so makes those names mean nothing.
+	pushed  int64
+	resizes int
+	// tap, when set, is given each row as it leaves the main screen, with the
+	// number that names it.
+	tap func(n int64, r *row)
 }
 
 // row is one screen line.

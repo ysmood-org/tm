@@ -311,6 +311,12 @@ func (s *screen) pushScreen() {
 // push records a row leaving the main screen as history. A wrapped row runs on
 // into the next one pushed, so a logical line is recorded as one line.
 func (s *screen) push(r *row) {
+	if s.tap != nil {
+		s.tap(s.pushed, r)
+	}
+
+	s.pushed++
+
 	s.out, _ = renderRow(s.out, r.cells, r.wrapped)
 	if !r.wrapped {
 		s.out = append(s.out, '\n')
@@ -387,6 +393,7 @@ func (s *screen) resize(cols, rows int) []byte {
 
 	s.cols, s.rows = cols, rows
 	s.grid = s.main
+	s.resizes++
 
 	if s.onAlt {
 		s.grid = s.alt

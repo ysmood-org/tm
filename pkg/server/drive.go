@@ -29,8 +29,8 @@ func driveWait(d proto.Drive) time.Duration {
 
 // drive types d into session id of this machine.
 func (s *Server) drive(id string, d *proto.Drive) (proto.Driven, error) {
-	if d == nil {
-		return proto.Driven{}, errors.New("drive: nothing to type")
+	if d == nil || (!d.Types() && !d.Waits()) {
+		return proto.Driven{}, errors.New("drive: nothing to type, and nothing to wait for")
 	}
 
 	if len(d.Text) > proto.MaxDriveText {

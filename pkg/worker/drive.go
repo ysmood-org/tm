@@ -24,7 +24,8 @@ const (
 )
 
 // serveDrive serves a drive request: it says whether the request can be
-// typed, types it, and says what came of it.
+// carried out, types what it has to type, waits for what it has to wait for,
+// and says what came of it.
 func (w *Worker) serveDrive(c *proto.Conn, payload []byte) {
 	var d proto.Drive
 	if err := json.Unmarshal(payload, &d); err != nil {
@@ -40,11 +41,18 @@ func (w *Worker) serveDrive(c *proto.Conn, payload []byte) {
 		return
 	}
 
+	wait, err := w.newWait(d)
+	if err != nil {
+		_ = c.WriteString(proto.MsgError, err.Error())
+
+		return
+	}
+
 	if c.Write(proto.MsgOK, nil) != nil {
 		return
 	}
 
-	if data, err := json.Marshal(w.drive(d, input)); err == nil {
+	if data, err := proto.Marshal(w.drive(d, input, wait)); err == nil {
 		_ = c.Write(proto.MsgReply, data)
 	}
 }
@@ -92,21 +100,44 @@ func pasteBytes(text string, bracketed bool) []byte {
 	return []byte(pasteStart + text + pasteEnd)
 }
 
-// drive types input and reports what came of it.
-func (w *Worker) drive(d proto.Drive, input []byte) proto.Driven {
+// drive types input, waits for what wait waits for — nothing, with none —
+// and reports what came of it.
+func (w *Worker) drive(d proto.Drive, input []byte, wait *wait) proto.Driven {
 	timeout := d.Timeout
 	if timeout <= 0 {
 		timeout = driveTimeout
 	}
 
-	select {
-	case <-w.typeIn(input):
-		return proto.Driven{Outcome: proto.DriveTyped}
-	case <-w.done:
-		return proto.Driven{Outcome: proto.DriveExited}
-	case <-time.After(timeout):
-		return proto.Driven{Outcome: proto.DriveTimeout}
+	deadline := time.NewTimer(timeout)
+	defer deadline.Stop()
+
+	// The wait watches from before anything is typed, so nothing the session
+	// prints in answer can slip past it.
+	if wait != nil {
+		w.watch(wait)
+		defer w.unwatch(wait)
 	}
+
+	typed := make(<-chan struct{})
+	if len(input) > 0 {
+		typed = w.typeIn(input)
+	}
+
+	if len(input) > 0 || wait == nil {
+		select {
+		case <-typed:
+		case <-w.done:
+			return wait.result(w, proto.DriveExited)
+		case <-deadline.C:
+			return wait.result(w, proto.DriveTimeout)
+		}
+	}
+
+	if wait == nil {
+		return proto.Driven{Outcome: proto.DriveTyped}
+	}
+
+	return w.await(wait, len(input) > 0, deadline.C)
 }
 
 // typeIn writes input to the session's terminal, as typed, and closes the

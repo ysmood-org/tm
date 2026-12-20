@@ -58,7 +58,7 @@ func (s *Server) answer(c *proto.Conn, req proto.Request, scope string) {
 	if err != nil {
 		reply.Error = err.Error()
 	} else if result != nil {
-		data, merr := json.Marshal(result)
+		data, merr := proto.Marshal(result)
 		if merr != nil {
 			reply.Error = merr.Error()
 		} else {
@@ -66,7 +66,7 @@ func (s *Server) answer(c *proto.Conn, req proto.Request, scope string) {
 		}
 	}
 
-	data, merr := json.Marshal(reply)
+	data, merr := proto.Marshal(reply)
 	if merr == nil && len(data) > proto.MaxPayload {
 		// A frame holds no more, and a request nothing answers would wait for
 		// good: its client has no way to tell.

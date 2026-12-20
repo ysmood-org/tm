@@ -62,6 +62,10 @@ type Worker struct {
 	ln    net.Listener
 	lock  *os.File // held for the worker's lifetime; see lock.Hold
 
+	// waits is the drives waiting on what the session prints (see wait.go);
+	// mu guards it.
+	waits []*wait
+
 	// typing is held while a drive writes what it types to the terminal (see
 	// typeIn). It is not w.mu, and is never held with it.
 	typing sync.Mutex
@@ -237,6 +241,7 @@ func (w *Worker) ptyLoop() {
 
 			w.mu.Lock()
 			w.sb.Write(chunk)
+			w.printed(time.Now())
 
 			if len(w.clients) > 0 {
 				// One copy, shared by every client's queue: buf is reused.

@@ -72,6 +72,7 @@ func sessionCommands() *cli.Command {
 			},
 			sessionSend(),
 			sessionKey(),
+			sessionWait(),
 			sessionRead(),
 			{
 				Name:      "rename",
@@ -269,14 +270,60 @@ func portCommands() *cli.Command {
 	}
 }
 
-// typingFlags is the flags `tm session send` and `tm session key` share.
+// The flags that say what to wait for.
+const (
+	flagFor  = "for"
+	flagIdle = "idle"
+	flagDone = "done"
+)
+
+// waitHelp is what the commands that wait say of it.
+const waitHelp = "What the session printed meanwhile is written to stdout, as plain text. The status is 0\n" +
+	"when what was waited for came, 124 when --timeout passed first (what was printed by\n" +
+	"then is still written), and 1 when the session ended.\n\n" +
+	"--for is matched against what was printed after the wait began, a line a line: ^ and $\n" +
+	"are the start and the end of a line. The line typed into is not matched, since it\n" +
+	"shows the command, which holds what its output is waited for."
+
+// typingFlags is the flags `tm session send`, `tm session key` and `tm session wait`
+// share: what to wait for, and how long.
 func typingFlags() []cli.Flag {
 	return []cli.Flag{
+		&cli.StringFlag{Name: flagFor, Usage: "wait until the session prints what matches `REGEX`"},
+		&cli.DurationFlag{Name: flagIdle, Usage: "wait until the session has printed nothing for `DURATION`"},
+		&cli.BoolFlag{Name: flagDone, Usage: "wait until the command is over: the shell has the terminal back"},
 		&cli.DurationFlag{
 			Name: flagTimeout, Value: 30 * time.Second, //nolint:mnd
 			Usage: "give up after `DURATION`, leaving with status 124",
 		},
 		inNamespace(),
+	}
+}
+
+// typing is what the flags typingFlags declares say, for session sel.
+func typing(cmd *cli.Command, sel string) app.Typing {
+	return app.Typing{
+		NS: cmd.String(flagNamespace), Session: sel,
+		For: cmd.String(flagFor), Idle: cmd.Duration(flagIdle), Done: cmd.Bool(flagDone),
+		Timeout: cmd.Duration(flagTimeout),
+	}
+}
+
+// sessionWait is `tm session wait`.
+func sessionWait() *cli.Command {
+	return &cli.Command{
+		Name:  "wait",
+		Usage: "wait until a session prints something, goes quiet, or its command is over",
+		Description: "Give at least one of --for, --idle and --done: the wait is over at the first of them.\n" +
+			waitHelp,
+		ArgsUsage: argSession,
+		Flags:     typingFlags(),
+		Action: takes(func(cmd *cli.Command, args []string) error {
+			o := typing(cmd, args[0])
+			o.Wait = true
+
+			return app.SessionType(o)
+		}),
 	}
 }
 
@@ -290,18 +337,19 @@ func sessionSend() *cli.Command {
 		Description: "The text is typed as a paste: a shell runs nothing of it until Enter, which --enter\n" +
 			"presses. Several words are typed with a space between them; with no text, what stdin\n" +
 			"holds is typed, less its last line end. Text that starts with a dash goes after --.\n\n" +
-			"   tm session send api --enter 'go test ./...'\n" +
-			"   tm session send api -- -v",
+			"   tm session send api --enter 'go test ./...' --done\n" +
+			"   tm session send api -- -v\n\n" +
+			"With --for, --idle or --done it then waits, as `tm session wait` does: the wait begins\n" +
+			"before the text is typed, so nothing printed in answer is missed. " + waitHelp,
 		ArgsUsage: argSession + " [text...]",
 		Flags: append([]cli.Flag{
 			&cli.BoolFlag{Name: enter, Usage: "press Enter after the text"},
 		}, typingFlags()...),
 		Action: takes(func(cmd *cli.Command, args []string) error {
-			return app.SessionType(app.Typing{
-				NS: cmd.String(flagNamespace), Session: args[0],
-				Text: strings.Join(args[1:], " "), Stdin: len(args) == 1, Enter: cmd.Bool(enter),
-				Timeout: cmd.Duration(flagTimeout),
-			})
+			o := typing(cmd, args[0])
+			o.Text, o.Stdin, o.Enter = strings.Join(args[1:], " "), len(args) == 1, cmd.Bool(enter)
+
+			return app.SessionType(o)
 		}),
 	}
 }
@@ -315,14 +363,15 @@ func sessionKey() *cli.Command {
 			"right, home, end, pageup, pagedown, f1 to f12, or a single character. ctrl-, alt- and\n" +
 			"shift- before it hold that key down.\n\n" +
 			"   tm session key api ctrl-c\n" +
-			"   tm session key editor esc : w q enter",
+			"   tm session key editor esc : w q enter\n\n" +
+			"It can wait then, as `tm session send` can.",
 		ArgsUsage: argSession + " <key>...",
 		Flags:     typingFlags(),
 		Action: takes(func(cmd *cli.Command, args []string) error {
-			return app.SessionType(app.Typing{
-				NS: cmd.String(flagNamespace), Session: args[0], Keys: args[1:],
-				Timeout: cmd.Duration(flagTimeout),
-			})
+			o := typing(cmd, args[0])
+			o.Keys = args[1:]
+
+			return app.SessionType(o)
 		}),
 	}
 }

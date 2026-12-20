@@ -43,6 +43,8 @@ type scrollback struct {
 	scr   *screen
 	// changed records that the screen may differ from its last Changed snapshot.
 	changed bool
+	// watches is the waits reading what the session prints (see watch.go).
+	watches []*watch
 }
 
 // newScrollback opens (creating it if needed) the log file the session appends

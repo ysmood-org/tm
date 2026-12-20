@@ -31,3 +31,15 @@ func ForegroundCwd(shell int) string {
 
 	return dir
 }
+
+// Foreground is the process group that has the terminal of process pid — the
+// shell itself while it waits for a command, the command while one runs — or
+// 0 when that can't be told: pid is no process, or the platform has no way to
+// ask.
+func Foreground(pid int) int {
+	if pid <= 0 {
+		return 0
+	}
+
+	return foreground(pid)
+}
