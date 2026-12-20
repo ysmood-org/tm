@@ -47,9 +47,10 @@ func (m Model) WithDirHistory(dirs func() []string) Model {
 // dirPicking reports whether the picker open is a directory picker.
 func (m *Model) dirPicking() bool {
 	switch m.pickFor {
-	case pickNewSessionDir, pickCopySource, pickCopyDest:
+	case pickNewSessionDir, pickCopySource, pickCopyDest, pickExportDest:
 		return true
-	case pickMenu, pickRenameSession, pickKillSession, pickClearHistory, pickHistory, pickUseNamespace,
+	case pickMenu, pickRenameSession, pickKillSession, pickClearHistory, pickHistory, pickExportHistory,
+		pickExportFormat, pickExportOverwrite, pickUseNamespace,
 		pickDropNamespace, pickRenameNamespace, pickShare, pickService, pickCopyWay, pickCopyOverwrite,
 		pickForwardWay, pickForwardTarget:
 	}

@@ -257,7 +257,7 @@ func (m *Model) askForward(step inputPurpose) {
 		prompt, value = "Port to listen on "+strings.Replace(listens, "on ", "at ", 1)+":", m.fwd.Listen
 	case inputForwardName:
 		prompt, value = "Name it:", m.forwardName()
-	case inputNewSession, inputRenameSession, inputRenameNamespace, inputConnect:
+	case inputNewSession, inputRenameSession, inputRenameNamespace, inputConnect, inputExportName:
 		return
 	}
 
@@ -295,7 +295,7 @@ func (m Model) submitForward(val string) (tea.Model, tea.Cmd) {
 		m.askForward(inputForwardName)
 	case inputForwardName:
 		return m.startForward(val)
-	case inputNewSession, inputRenameSession, inputRenameNamespace, inputConnect:
+	case inputNewSession, inputRenameSession, inputRenameNamespace, inputConnect, inputExportName:
 	}
 
 	return m, nil
@@ -306,7 +306,7 @@ func (m Model) submitForward(val string) (tea.Model, tea.Cmd) {
 // is whether the port could be listened on.
 func (m Model) startForward(name string) (tea.Model, tea.Cmd) {
 	if name == "" {
-		m.status = "name cannot be empty"
+		m.status = emptyName
 
 		return m, nil
 	}
@@ -340,7 +340,7 @@ func (m Model) viewForward() string {
 			th.dim.Render("8080 for that machine alone, :8080 for every address it has; tcp and udp")
 	case inputForwardName:
 		under = th.dim.Render("forwards ") + th.desc.Render(forward.Describe(m.fwd.Forward, m.fwd.label))
-	case inputNewSession, inputRenameSession, inputRenameNamespace, inputConnect:
+	case inputNewSession, inputRenameSession, inputRenameNamespace, inputConnect, inputExportName:
 	}
 
 	return m.headerBox([]string{m.selectableInput() + "\n" + under})

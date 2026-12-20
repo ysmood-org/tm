@@ -299,6 +299,13 @@ line it is. Hyperlinks (OSC 8) are kept with their text.
 
 - `/history` opens the log, then what the screen shows now, in `less -R`, the way `git show` pages
   its output: scrollable, searchable, colors kept. The session and your screen are not disturbed.
+- `/export-history` saves the same — the log, then what the screen shows now — to a file. It asks
+  whether as plain text, without the colors and the links, for an editor or a search, or with them,
+  as `less -R` reads it; then for the directory, picked as a new session's is; then for the file's
+  name, proposed from the session's — `<session>.txt`, or `<session>.log` with colors — and
+  selected whole, so Enter takes it and typing replaces it. The file is readable by its owner alone,
+  since it holds whatever the session printed. It is written beside where it goes and moved there
+  once whole: an export that fails, or is stopped with Ctrl-C, leaves nothing.
 - A log is capped at 500 MiB, so a session that prints forever can't fill the disk: past that, its
   oldest lines are dropped, keeping the newest 250 MiB.
 - `/clear-history` truncates the log, blanks tm's copy of the screen and deletes its saved copy, so

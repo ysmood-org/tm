@@ -97,11 +97,18 @@ const (
 	// the pagers, the menu quits and app.Run copies once it has torn down, then
 	// reopens the menu.
 	ActionCopy
+	// ActionExport is /export-history: save the history of session Result.Export
+	// names to a file. A history can be long, and one from another machine slow
+	// to arrive, so, like a copy, the menu quits and app.Run writes the file once
+	// it has torn down, saying on the terminal how far it is, then reopens the
+	// menu.
+	ActionExport
 )
 
 // Result is the menu's outcome: what to do, and which session it applies to —
 // its namespace and id — or, for ActionUpgraded, the release now installed, or,
-// for ActionPage, the text to page, or, for ActionCopy, what to copy.
+// for ActionPage, the text to page, or, for ActionCopy, what to copy, or, for
+// ActionExport, what to export.
 type Result struct {
 	Action  Action
 	NS      string
@@ -109,6 +116,7 @@ type Result struct {
 	Version string
 	Page    string
 	Copy    Copy
+	Export  Export
 }
 
 type cmdID int
@@ -119,6 +127,7 @@ const (
 	cmdKillSession
 	cmdClearHistory
 	cmdHistory
+	cmdExportHistory
 	cmdDetachSession
 	cmdExit
 	cmdUseNamespace
@@ -159,6 +168,7 @@ var palette = []paletteCmd{
 	{cmdRenameSession, "/rename-session", "ctrl+r", "Ctrl-R", "rename a session"},
 	{cmdKillSession, "/kill-session", "", "", "end a session and delete it"},
 	{cmdHistory, "/history", "", "", "page a session's scrollback in less"},
+	{cmdExportHistory, "/export-history", "", "", "save a session's scrollback to a file"},
 	{cmdClearHistory, "/clear-history", "", "", "wipe a session's scrollback"},
 	{cmdDetachSession, "/detach-session", "ctrl+\\", "Ctrl-\\", "back to the menu; the session keeps running"},
 	{cmdExit, "/exit", "", "", "leave tm; sessions keep running"},
@@ -260,6 +270,10 @@ const (
 	pickKillSession
 	pickClearHistory
 	pickHistory
+	pickExportHistory
+	pickExportFormat
+	pickExportDest
+	pickExportOverwrite
 	pickUseNamespace
 	pickDropNamespace
 	pickRenameNamespace
@@ -276,6 +290,9 @@ const (
 	pickForwardTarget
 )
 
+// emptyName is what a prompt for a name says when nothing was typed.
+const emptyName = "name cannot be empty"
+
 type inputPurpose int
 
 const (
@@ -285,6 +302,7 @@ const (
 	inputConnect
 	inputForwardListen
 	inputForwardName
+	inputExportName
 )
 
 // Model is the Bubble Tea menu model.
@@ -353,6 +371,10 @@ type Model struct {
 	// plan is the /copy being put together (see copy.go), and fwd the
 	// /forward-port (see forward.go).
 	plan Copy
+	// export is the /export-history being put together (see export.go), and
+	// exportDir the directory picked for its file.
+	export    Export
+	exportDir string
 	fwd  forwardPlan
 	// pass is the /pass-namespaces under way (see pass.go), and passGen
 	// counts them, so what one that was given up still answers is told apart.
@@ -900,6 +922,7 @@ var chooserPrompts = map[pickPurpose]string{
 	pickKillSession:     "Kill session:",
 	pickClearHistory:    "Clear history of:",
 	pickHistory:         "Show history of:",
+	pickExportHistory:   "Export history of:",
 	pickUseNamespace:    "Use namespace:",
 	pickDropNamespace:   "Drop namespace:",
 	pickRenameNamespace: "Rename namespace:",
@@ -907,7 +930,7 @@ var chooserPrompts = map[pickPurpose]string{
 
 // showSessions opens one of the session choosers — the pickers that ask which
 // session a command acts on: /rename-session, /kill-session, /clear-history,
-// /history. All four list the same thing (every session in the active
+// /history, /export-history. All of them list the same thing (every session in the active
 // namespace), so they are one picker parameterized by what the pick is for.
 //
 // Unlike the main attach list they keep the session this tm is running inside,
@@ -1382,7 +1405,7 @@ func (m Model) selectPicked(it pickerItem) (tea.Model, tea.Cmd) {
 		if p, ok := it.payload.(menuPayload); ok {
 			return m.selectMenu(p)
 		}
-	case pickRenameSession, pickKillSession, pickClearHistory, pickHistory:
+	case pickRenameSession, pickKillSession, pickClearHistory, pickHistory, pickExportHistory:
 		if p, ok := it.payload.(sessPayload); ok {
 			return m.selectSession(p)
 		}
@@ -1401,7 +1424,8 @@ func (m Model) selectPicked(it pickerItem) (tea.Model, tea.Cmd) {
 			return m.selectService(a)
 		}
 	case pickNewSessionDir, pickCopyWay, pickCopySource, pickCopyDest, pickCopyOverwrite,
-		pickPassTo, pickPassNamespaces, pickForwardWay, pickForwardTarget:
+		pickPassTo, pickPassNamespaces, pickForwardWay, pickForwardTarget,
+		pickExportFormat, pickExportDest, pickExportOverwrite:
 		return m.selectStep(it.payload)
 	case pickRenameNamespace:
 		if p, ok := it.payload.(nsPayload); ok {
@@ -1414,7 +1438,7 @@ func (m Model) selectPicked(it pickerItem) (tea.Model, tea.Cmd) {
 }
 
 // selectStep takes the row picked in a step of /new-session, /copy,
-// /forward-port or /pass-namespaces, and opens the next.
+// /forward-port, /pass-namespaces or /export-history, and opens the next.
 func (m Model) selectStep(payload any) (tea.Model, tea.Cmd) {
 	switch m.pickFor {
 	case pickNewSessionDir:
@@ -1425,6 +1449,8 @@ func (m Model) selectStep(payload any) (tea.Model, tea.Cmd) {
 		m.selectForward(payload)
 
 		return m, nil
+	case pickExportFormat, pickExportDest, pickExportOverwrite:
+		return m.selectExport(payload)
 	default:
 		return m.selectCopy(payload)
 	}
@@ -1444,8 +1470,11 @@ func (m Model) selectSession(p sessPayload) (tea.Model, tea.Cmd) {
 		return m.clearHistory(p)
 	case pickHistory:
 		return m.viewHistory(p)
+	case pickExportHistory:
+		return m.exportHistory(p)
 	case pickMenu, pickUseNamespace, pickDropNamespace, pickRenameNamespace, pickShare, pickService,
 		pickPassTo, pickPassNamespaces, pickForwardWay, pickForwardTarget,
+		pickExportFormat, pickExportDest, pickExportOverwrite,
 		pickNewSessionDir, pickCopyWay, pickCopySource, pickCopyDest, pickCopyOverwrite:
 		// Not session choosers; selectPicked never routes them here.
 	}
@@ -1470,13 +1499,27 @@ func (m Model) selectNamespace(payload any) (tea.Model, tea.Cmd) {
 }
 
 // openChooser opens the session-target sub-picker for p (rename, kill, clear,
-// history — see showSessions), or sets emptyMsg as the status when the namespace
+// history, export — see showSessions), or sets emptyMsg as the status when the namespace
 // holds no sessions to act on, so the command says so rather than opening an
 // empty picker.
 func (m *Model) openChooser(p pickPurpose, emptyMsg string) {
 	if !m.showSessions(p) {
 		m.status = emptyMsg
 	}
+}
+
+// sessionChoosers is the commands that first ask which session they act on
+// (a rename then prompts for the name): the chooser each opens, and what it
+// says when there is no session to pick.
+var sessionChoosers = map[cmdID]struct {
+	pick  pickPurpose
+	empty string
+}{
+	cmdRenameSession: {pickRenameSession, "no sessions to rename"},
+	cmdKillSession:   {pickKillSession, "no sessions to kill"},
+	cmdClearHistory:  {pickClearHistory, "no sessions to clear"},
+	cmdHistory:       {pickHistory, "no sessions to view"},
+	cmdExportHistory: {pickExportHistory, "no sessions to export"},
 }
 
 func (m Model) selectMenu(p menuPayload) (tea.Model, tea.Cmd) {
@@ -1487,16 +1530,11 @@ func (m Model) selectMenu(p menuPayload) (tea.Model, tea.Cmd) {
 	switch p.cmdID {
 	case cmdNewSession:
 		m.showNewSessionDir()
-	case cmdRenameSession:
-		// Each of these opens a chooser to pick the session to act on first (a
-		// rename then prompts for the name), or notes there is nothing to pick.
-		m.openChooser(pickRenameSession, "no sessions to rename")
-	case cmdKillSession:
-		m.openChooser(pickKillSession, "no sessions to kill")
-	case cmdClearHistory:
-		m.openChooser(pickClearHistory, "no sessions to clear")
-	case cmdHistory:
-		m.openChooser(pickHistory, "no sessions to view")
+	case cmdRenameSession, cmdKillSession, cmdClearHistory, cmdHistory, cmdExportHistory:
+		// Each of these opens a chooser to pick the session to act on first, or
+		// notes there is nothing to pick.
+		c := sessionChoosers[p.cmdID]
+		m.openChooser(c.pick, c.empty)
 	case cmdDetachSession:
 		// Detach from the current session back to the top-level menu (the session
 		// keeps running); app.Run carries that out. Reported as ActionDetach — not a
@@ -1768,6 +1806,15 @@ func (m *Model) pickBack() {
 		m.showCopySource()
 	case pickCopyOverwrite:
 		m.showCopyDest()
+	case pickExportFormat:
+		// The sessions may all have ended since one was picked.
+		if !m.showSessions(pickExportHistory) {
+			m.showMenu()
+		}
+	case pickExportDest:
+		m.showExportFormat()
+	case pickExportOverwrite:
+		m.askExportName(baseName(m.export.Path))
 	case pickPassNamespaces:
 		if m.pass == nil {
 			m.showMenu()
@@ -1783,9 +1830,9 @@ func (m *Model) pickBack() {
 		m.showMenu()
 	case pickForwardTarget:
 		m.showForwardWays()
-	case pickMenu, pickRenameSession, pickKillSession, pickClearHistory, pickHistory, pickUseNamespace,
-		pickDropNamespace, pickRenameNamespace, pickShare, pickService, pickNewSessionDir, pickCopyWay,
-		pickForwardWay:
+	case pickMenu, pickRenameSession, pickKillSession, pickClearHistory, pickHistory, pickExportHistory,
+		pickUseNamespace, pickDropNamespace, pickRenameNamespace, pickShare, pickService, pickNewSessionDir,
+		pickCopyWay, pickForwardWay:
 		m.showMenu()
 	}
 }
@@ -1806,6 +1853,8 @@ func (m *Model) inputBack() {
 		}
 	case inputRenameNamespace:
 		m.showNamespaces(pickRenameNamespace)
+	case inputExportName:
+		m.showExportDest()
 	case inputConnect:
 		m.showMenu()
 	}
@@ -1848,7 +1897,7 @@ func (m Model) submitInput(val string) (tea.Model, tea.Cmd) {
 	switch m.inputPurpose {
 	case inputNewSession:
 		if val == "" {
-			m.status = "name cannot be empty"
+			m.status = emptyName
 
 			return m, nil
 		}
@@ -1900,6 +1949,8 @@ func (m Model) submitInput(val string) (tea.Model, tea.Cmd) {
 		return m.connect(val)
 	case inputForwardListen, inputForwardName:
 		return m.submitForward(val)
+	case inputExportName:
+		return m.submitExportName(val)
 	}
 
 	return m, nil
@@ -2007,6 +2058,8 @@ func (m Model) View() tea.View {
 			content = m.viewNewSessionName()
 		case inputForwardListen, inputForwardName:
 			content = m.viewForward()
+		case inputExportName:
+			content = m.viewExportName()
 		case inputRenameSession, inputRenameNamespace, inputConnect:
 		}
 	case modeService:
@@ -2175,6 +2228,8 @@ func helpCommands(switchHint string) [][2]string {
 		{"/kill-session", "end a session's shell and delete it (the current one too)"},
 		{"/clear-history", "wipe a session's recorded scrollback (its log file), e.g. leaked secrets"},
 		{"/history", "page a session's recorded scrollback in less (like git show)"},
+		{"/export-history", "save a session's recorded scrollback to a file: as plain text or with its colors, " +
+			"in a directory picked, under a name that can be changed"},
 		{"/detach-session", "detach back to the menu; the session keeps running (shown inside a session)"},
 		{"/exit", "leave tm; every session keeps running"},
 		{"/use-namespace", "switch namespace, or type a new name to create one (* shows all)"},

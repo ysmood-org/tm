@@ -265,6 +265,11 @@ func menuAction(api client.API, res tui.Result, cur menuState) (next menuState, 
 		copyItem(api, res.Copy, cur.curID)
 
 		return cur, true, false
+	case tui.ActionExport:
+		// /export-history writes its file the same way.
+		exportHistory(api, res.Export, cur.curID)
+
+		return cur, true, false
 	}
 
 	return cur, false, false
@@ -785,6 +790,10 @@ func runInSession(api *client.Client, host string) error {
 		// This inner tm is a command run in the session's shell: the copy's
 		// line is one of its output, as at the top level.
 		copyItem(api, res.Copy, "")
+	}
+
+	if res.Action == tui.ActionExport {
+		exportHistory(api, res.Export, "")
 	}
 
 	return nil

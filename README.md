@@ -34,6 +34,7 @@ Everything else is a command in the menu: type a few letters to fuzzy match it, 
 | `/rename-session`   | rename a session (`Ctrl-R`)                             |
 | `/kill-session`     | end a session and delete it                             |
 | `/history`          | page a session's scrollback                             |
+| `/export-history`   | save a session's scrollback to a file                   |
 | `/clear-history`    | wipe a session's scrollback                             |
 | `/detach-session`   | back to the menu, the session keeps running (`Ctrl-\`)  |
 | `/exit`             | leave tm, sessions keep running                         |

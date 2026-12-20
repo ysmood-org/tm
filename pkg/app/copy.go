@@ -28,6 +28,17 @@ import (
 // so the line is drawn below its prompt, as the menu was, and then moved above
 // it, where the menu's own notices go (see promptGuard).
 func copyItem(api client.API, plan tui.Copy, over string) {
+	onLine(over, plan.Name, attach.CopyingNotice, func(line *copyLine) string {
+		stat, err := runCopy(api, plan, line)
+
+		return copyNotice(plan, stat, err)
+	})
+}
+
+// onLine runs what takes a while with the menu out of the way — a /copy, a
+// /export-history — on a terminal line of its own: doing says how far it is
+// with name while run runs, and what run returns stays on the line.
+func onLine(over, name string, doing func(name, progress string) string, run func(*copyLine) string) {
 	guard := openMenuOverSession(over)
 
 	width, _, werr := term.GetSize(os.Stdout.Fd())
@@ -37,12 +48,10 @@ func copyItem(api client.API, plan tui.Copy, over string) {
 
 	// Said at once: counting what a large folder holds, and reaching the
 	// other machine, both come before the first byte.
-	line := &copyLine{name: plan.Name, width: width}
-	line.draw(attach.CopyingNotice(plan.Name, "..."))
+	line := &copyLine{name: name, width: width, doing: doing}
+	line.draw(doing(name, "..."))
 
-	stat, err := runCopy(api, plan, line)
-
-	notice := copyNotice(plan, stat, err)
+	notice := run(line)
 	line.end(notice)
 
 	if guard.active {
@@ -200,9 +209,12 @@ func copyNotice(plan tui.Copy, stat proto.CopyStat, err error) string {
 // copyLine is the terminal line a copy draws itself on: how far it is while
 // it runs, redrawn in place, and then what came of it. A line longer than the
 // terminal is wide — a long name, or a long path — wraps to the rows below.
+// An export of a history draws itself the same way (see onLine): doing is
+// what the line says while either is under way.
 type copyLine struct {
 	name  string
 	width int
+	doing func(name, progress string) string
 
 	mu   sync.Mutex
 	last time.Time
@@ -231,7 +243,7 @@ func (l *copyLine) progress(total int64) func(done int64) {
 			text += " of " + tui.HumanBytes(total) + fmt.Sprintf(" (%d%%)", min(100, done*100/total))
 		}
 
-		l.draw(attach.CopyingNotice(l.name, text))
+		l.draw(l.doing(l.name, text))
 	}
 }
 

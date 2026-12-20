@@ -125,6 +125,25 @@ func CopyingNotice(name, progress string) string {
 	return noticeLine("[tm copying ", name, " "+progress+"]")
 }
 
+// ExportedNotice is shown after /export-history saved session name's history:
+// detail says how much and where to. Like CopiedNotice it is a string, for the
+// line that showed how far the export was.
+func ExportedNotice(name, detail string) string {
+	return noticeLine("[tm exported history of ", name, " "+detail+"]")
+}
+
+// ExportFailedNotice is shown when /export-history could not save session
+// name's history, with why.
+func ExportFailedNotice(name, reason string) string {
+	return noticeLine("[tm did not export history of ", name, ": "+reason+"]")
+}
+
+// ExportingNotice is the line a /export-history under way shows: how far it
+// is with session name's history.
+func ExportingNotice(name, progress string) string {
+	return noticeLine("[tm exporting history of ", name, " "+progress+"]")
+}
+
 // PassedNotice is shown after /pass-namespaces had the machine called to
 // connect namespace name. Like RenamedSessionNotice it is a string.
 func PassedNotice(name, to string) string {

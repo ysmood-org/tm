@@ -1091,9 +1091,14 @@ func TestModelShortcutHintHighlightsOnFocus(t *testing.T) {
 	g.Has(v, th.sel.Render("Ctrl-T"))
 	g.Has(v, th.key.Render(`Ctrl-\`))
 
-	// Down past /rename-session, /kill-session, /clear-history and /history
-	// onto /detach-session: now its Ctrl-\ is highlighted and Ctrl-T is dim.
-	v = send(send(send(send(send(m, keyDownMsg), keyDownMsg), keyDownMsg), keyDownMsg), keyDownMsg).View().Content
+	// Down past /rename-session, /kill-session, /history, /export-history and
+	// /clear-history onto /detach-session: now its Ctrl-\ is highlighted and
+	// Ctrl-T is dim.
+	for range 6 {
+		m = send(m, keyDownMsg)
+	}
+
+	v = m.View().Content
 	g.Has(v, th.sel.Render(`Ctrl-\`))
 	g.Has(v, th.key.Render("Ctrl-T"))
 }
