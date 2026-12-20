@@ -11,7 +11,7 @@
 // The service only starts the server. A server it started is like any other:
 // stopping the service (or uninstalling it) ends the server without a Bye, the
 // way a crash would, so attached terminals reconnect, a new server starts on
-// demand, and every session keeps running. `tm server --stop` stops a server
+// demand, and every session keeps running. `tm server stop` stops a server
 // for good, whoever started it.
 package service
 

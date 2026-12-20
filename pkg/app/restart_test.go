@@ -44,7 +44,7 @@ func TestRebootRestartsSession(t *testing.T) {
 	e.E(err)
 
 	// The reboot: the server stops, and every process dies without a word.
-	stop := exec.Command(e.bin, "server", "--stop")
+	stop := exec.Command(e.bin, "server", "stop")
 	stop.Env = e.env
 	e.E(stop.Run())
 	e.E(syscall.Kill(sess.PID, syscall.SIGKILL))

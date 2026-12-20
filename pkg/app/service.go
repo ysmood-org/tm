@@ -219,7 +219,7 @@ func newUpgrader() tui.Upgrader {
 	return &upgrade.Upgrader{Exe: exe, Current: upgrade.Current()}
 }
 
-// startDetached is `tm server --detach`: it starts this home's server in the
+// startDetached is `tm server start`: it starts this home's server in the
 // background, unless one answers already, and returns once it does.
 func startDetached(p config.Paths) error {
 	if err := p.CheckRuntime(); err != nil {

@@ -31,7 +31,7 @@ jobs:
           host=$(uname -s | tr '[:upper:]' '[:lower:]')
           CC="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$host-x86_64/bin/aarch64-linux-android24-clang" \
             GOOS=android GOARCH=arm64 CGO_ENABLED=1 \
-            go build -tags="$(cat build-tags.txt)" -o /dev/null .
+            go build -tags="$(cat build-tags.txt),urfave_cli_no_template" -o /dev/null .
       # The release signs its macOS builds (see scripts/macos-sign.sh), which
       # only a tag would try otherwise: sign one here, with a certificate made
       # for the occasion.

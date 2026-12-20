@@ -193,7 +193,7 @@ func systemdQuote(v string, exec bool) string {
 var errCmdUnsafe = errors.New(`tm service: a value holding " or % can't be passed to the server on Windows`)
 
 // runCommand is the command line of the Windows Run entry: `tm server
-// --detach`, which starts the server in the background and returns, so the
+// start`, which starts the server in the background and returns, so the
 // console window Windows opens for it at login closes again. A Run entry
 // carries no environment, so one the server needs is set by cmd.exe first.
 func (s *Service) runCommand() (string, error) {
@@ -201,7 +201,7 @@ func (s *Service) runCommand() (string, error) {
 		return "", errCmdUnsafe
 	}
 
-	cmd := `"` + s.Exe + `" server --detach`
+	cmd := `"` + s.Exe + `" server start`
 
 	var env []string
 

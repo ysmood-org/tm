@@ -138,9 +138,9 @@ const (
 	// one, after an upgrade — and waits until it is back; the sessions keep
 	// running, and so do attached terminals. With none running, it starts one.
 	ServerRestart
-	// ServerDetach starts the server in the background, unless one is running,
+	// ServerStart starts the server in the background, unless one is running,
 	// and returns once it answers.
-	ServerDetach
+	ServerStart
 )
 
 // RunServer is the entrypoint for `tm server`, which does what mode says to
@@ -157,7 +157,7 @@ func RunServer(mode ServerMode) error {
 		return stopServer(p)
 	case ServerRestart:
 		return restartServer(p)
-	case ServerDetach:
+	case ServerStart:
 		return startDetached(p)
 	}
 
@@ -171,7 +171,7 @@ func RunServer(mode ServerMode) error {
 	return server.Run(p, exe)
 }
 
-// stopTimeout bounds how long `tm server --stop` waits for the server to go.
+// stopTimeout bounds how long `tm server stop` waits for the server to go.
 const stopTimeout = 10 * time.Second
 
 // stopServer asks home p's server to stop and waits until its lock is free, so

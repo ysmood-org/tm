@@ -54,7 +54,7 @@ func setupShare(t *testing.T) *shareEnv {
 	return e
 }
 
-// restart runs a fresh server over the same home, as after `tm server --stop`
+// restart runs a fresh server over the same home, as after `tm server stop`
 // and the next tm.
 func (e *shareEnv) restart() {
 	if e.srv != nil {

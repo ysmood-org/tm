@@ -20,7 +20,7 @@ env), and synchronize on output (`term.must`, `term.mustFrom`) rather than on a 
 
 Each test's installation gets its own `tm server`, started on demand like a user's, though as a
 plain process (`TM_DIRECT_SERVER`, set in `pinEnv`) rather than through launchd or systemd, which
-would keep a job loaded per test home. The harness stops it in cleanup (`tm server --stop`)
+would keep a job loaded per test home. The harness stops it in cleanup (`tm server stop`)
 before killing leftover workers — a worker restarts a server that dies without saying Bye.
 Create sessions through the server (`e.spawn`, `e.client()`), not by writing records. Tests that
 share or connect namespaces run a relay on localhost with `transporttest.Relay` and hand its URL

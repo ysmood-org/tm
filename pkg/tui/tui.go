@@ -73,7 +73,7 @@ const (
 	// quits and app.Run tears the relay down around the kill.
 	ActionKillCurrent
 	// ActionServerStopped means the server was stopped on purpose while the menu
-	// was open (`tm server --stop`): app.Run leaves tm, since nothing restarts
+	// was open (`tm server stop`): app.Run leaves tm, since nothing restarts
 	// the server until tm runs again.
 	ActionServerStopped
 	// ActionUpgraded means /self-upgrade installed release Result.Version and

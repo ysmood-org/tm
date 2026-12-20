@@ -43,9 +43,9 @@ const (
 
 // Reasons a Bye gives for closing a stream on purpose.
 const (
-	// ByeStopping: the server is stopping (`tm server --stop`).
+	// ByeStopping: the server is stopping (`tm server stop`).
 	ByeStopping = "stopping"
-	// ByeRestarting: the server is restarting (`tm server --restart`, an
+	// ByeRestarting: the server is restarting (`tm server restart`, an
 	// upgrade) and is back in a moment: the stream is lost rather than closed,
 	// so a client reconnects the way it does after a crash.
 	ByeRestarting = "restarting"
@@ -190,7 +190,7 @@ type MismatchError struct {
 func (e *MismatchError) Error() string {
 	return "the " + e.Peer + " speaks protocol " + strconv.Itoa(e.Theirs) +
 		" and this tm speaks " + strconv.Itoa(e.Ours) +
-		": they are different tm versions (run `tm server --stop`, then tm again)"
+		": they are different tm versions (run `tm server stop`, then tm again)"
 }
 
 // RemoteError is a request the other end refused with a MsgError.

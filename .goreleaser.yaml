@@ -22,8 +22,10 @@ builds:
       # Leaves out the parts of tailscale.com that tailcat doesn't use, as
       # tailcat's own releases do: about a sixth smaller. build-tags.txt is
       # tailcat's list, copied from its module; refresh it when upgrading
-      # tailcat.
-      - -tags={{ readFile "build-tags.txt" | trim }}
+      # tailcat. urfave_cli_no_template is tm's own: with it the help of tm's
+      # commands is written without text/template, which would have the linker
+      # keep every exported method of every type, 8 MB of them.
+      - -tags={{ readFile "build-tags.txt" | trim }},urfave_cli_no_template
     ldflags: &ldflags
       - -s -w
       # What `tm version` says, and /upgrade compares with the latest release.

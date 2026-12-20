@@ -168,7 +168,7 @@ func TestOpenRefusesMismatch(t *testing.T) {
 
 	var mismatch *proto.MismatchError
 	g.True(errors.As(err, &mismatch))
-	g.Has(err.Error(), "tm server --stop")
+	g.Has(err.Error(), "tm server stop")
 	g.Eq(mismatch.Theirs, proto.Version)
 
 	g.True(errors.As(<-acceptErr, &mismatch))

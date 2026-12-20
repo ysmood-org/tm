@@ -1,8 +1,8 @@
 // Command tm is a terminal session manager whose shells can also be used from
 // other machines (see `/share-namespace` in its menu). Running it with no
 // arguments opens the interactive menu, starting tm's server in the background
-// when it isn't running. `tm server` runs that server in the foreground,
-// `tm server --stop` stops it and `tm server --restart` restarts it; `tm service
+// when it isn't running. `tm server run` runs that server in the foreground,
+// `tm server stop` stops it and `tm server restart` restarts it; `tm service
 // install` has it start at login; `tm version` prints its version. The hidden
 // __worker subcommand runs one session, __proxy is what a session that forwards
 // a port runs in place of a shell, and __access tells a server what its machine
@@ -10,125 +10,194 @@
 package main
 
 import (
+	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"os"
+	"slices"
 
+	"github.com/urfave/cli/v3"
 	"github.com/ysmood/tm/pkg/app"
 	"github.com/ysmood/tm/pkg/server"
+	"github.com/ysmood/tm/pkg/service"
 	"github.com/ysmood/tm/pkg/upgrade"
 	"github.com/ysmood/tm/pkg/worker"
 )
 
+// exitUsage is the status tm leaves with when its arguments are wrong, as the flag
+// package's own.
+const exitUsage = 2
+
 func main() {
-	if len(os.Args) > 1 {
-		switch os.Args[1] {
-		case "server":
-			exit(runServer(os.Args[2:]), "server")
-
-			return
-		case "service":
-			exit(runService(os.Args[2:]), "service")
-
-			return
-		case "version", "--version":
-			_, _ = fmt.Fprintln(os.Stdout, upgrade.Describe())
-
-			return
-		case server.AccessCommand:
-			if server.ProbeAccess() {
-				os.Exit(server.AccessRefused)
-			}
-
-			return
-		case "__worker":
-			exit(app.RunWorker(sessionID("worker", os.Args[2:])), "worker")
-
-			return
-		case worker.ProxyCommand:
-			exit(app.RunProxy(sessionID("proxy", os.Args[2:])), "proxy")
-
-			return
-		}
+	cli.VersionPrinter = func(*cli.Command) {
+		_, _ = fmt.Fprintln(os.Stdout, upgrade.Describe())
 	}
 
-	exit(app.Run(), "")
-}
-
-// runServer parses `tm server [--stop|--restart|--detach]`.
-func runServer(args []string) error {
-	fs := flag.NewFlagSet("server", flag.ExitOnError)
-	stop := fs.Bool("stop", false, "stop the running server; sessions keep running")
-	restart := fs.Bool("restart", false,
-		"restart the server from this tm binary, e.g. after upgrading it; sessions keep running")
-	detach := fs.Bool("detach", false, "start the server in the background, unless it is running")
-	_ = fs.Parse(args)
-
-	mode := app.ServerRun
-
-	for _, f := range []struct {
-		set  bool
-		mode app.ServerMode
-	}{{*stop, app.ServerStop}, {*restart, app.ServerRestart}, {*detach, app.ServerDetach}} {
-		if !f.set {
-			continue
-		}
-
-		if mode != app.ServerRun {
-			return errors.New("use only one of --stop, --restart and --detach")
-		}
-
-		mode = f.mode
-	}
-
-	return app.RunServer(mode)
-}
-
-// runService parses `tm service [install|uninstall|status]`.
-func runService(args []string) error {
-	fs := flag.NewFlagSet("service", flag.ExitOnError)
-	fs.Usage = func() {
-		_, _ = fmt.Fprint(fs.Output(), `usage: tm service [install|uninstall|status]
-
-Sets tm's server up to start at login: a launchd agent on macOS, a systemd user
-unit on Linux, a Run entry in the registry on Windows.
-
-  install    the service and start the server
-  uninstall  remove the service; sessions keep running
-  status     show whether it is installed and the server running (the default)
-`)
-	}
-	_ = fs.Parse(args)
-
-	if fs.NArg() > 1 {
-		fs.Usage()
-		os.Exit(2)
-	}
-
-	return app.RunService(fs.Arg(0), os.Stdout)
-}
-
-// sessionID parses the --id flag the hidden __worker and __proxy subcommands take, naming
-// the flag set after the subcommand (sub) so a usage error reports the right one.
-func sessionID(sub string, args []string) string {
-	fs := flag.NewFlagSet(sub, flag.ExitOnError)
-	id := fs.String("id", "", "session id")
-	_ = fs.Parse(args)
-
-	return *id
-}
-
-func exit(err error, what string) {
+	err := root().Run(context.Background(), os.Args)
 	if err == nil {
 		return
 	}
 
-	if what == "" {
-		fmt.Fprintln(os.Stderr, "tm:", err)
-	} else {
-		fmt.Fprintf(os.Stderr, "tm %s: %v\n", what, err)
+	fmt.Fprintln(os.Stderr, err)
+
+	if usage := (usageError{}); errors.As(err, &usage) {
+		os.Exit(exitUsage)
 	}
 
 	os.Exit(1)
+}
+
+// usageError is an error in the arguments tm was run with, rather than in what it did.
+type usageError struct{ error }
+
+// root is the tm command: the menu when run alone, and the subcommands that take arguments.
+//
+// Build tm with the urfave_cli_no_template tag, as its releases and tests are: cli then
+// writes the help itself. Without the tag it renders the help with text/template, and a
+// program that can reach a template's Execute keeps every exported method of every type
+// it links, the linker no longer knowing which are called: 8 MB more of a release.
+func root() *cli.Command {
+	return &cli.Command{
+		Name:  "tm",
+		Usage: "terminal sessions that keep running, and can be used from other machines",
+		Description: "Run alone, tm opens its menu: the sessions, and every other command.\n" +
+			"The commands here are the few that take arguments.",
+		Version: upgrade.Describe(),
+		Action:  action("", func(*cli.Command) error { return app.Run() }),
+		OnUsageError: func(_ context.Context, cmd *cli.Command, err error, _ bool) error {
+			return usageError{fmt.Errorf("%s: %w (see %s --help)", cmd.FullName(), err, cmd.FullName())}
+		},
+		Commands: []*cli.Command{
+			serverCommand(),
+			serviceCommand(),
+			{
+				Name:  "version",
+				Usage: "print tm's version",
+				Action: action("version", func(cmd *cli.Command) error {
+					cli.ShowVersion(cmd.Root())
+
+					return nil
+				}),
+			},
+			{
+				Name:   server.AccessCommand,
+				Hidden: true,
+				Action: action("access", func(*cli.Command) error {
+					if server.ProbeAccess() {
+						os.Exit(server.AccessRefused)
+					}
+
+					return nil
+				}),
+			},
+			sessionCommand("__worker", "worker", app.RunWorker),
+			sessionCommand(worker.ProxyCommand, "proxy", app.RunProxy),
+		},
+	}
+}
+
+// serverCommand is `tm server [run|start|stop|restart]`. Alone it is run, which is what
+// the service a login starts runs, and what a session's worker starts a server with: one
+// from a tm older than these subcommands must still get a server out of this binary.
+func serverCommand() *cli.Command {
+	const label = "server"
+
+	sub := func(name, usage string, mode app.ServerMode) *cli.Command {
+		return &cli.Command{
+			Name:   name,
+			Usage:  usage,
+			Action: action(label, func(*cli.Command) error { return app.RunServer(mode) }),
+		}
+	}
+
+	run := sub("run", "run the server in the foreground", app.ServerRun)
+
+	return &cli.Command{
+		Name:  label,
+		Usage: "run, start, stop or restart tm's server",
+		Description: "tm starts its server when it isn't running, so these are for when it has to be told.\n" +
+			"Sessions keep running whatever happens to the server. Alone, it is run.",
+		Action: run.Action,
+		Commands: []*cli.Command{
+			run,
+			sub("start", "start the server in the background, unless it is running", app.ServerStart),
+			sub("stop", "stop the running server", app.ServerStop),
+			sub("restart", "restart the server from this tm binary, e.g. after upgrading it", app.ServerRestart),
+		},
+	}
+}
+
+// serviceCommand is `tm service [install|uninstall|status]`.
+func serviceCommand() *cli.Command {
+	run := func(a service.Action) cli.ActionFunc {
+		return action("service", func(*cli.Command) error { return app.RunService(string(a), os.Stdout) })
+	}
+
+	return &cli.Command{
+		Name:  "service",
+		Usage: "have tm's server start at login",
+		Description: "Sets tm's server up to start at login: a launchd agent on macOS, a systemd user\n" +
+			"unit on Linux, a Run entry in the registry on Windows. Alone, it is status.",
+		Action: run(service.ActionStatus),
+		Commands: []*cli.Command{
+			{
+				Name:   string(service.ActionInstall),
+				Usage:  "install the service and start the server",
+				Action: run(service.ActionInstall),
+			},
+			{
+				Name:   string(service.ActionUninstall),
+				Usage:  "remove the service; sessions keep running",
+				Action: run(service.ActionUninstall),
+			},
+			{
+				Name:   string(service.ActionStatus),
+				Usage:  "show whether it is installed and the server running",
+				Action: run(service.ActionStatus),
+			},
+		},
+	}
+}
+
+// sessionCommand is a hidden subcommand that works for one session, named by --id: what
+// errors call it is label.
+func sessionCommand(name, label string, run func(id string) error) *cli.Command {
+	const id = "id"
+
+	return &cli.Command{
+		Name:   name,
+		Hidden: true,
+		Flags:  []cli.Flag{&cli.StringFlag{Name: id, Usage: "session id"}},
+		Action: action(label, func(cmd *cli.Command) error { return run(cmd.String(id)) }),
+	}
+}
+
+// action is what a command does once its flags are parsed. An argument left over is one
+// the command doesn't know, a mistyped subcommand say, and is refused rather than ignored;
+// an error from run is reported under label, the command's name for people.
+func action(label string, run func(*cli.Command) error) cli.ActionFunc {
+	prefix := "tm"
+	if label != "" {
+		prefix += " " + label
+	}
+
+	return func(_ context.Context, cmd *cli.Command) error {
+		if cmd.Args().Present() {
+			what := "argument"
+			// cli gives every command a help subcommand, which doesn't make it one that
+			// takes subcommands.
+			if slices.ContainsFunc(cmd.Commands, func(c *cli.Command) bool { return c.Name != "help" }) {
+				what = "command"
+			}
+
+			return usageError{fmt.Errorf("%s: unknown %s %q (see %s --help)",
+				cmd.FullName(), what, cmd.Args().First(), cmd.FullName())}
+		}
+
+		if err := run(cmd); err != nil {
+			return fmt.Errorf("%s: %w", prefix, err)
+		}
+
+		return nil
+	}
 }

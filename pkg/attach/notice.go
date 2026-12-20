@@ -161,7 +161,7 @@ func NotPassedNotice(name, to, reason string) string {
 func ReconnectingNotice() []byte { return notice("[tm reconnecting...]", "", "") }
 
 // ServerStoppedNotice is shown when tm leaves because its server was stopped on
-// purpose (`tm server --stop`).
+// purpose (`tm server stop`).
 func ServerStoppedNotice() []byte { return notice("[tm server stopped]", "", "") }
 
 // UpgradedNotice is shown when /self-upgrade installed release version and tm

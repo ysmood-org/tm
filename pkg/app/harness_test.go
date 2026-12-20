@@ -127,7 +127,10 @@ var tmBin = sync.OnceValues(func() (string, error) {
 
 	bin := filepath.Join(dir, "tm")
 
-	out, err := exec.Command("go", "build", "-o", bin, "github.com/ysmood/tm").CombinedOutput()
+	// The tag is the one tm's releases are built with (see .goreleaser.yaml), so the help
+	// under test is the help they print.
+	out, err := exec.Command("go", "build", "-tags", "urfave_cli_no_template", "-o", bin,
+		"github.com/ysmood/tm").CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("build tm: %w: %s", err, out)
 	}
@@ -287,7 +290,7 @@ func (e *tmEnv) logServerOnFailure() {
 
 // cleanUpProcesses registers a cleanup that ends what the test left running:
 // its server and the workers of its sessions. The server goes first, with
-// `tm server --stop`: a server restarts the session of a worker that dies, so
+// `tm server stop`: a server restarts the session of a worker that dies, so
 // killing the workers under it would only have it start new ones, which
 // nothing would end. Its Bye tells the workers not to restart it either.
 //
@@ -317,9 +320,9 @@ func (e *tmEnv) killWorkers() {
 }
 
 // stopTestServer stops the test's server, if one runs, with `tm server
-// --stop`.
+// stop`.
 func (e *tmEnv) stopTestServer() {
-	cmd := exec.Command(e.bin, "server", "--stop")
+	cmd := exec.Command(e.bin, "server", "stop")
 	cmd.Env = e.env
 	_ = cmd.Run()
 }

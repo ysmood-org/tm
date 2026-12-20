@@ -178,7 +178,7 @@ const (
 	// rather than leaving tm, so the user can pick or start another session.
 	OutcomeSessionExited
 	// OutcomeServerStopped means the server was stopped on purpose (`tm server
-	// --stop`). The sessions keep running, but nothing restarts the server until
+	// stop`). The sessions keep running, but nothing restarts the server until
 	// tm runs again, so the caller leaves tm.
 	OutcomeServerStopped
 	// OutcomeHost means a session asked to switch to the one this relay runs

@@ -229,7 +229,7 @@ func TestSystemdUnit(t *testing.T) {
 	g.Desc("%s", out).E(err)
 }
 
-// The Windows Run entry runs `tm server --detach`, through cmd.exe only when the
+// The Windows Run entry runs `tm server start`, through cmd.exe only when the
 // server needs an environment of its own, and refuses what cmd.exe would mangle.
 func TestRunCommand(t *testing.T) {
 	g := got.T(t)
@@ -239,13 +239,13 @@ func TestRunCommand(t *testing.T) {
 
 	cmd, err := s.runCommand()
 	g.E(err)
-	g.Eq(cmd, `"C:\Program Files\tm\tm.exe" server --detach`)
+	g.Eq(cmd, `"C:\Program Files\tm\tm.exe" server start`)
 
 	s.Env = []string{`TM_HOME=C:\Users\me\tm home`, "TM_DERP_MAP_URL=http://relay/a?b&c"}
 	cmd, err = s.runCommand()
 	g.E(err)
 	g.Eq(cmd, `cmd.exe /d /c set "TM_HOME=C:\Users\me\tm home"&& set "TM_DERP_MAP_URL=http://relay/a?b&c"&& `+
-		`"C:\Program Files\tm\tm.exe" server --detach`)
+		`"C:\Program Files\tm\tm.exe" server start`)
 
 	s.Env = []string{`TM_HOME=C:\100%`}
 	_, err = s.runCommand()

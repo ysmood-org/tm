@@ -12,7 +12,8 @@ How tm works and why. For using it, see the [README](../README.md).
   filtered with VS Code-like [fuzzy search](https://github.com/sahilm/fuzzy) — typing the letters
   of a command in order finds it (`ds` finds `/detach-session`), and a leading `/` lists only the
   commands. Only `tm server`, `tm service`
-  and `tm version` take arguments.
+  and `tm version` take arguments; `tm --help` lists them, and `--help` after one says what it
+  takes. An argument tm doesn't know is an error, not a menu.
 - Use a machine's shells from another machine as if they were local, with no SSH server, port
   forwarding or account to set up.
 
@@ -27,14 +28,15 @@ server crash nor an upgrade kills your shells:
 - If the server crashes, every attached `tm` prints `[tm reconnecting...]`, starts a new one and
   redraws its session where it was; a session's worker restarts it too, when no `tm` is around.
   The new server takes the running sessions over.
-- `tm server --stop` (or the menu's `/stop-server`) stops the server, and only the server: the
+- `tm server stop` (or the menu's `/stop-server`) stops the server, and only the server: the
   sessions keep running, an attached `tm` prints `[tm server stopped]` and leaves, and the next
   `tm` starts a server again.
-- `tm server --restart` restarts the server from the `tm` binary — after you upgraded it, say. It
+- `tm server restart` restarts the server from the `tm` binary — after you upgraded it, say. It
   keeps its process, so a service manager running it carries on, and every attached `tm`
   reconnects to its session, as after a crash.
-- `tm server` runs the server in the foreground, and `tm server --detach` starts it in the
-  background, unless it is running, and returns once it answers.
+- `tm server run`, or `tm server` alone, runs the server in the foreground, and
+  `tm server start` starts it in the background, unless it is running, and returns once it
+  answers.
 
 A reboot ends every session's shell, but not the session: the server comes back with the next
 `tm`, or at login with [a service](#starting-at-login), and [restarts](#restarting-sessions) them.
@@ -177,9 +179,9 @@ what the system has:
   which starts it: `tm service install` asks to turn it on, as above, and goes on once it runs.
 - The service only starts the server; the server is the same as one `tm` started. On macOS and
   Linux, stopping the service (`systemctl --user stop tm`, uninstalling it) ends the server the way
-  a crash does, so the sessions keep running and a new server takes over. `tm server --stop` stops
+  a crash does, so the sessions keep running and a new server takes over. `tm server stop` stops
   it for good.
-- On Windows the entry runs `tm server --detach`, so a console window flashes at login.
+- On Windows the entry runs `tm server start`, so a console window flashes at login.
 - If a server `tm` started is already running when you install the service, it keeps serving; the
   service starts the next one.
 
@@ -552,7 +554,7 @@ other. It is listed once a namespace of another machine is connected, and asks, 
   than the shells of the namespace give. It lets go of a port as soon as the session ends, and of
   everything when the connection is lost.
 - Dropping the namespace ends the ports forwarded to and from its machine.
-- While tm's server is stopped (`tm server --stop`) nothing is forwarded: the session doesn't
+- While tm's server is stopped (`tm server stop`) nothing is forwarded: the session doesn't
   start it again, the next `tm` does. A machine running a tm from before `/forward-port` says so
   when asked to forward.
 
@@ -612,7 +614,7 @@ once a namespace of another machine is connected, and leaves this machine's `tm`
 
 A `tm` built from a checkout isn't a release, so it is left alone. Where you can't write to the
 directory `tm` is in, install the new version the way you installed it, then run
-`tm server --restart`.
+`tm server restart`.
 
 ## Environment variables
 

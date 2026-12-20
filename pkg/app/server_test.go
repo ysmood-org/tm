@@ -103,7 +103,7 @@ func TestWorkerRestartsServer(t *testing.T) {
 	e.Len(sessions, 1)
 }
 
-// `tm server --stop` stops the server and nothing more: an attached relay says
+// `tm server stop` stops the server and nothing more: an attached relay says
 // so and leaves tm, no one starts the server again, and the shells run on.
 func TestServerStopLeavesSessionsRunning(t *testing.T) {
 	e := setupTM(t)
@@ -112,7 +112,7 @@ func TestServerStopLeavesSessionsRunning(t *testing.T) {
 	tm := e.start()
 	tm.enter("aaa")
 
-	stop := exec.Command(e.bin, "server", "--stop")
+	stop := exec.Command(e.bin, "server", "stop")
 	stop.Env = e.env
 	e.E(stop.Run())
 
@@ -217,17 +217,17 @@ func (e *tmEnv) tmRun(args ...string) string {
 	return string(out)
 }
 
-// `tm server --detach` starts the server in the background and returns once it
+// `tm server start` starts the server in the background and returns once it
 // answers — what a login item runs; with one running already, it leaves it be.
-func TestServerDetach(t *testing.T) {
+func TestServerStart(t *testing.T) {
 	e := setupTM(t)
 
-	e.tmRun("server", "--detach")
+	e.tmRun("server", "start")
 	e.True(e.serverAnswers())
 
 	pid := e.serverPID()
 
-	e.tmRun("server", "--detach")
+	e.tmRun("server", "start")
 	e.Eq(e.serverPID(), pid)
 }
 
@@ -241,7 +241,7 @@ func TestServiceStatus(t *testing.T) {
 	e.Has(out, "server   not running")
 	e.False(e.serverAnswers())
 
-	e.tmRun("server", "--detach")
+	e.tmRun("server", "start")
 	e.Has(e.tmRun("service", "status"), "server   running, started by tm")
 }
 
@@ -273,7 +273,7 @@ func TestMenuServiceStatus(t *testing.T) {
 	tm.waitExit()
 }
 
-// `tm server --restart` restarts the server in its own process — a service
+// `tm server restart` restarts the server in its own process — a service
 // manager watching it sees it carry on — and nothing is lost: the attached
 // terminal reconnects to the same shell, an open menu keeps working, and the
 // sessions keep running.
@@ -296,7 +296,7 @@ func TestServerRestart(t *testing.T) {
 
 	mark := tm.mark()
 
-	e.tmRun("server", "--restart")
+	e.tmRun("server", "restart")
 	tm.mustFrom(mark, "[tm reconnecting")
 	tm.quiet()
 	tm.run("after") // the same shell answers, through the restarted server
@@ -319,12 +319,12 @@ func TestServerRestart(t *testing.T) {
 	menu.waitExit()
 }
 
-// With no server running, `tm server --restart` starts one.
+// With no server running, `tm server restart` starts one.
 func TestServerRestartStartsOne(t *testing.T) {
 	e := setupTM(t)
 
 	e.False(e.serverAnswers())
-	e.tmRun("server", "--restart")
+	e.tmRun("server", "restart")
 	e.True(e.serverAnswers())
 }
 
@@ -391,7 +391,7 @@ func TestServerUnderServiceManager(t *testing.T) {
 	// Stop the server for good before unloading its job, so the worker doesn't
 	// restart it in between; the harness kills the worker after.
 	e.Cleanup(func() {
-		stop := exec.Command(e.bin, "server", "--stop")
+		stop := exec.Command(e.bin, "server", "stop")
 		stop.Env = e.env
 		_ = stop.Run()
 
@@ -400,7 +400,7 @@ func TestServerUnderServiceManager(t *testing.T) {
 		}
 	})
 
-	detach := exec.Command(e.bin, "server", "--detach")
+	detach := exec.Command(e.bin, "server", "start")
 	detach.Env = append(slices.Clone(e.env), config.EnvDirectServer+"=")
 	out, err := detach.CombinedOutput()
 	e.Desc("%s", out).E(err)
