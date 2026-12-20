@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"strings"
 	"time"
 
@@ -192,19 +193,18 @@ func namespaceCommands() *cli.Command {
 			},
 			namespaceShare("share", "share a namespace and show its address, which lets one machine in", false),
 			namespaceShare("rotate", "give a shared namespace a new address, cutting off every machine let in", true),
+			namespaceUnshare(),
+			namespaceConnect(),
 			{
-				Name:      "unshare",
-				Usage:     "stop sharing a namespace, cutting off every machine let in",
-				ArgsUsage: argNamespace,
-				Action:    takes(func(_ *cli.Command, args []string) error { return app.NamespaceUnshare(args[0]) }),
+				Name:  "reach",
+				Usage: "list the machines in reach, and what each has connected",
+				Description: "The machines of the namespaces this one has connected, of those they have, and so\n" +
+					"on: what there is to pass, and to whom. A machine is named by the namespaces it is\n" +
+					"reached through, as in devbox/build; this one is \".\".",
+				Flags:  []cli.Flag{jsonFlag()},
+				Action: action("namespace reach", func(cmd *cli.Command) error { return app.NamespaceReach(cmd.Bool(flagJSON)) }),
 			},
-			{
-				Name:  "connect",
-				Usage: "add the namespace another machine shares, from its address on stdin",
-				Description: "The address is read from stdin, never taken as an argument: the shell's history\n" +
-					"and ps would keep it. Typed on a terminal, it is not shown.",
-				Action: action("namespace connect", func(*cli.Command) error { return app.NamespaceConnect() }),
-			},
+			namespacePass(),
 			{
 				Name:  "drop",
 				Usage: "drop a namespace; no session ends",
@@ -412,5 +412,91 @@ func namespaceShare(name, usage string, rotate bool) *cli.Command {
 		Action: takes(func(cmd *cli.Command, args []string) error {
 			return app.NamespaceShare(args[0], rotate, cmd.Bool(toStdout))
 		}),
+	}
+}
+
+// namespacePass is `tm namespace pass`.
+func namespacePass() *cli.Command {
+	const to, own = "to", "own"
+
+	return &cli.Command{
+		Name:  "pass",
+		Usage: "have a machine in reach connect namespaces another has",
+		Description: "The machine then reaches them without the machines in between. `tm namespace reach`\n" +
+			"lists the machines, and what each has connected.\n\n" +
+			"   tm namespace pass build --to .\n" +
+			"   tm namespace pass build --to devbox",
+		ArgsUsage: argNamespace + "...",
+		Flags: []cli.Flag{
+			&cli.StringFlag{Name: to, Required: true, Usage: "the `MACHINE` that is to connect them; \".\" is this one"},
+			&cli.BoolFlag{Name: own, Usage: "pass one of this machine's own namespaces, which shares it"},
+		},
+		Action: takes(func(cmd *cli.Command, args []string) error {
+			return app.NamespacePass(app.PassArgs{Namespaces: args, To: cmd.String(to), Own: cmd.Bool(own)})
+		}),
+	}
+}
+
+// statusCommand is `tm status`.
+func statusCommand() *cli.Command {
+	return &cli.Command{
+		Name:  "status",
+		Usage: "show sessions, disk use and the server",
+		Flags: []cli.Flag{
+			namespaceFlag("show the sessions of this `NAMESPACE`: a name, the start of an id, or '*' for every one"),
+			&cli.BoolFlag{Name: flagJSON, Usage: "write it as JSON"},
+		},
+		Action: action("status", func(cmd *cli.Command) error {
+			return app.StatusCommand(cmd.String(flagNamespace), cmd.Bool(flagJSON))
+		}),
+	}
+}
+
+// upgradeCommand is `tm upgrade`.
+func upgradeCommand() *cli.Command {
+	const remote = "remote"
+
+	return &cli.Command{
+		Name:  "upgrade",
+		Usage: "install tm's latest release, here or on the machines of connected namespaces",
+		Description: "Alone it upgrades this tm, and restarts its server from the new one; sessions keep\n" +
+			"running. With --remote it has the machine of every namespace connected from another\n" +
+			"one do the same, or of those named, each machine once.",
+		ArgsUsage: "[" + argNamespace + "...]",
+		Flags: []cli.Flag{
+			&cli.BoolFlag{Name: remote, Usage: "upgrade tm on the machines of connected namespaces instead"},
+		},
+		Action: takes(func(cmd *cli.Command, args []string) error {
+			if cmd.Bool(remote) {
+				return app.RemoteUpgrade(args)
+			}
+
+			if len(args) > 0 {
+				return app.UsageError{Err: errors.New("namespaces are named with --remote: alone, this tm is upgraded")}
+			}
+
+			return app.UpgradeCommand()
+		}),
+	}
+}
+
+// namespaceUnshare is `tm namespace unshare`.
+func namespaceUnshare() *cli.Command {
+	return &cli.Command{
+		Name:      "unshare",
+		Usage:     "stop sharing a namespace, cutting off every machine let in",
+		ArgsUsage: argNamespace,
+		Action:    takes(func(_ *cli.Command, args []string) error { return app.NamespaceUnshare(args[0]) }),
+	}
+}
+
+// namespaceConnect is `tm namespace connect`.
+func namespaceConnect() *cli.Command {
+	return &cli.Command{
+		Name:  "connect",
+		Usage: "add the namespace another machine shares, from its address on stdin",
+		Description: "The address is read from stdin, never taken as an argument: the shell's history\n" +
+			"and ps would keep it. Typed on a terminal, it is not shown.",
+		Action: action("namespace connect", func(*cli.Command) error { return app.NamespaceConnect() }),
 	}
 }

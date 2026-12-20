@@ -77,6 +77,8 @@ func root() *cli.Command {
 			namespaceCommands(),
 			copyCommand(),
 			portCommands(),
+			statusCommand(),
+			upgradeCommand(),
 			serverCommand(),
 			serviceCommand(),
 			{

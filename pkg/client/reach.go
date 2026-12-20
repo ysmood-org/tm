@@ -263,3 +263,13 @@ func PassedName(src ReachSource) string {
 
 	return name
 }
+
+// Source is the namespace with the given id, when it was found.
+func (r *Reach) Source(id string) (ReachSource, bool) {
+	i, ok := r.have[id]
+	if !ok {
+		return ReachSource{}, false
+	}
+
+	return r.Sources[i], true
+}

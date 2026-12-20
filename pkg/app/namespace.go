@@ -252,3 +252,212 @@ func readAddress() (string, error) {
 
 	return strings.TrimSpace(line), nil
 }
+
+// reachRow is a machine as `tm namespace reach --json` writes it.
+type reachRow struct {
+	// Machine names the machine by the namespaces it is reached through, as
+	// `tm namespace pass --to` takes it: "." is this one.
+	Machine string `json:"machine"`
+	ID      string `json:"id"`
+	Host    string `json:"host"`
+	// Connected is the namespaces it has connected from other machines.
+	Connected []reachNamespace `json:"connected"`
+}
+
+// reachNamespace is a namespace a machine in reach has connected.
+type reachNamespace struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Host    string `json:"host,omitempty"`
+	Offline bool   `json:"offline,omitempty"`
+}
+
+// machinePath names machine mc by the namespaces it is reached through.
+func machinePath(r *client.Reach, mc client.ReachMachine) string {
+	if len(mc.Via) == 0 {
+		return "."
+	}
+
+	return r.Path(mc.Via, "/")
+}
+
+// NamespaceReach is `tm namespace reach`: the machines in reach of this one —
+// those of the namespaces it has connected, those of the namespaces they
+// have, and so on, as far as /pass-namespaces looks — and what each has
+// connected. It is what there is to pass, and to whom.
+func NamespaceReach(asJSON bool) error {
+	return command(func(c *client.Client) error {
+		r, err := client.Walk(c)
+		if err != nil {
+			return err
+		}
+
+		rows := make([]reachRow, 0, len(r.Machines))
+
+		for _, mc := range r.Machines {
+			row := reachRow{Machine: machinePath(r, mc), ID: mc.ID, Host: mc.Host, Connected: []reachNamespace{}}
+
+			// In the order they were found, which is the order they are listed in.
+			for _, src := range r.Sources {
+				if !mc.Connected[src.NS.ID] {
+					continue
+				}
+
+				ns := reachNamespace{ID: src.NS.ID, Name: r.Name(src.NS), Offline: src.Offline}
+				if src.NS.Remote != nil {
+					ns.Host = src.NS.Remote.Host
+				}
+
+				row.Connected = append(row.Connected, ns)
+			}
+
+			rows = append(rows, row)
+		}
+
+		if asJSON {
+			return printJSON(stdout, rows)
+		}
+
+		cells := make([][]string, 0, len(rows))
+
+		for _, row := range rows {
+			names := make([]string, 0, len(row.Connected))
+
+			for _, ns := range row.Connected {
+				name := ns.Name
+				if ns.Offline {
+					name += " (offline)"
+				}
+
+				names = append(names, name)
+			}
+
+			cells = append(cells, []string{row.Machine, row.Host, strings.Join(names, ", ")})
+		}
+
+		return printTable(stdout, []string{"MACHINE", "HOST", "HAS CONNECTED"}, cells)
+	})
+}
+
+// PassArgs is what `tm namespace pass` was asked for.
+type PassArgs struct {
+	// Namespaces names the namespaces to pass, and To the machine that is to
+	// connect them, as `tm namespace reach` names it.
+	Namespaces []string
+	To         string
+	// Own lets one of this machine's own namespaces be passed, which shares
+	// it.
+	Own bool
+}
+
+// NamespacePass is `tm namespace pass`: it has a machine in reach connect
+// namespaces another has, as /pass-namespaces does, so that it reaches them
+// without the machines in between. How it went is said for each namespace.
+func NamespacePass(o PassArgs) error {
+	return command(func(c *client.Client) error {
+		r, err := client.Walk(c)
+		if err != nil {
+			return err
+		}
+
+		dest, err := reachMachine(r, o.To)
+		if err != nil {
+			return err
+		}
+
+		srcs := make([]client.ReachSource, 0, len(o.Namespaces))
+
+		for _, val := range o.Namespaces {
+			src, err := reachSource(r, val)
+			if err != nil {
+				return err
+			}
+
+			if src.Local && !o.Own && src.Host != dest.ID {
+				return usagef("namespace %s is this machine's own, and passing it shares it: say so with --own", r.Name(src.NS))
+			}
+
+			srcs = append(srcs, src)
+		}
+
+		failed := 0
+
+		for _, src := range srcs {
+			name := client.PassedName(src)
+
+			switch already, err := passOne(c, src, dest); {
+			case err != nil:
+				failed++
+
+				_, _ = io.WriteString(stdout, name+": not passed to "+dest.Label+": "+err.Error()+"\n")
+			case already:
+				_, _ = io.WriteString(stdout, name+": "+dest.Label+" has it already\n")
+			default:
+				_, _ = io.WriteString(stdout, name+": passed to "+dest.Label+"\n")
+			}
+		}
+
+		if failed > 0 {
+			return errors.New(strconv.Itoa(failed) + " not passed")
+		}
+
+		return nil
+	})
+}
+
+// passOne has machine dest connect namespace src, unless it has it: as its
+// own, which is an error, or connected already.
+func passOne(c *client.Client, src client.ReachSource, dest client.ReachMachine) (already bool, err error) {
+	switch {
+	case src.Host == dest.ID:
+		return false, errors.New("it is that machine's own")
+	case dest.Connected[src.NS.ID]:
+		return true, nil
+	}
+
+	return c.PassNamespace(client.PassOf(src, dest))
+}
+
+// reachMachine is the machine to names, among those r found: by the
+// namespaces it is reached through, "." being this one.
+func reachMachine(r *client.Reach, to string) (client.ReachMachine, error) {
+	paths := make([]string, 0, len(r.Machines))
+
+	for _, mc := range r.Machines {
+		path := machinePath(r, mc)
+		if path == strings.Trim(to, "/") || (to == "" && path == ".") {
+			return mc, nil
+		}
+
+		paths = append(paths, path)
+	}
+
+	return client.ReachMachine{}, usagef("no machine %q in reach: there is %s (see tm namespace reach)",
+		to, strings.Join(paths, ", "))
+}
+
+// reachSource is the namespace val names, among those r found: by what it
+// is called here, by its name where it lives, or by the start of its id.
+func reachSource(r *client.Reach, val string) (client.ReachSource, error) {
+	var hits []client.ReachSource
+
+	for _, src := range r.Sources {
+		if r.Name(src.NS) == val || src.NS.Name == val || (val != "" && strings.HasPrefix(src.NS.ID, val)) {
+			hits = append(hits, src)
+		}
+	}
+
+	switch len(hits) {
+	case 0:
+		return client.ReachSource{}, usagef("no namespace %q in reach (see tm namespace reach)", val)
+	case 1:
+		return hits[0], nil
+	}
+
+	cands := make([]string, 0, len(hits))
+	for _, src := range hits {
+		cands = append(cands, client.PassedName(src)+" ("+src.NS.ID[:min(shortID, len(src.NS.ID))]+")")
+	}
+
+	return client.ReachSource{}, usagef("namespace %s is ambiguous: %s", val, strings.Join(cands, ", "))
+}
