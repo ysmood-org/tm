@@ -66,7 +66,14 @@ func (s *Server) answer(c *proto.Conn, req proto.Request, scope string) {
 		}
 	}
 
-	if data, merr := json.Marshal(reply); merr == nil {
+	data, merr := json.Marshal(reply)
+	if merr == nil && len(data) > proto.MaxPayload {
+		// A frame holds no more, and a request nothing answers would wait for
+		// good: its client has no way to tell.
+		data, merr = json.Marshal(proto.Reply{ID: req.ID, Error: "the answer is too large to send"})
+	}
+
+	if merr == nil {
 		_ = c.Write(proto.MsgReply, data)
 	}
 
@@ -260,7 +267,8 @@ func (s *Server) narrow(op string, a *proto.Args, scope string) error {
 		}
 
 		return nil
-	case proto.OpSessionsGet, proto.OpSessionsRename, proto.OpSessionsKill, proto.OpSessionsClear:
+	case proto.OpSessionsGet, proto.OpSessionsRename, proto.OpSessionsKill, proto.OpSessionsClear,
+		proto.OpSessionsDrive:
 		return s.sessionInScope(scope, a.ID)
 	case proto.OpSessionsSwitch:
 		if a.Target == nil || a.Target.NS != scope {
@@ -438,6 +446,8 @@ func (s *Server) handleSessions(op string, a proto.Args) (any, error) {
 		return s.changed(nil, s.core.KillSession(a.NS, a.ID))
 	case proto.OpSessionsClear:
 		return nil, s.core.ClearHistory(a.NS, a.ID)
+	case proto.OpSessionsDrive:
+		return s.drive(a.ID, a.Drive)
 	case proto.OpSessionsSwitch:
 		if a.Target == nil {
 			return nil, errors.New("switch: no target")
@@ -451,15 +461,21 @@ func (s *Server) handleSessions(op string, a proto.Args) (any, error) {
 
 		return nil, s.core.SwitchSession(a.ID, *a.Target)
 	case proto.OpSessionsReap:
-		n, err := s.core.Reap()
-		if n > 0 {
-			s.broadcast(proto.Event{Kind: proto.EventSessions})
-		}
-
-		return n, err
+		return s.reap()
 	}
 
 	return nil, errors.New("unknown request: " + op)
+}
+
+// reap restarts the sessions whose process has died (see Core.Reap), telling
+// subscribers when that left some stopped, and reports how many.
+func (s *Server) reap() (int, error) {
+	n, err := s.core.Reap()
+	if n > 0 {
+		s.broadcast(proto.Event{Kind: proto.EventSessions})
+	}
+
+	return n, err
 }
 
 // create starts a new session and takes its worker over, as it does the ones

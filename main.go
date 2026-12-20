@@ -45,6 +45,10 @@ func main() {
 		os.Exit(exitUsage)
 	}
 
+	if status := (app.StatusError{}); errors.As(err, &status) {
+		os.Exit(status.Code)
+	}
+
 	os.Exit(1)
 }
 

@@ -196,6 +196,16 @@ func (s *scrollback) Paint() []byte {
 	return s.scr.paint()
 }
 
+// InputModes reports the modes the session's program has set that decide
+// what a terminal sends it: whether it takes pastes between markers, and
+// whether the cursor keys send their application sequences.
+func (s *scrollback) InputModes() (paste, appCursor bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.scr.modes.paste, s.scr.modes.appCursor
+}
+
 // Modes returns the escape stream that switches back on the terminal modes
 // the session's program has set, on a client that still shows the session's
 // screen (see termModes.rearm).

@@ -125,6 +125,12 @@ const (
 	// MsgForward opens a forward stream (see forward.go). Payload is a JSON
 	// ForwardReq.
 	MsgForward
+	// MsgDrive asks the worker to type into the session without attaching to
+	// it (see drive.go). Payload is a JSON Drive. The worker answers MsgOK at
+	// once — a worker from before this request closes the connection instead
+	// — or MsgError for what it can't type, then, once it is done, a MsgReply
+	// whose payload is a JSON Driven, and closes the connection.
+	MsgDrive
 )
 
 // Flow control of an attach stream (see MsgAck).

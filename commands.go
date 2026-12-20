@@ -1,6 +1,9 @@
 package main
 
 import (
+	"strings"
+	"time"
+
 	"github.com/urfave/cli/v3"
 	"github.com/ysmood/tm/pkg/app"
 )
@@ -12,6 +15,7 @@ import (
 const (
 	flagNamespace = "namespace"
 	flagJSON      = "json"
+	flagTimeout   = "timeout"
 )
 
 // cmdList is the command of a group that lists what the group is about, which is also
@@ -66,6 +70,8 @@ func sessionCommands() *cli.Command {
 					return app.SessionAttach(cmd.String(flagNamespace), args[0])
 				}),
 			},
+			sessionSend(),
+			sessionKey(),
 			sessionRead(),
 			{
 				Name:      "rename",
@@ -260,5 +266,63 @@ func portCommands() *cli.Command {
 				}),
 			},
 		},
+	}
+}
+
+// typingFlags is the flags `tm session send` and `tm session key` share.
+func typingFlags() []cli.Flag {
+	return []cli.Flag{
+		&cli.DurationFlag{
+			Name: flagTimeout, Value: 30 * time.Second, //nolint:mnd
+			Usage: "give up after `DURATION`, leaving with status 124",
+		},
+		inNamespace(),
+	}
+}
+
+// sessionSend is `tm session send`.
+func sessionSend() *cli.Command {
+	const enter = "enter"
+
+	return &cli.Command{
+		Name:  "send",
+		Usage: "type text into a session, without attaching to it",
+		Description: "The text is typed as a paste: a shell runs nothing of it until Enter, which --enter\n" +
+			"presses. Several words are typed with a space between them; with no text, what stdin\n" +
+			"holds is typed, less its last line end. Text that starts with a dash goes after --.\n\n" +
+			"   tm session send api --enter 'go test ./...'\n" +
+			"   tm session send api -- -v",
+		ArgsUsage: argSession + " [text...]",
+		Flags: append([]cli.Flag{
+			&cli.BoolFlag{Name: enter, Usage: "press Enter after the text"},
+		}, typingFlags()...),
+		Action: takes(func(cmd *cli.Command, args []string) error {
+			return app.SessionType(app.Typing{
+				NS: cmd.String(flagNamespace), Session: args[0],
+				Text: strings.Join(args[1:], " "), Stdin: len(args) == 1, Enter: cmd.Bool(enter),
+				Timeout: cmd.Duration(flagTimeout),
+			})
+		}),
+	}
+}
+
+// sessionKey is `tm session key`.
+func sessionKey() *cli.Command {
+	return &cli.Command{
+		Name:  "key",
+		Usage: "press keys in a session, without attaching to it",
+		Description: "A key is named: enter, esc, tab, space, backspace, delete, insert, up, down, left,\n" +
+			"right, home, end, pageup, pagedown, f1 to f12, or a single character. ctrl-, alt- and\n" +
+			"shift- before it hold that key down.\n\n" +
+			"   tm session key api ctrl-c\n" +
+			"   tm session key editor esc : w q enter",
+		ArgsUsage: argSession + " <key>...",
+		Flags:     typingFlags(),
+		Action: takes(func(cmd *cli.Command, args []string) error {
+			return app.SessionType(app.Typing{
+				NS: cmd.String(flagNamespace), Session: args[0], Keys: args[1:],
+				Timeout: cmd.Duration(flagTimeout),
+			})
+		}),
 	}
 }

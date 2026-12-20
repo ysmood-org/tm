@@ -555,6 +555,16 @@ func (c *Client) ClearHistory(ns, id string) error {
 	return c.call(proto.OpSessionsClear, proto.Args{NS: ns, ID: id}, nil)
 }
 
+// Drive types d into a session without attaching to it (see proto.Drive),
+// and returns what came of it. It waits as long as d says.
+func (c *Client) Drive(ns, id string, d proto.Drive) (proto.Driven, error) {
+	var out proto.Driven
+
+	err := c.call(proto.OpSessionsDrive, proto.Args{NS: ns, ID: id, Drive: &d}, &out)
+
+	return out, err
+}
+
 // SwitchSession asks the relay attached to session from to move to the target.
 func (c *Client) SwitchSession(from string, to proto.SwitchTarget) error {
 	return c.call(proto.OpSessionsSwitch, proto.Args{ID: from, Target: &to}, nil)

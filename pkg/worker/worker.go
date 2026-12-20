@@ -62,6 +62,10 @@ type Worker struct {
 	ln    net.Listener
 	lock  *os.File // held for the worker's lifetime; see lock.Hold
 
+	// typing is held while a drive writes what it types to the terminal (see
+	// typeIn). It is not w.mu, and is never held with it.
+	typing sync.Mutex
+
 	mu sync.Mutex
 	// clients is every attached client (see clients.go). sizer is the most
 	// recently active one, whose terminal size the session has, and lastInput
@@ -341,6 +345,8 @@ func (w *Worker) serveRequest(c *proto.Conn, mt proto.MsgType, payload []byte) {
 		w.mu.Unlock()
 
 		sendFrames(c, snap)
+	case proto.MsgDrive:
+		w.serveDrive(c, payload)
 	case proto.MsgClear:
 		// Wipe the session's recorded history — its log file — without attaching,
 		// so a later attach replays none of it. The session and any attached client

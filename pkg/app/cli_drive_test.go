@@ -1,0 +1,174 @@
+//go:build unix
+
+package app_test
+
+import (
+	"os/exec"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ysmood/tm/pkg/config"
+	"github.com/ysmood/tm/pkg/proto"
+)
+
+// The commands that type into a session.
+const (
+	cliSend  = "send"
+	cliKey   = "key"
+	cliEnter = "--enter"
+)
+
+// tmStdin is tmRun with input for tm to read from stdin.
+func (e *tmEnv) tmStdin(input string, args ...string) {
+	e.Helper()
+
+	cmd := exec.Command(e.bin, args...)
+	cmd.Env = e.env
+	cmd.Stdin = strings.NewReader(input)
+	out, err := cmd.CombinedOutput()
+	e.Desc("%s", out).E(err)
+}
+
+// `tm session send` types into a session, and `tm session key` presses keys in
+// it, without attaching: a terminal attached to the session sees it typed.
+func TestSessionSendAndKey(t *testing.T) {
+	e := setupTM(t)
+	e.spawn(sessA)
+
+	tm := e.attachRelay(sessA)
+
+	mark := tm.mark()
+
+	e.Eq(e.tmRun(cliSession, cliSend, sessA, cliEnter, "echo", "WHO=$TM_SESSION"), "")
+	tm.mustFrom(mark, "WHO="+sessA)
+
+	// Text from stdin, less its last line end: nothing runs until Enter.
+	mark = tm.mark()
+
+	e.tmStdin("echo STD$((40+2))IN\n", cliSession, cliSend, sessA)
+	tm.mustFrom(mark, "echo STD$((40+2))IN")
+	e.False(tm.waitFor(mark, "STD42IN", grace))
+
+	e.tmRun(cliSession, cliKey, sessA, "enter")
+	tm.mustFrom(mark, "STD42IN")
+
+	// Text that starts with a dash, after --.
+	mark = tm.mark()
+
+	e.tmRun(cliSession, cliSend, sessA, "echo", "--", "-n", "DASH$((40+2))ED;", "echo")
+	e.tmRun(cliSession, cliKey, sessA, "enter")
+	tm.mustFrom(mark, "DASH42ED")
+
+	// Keys: a program that waits is interrupted, and one that reads is ended.
+	mark = tm.mark()
+
+	e.tmRun(cliSession, cliSend, sessA, cliEnter, "sleep 300; echo NOT$((40+2))RUN")
+	tm.mustFrom(mark, "sleep 300")
+	e.tmRun(cliSession, cliKey, sessA, "ctrl-c")
+	tm.mustFrom(mark, "^C")
+
+	mark = tm.mark()
+
+	e.tmRun(cliSession, cliSend, sessA, cliEnter, "cat; echo CAT$((40+2))DONE")
+	e.tmRun(cliSession, cliKey, sessA, "h", "i", "enter", "ctrl-d")
+	tm.mustFrom(mark, "CAT42DONE")
+	e.False(strings.Contains(tm.since(mark), "NOT42RUN"))
+
+	tm.detach()
+	tm.waitExit()
+}
+
+// Typing into a session leaves the terminals attached to it as they were: the
+// one that typed last is still the one a tm inside the session moves, the
+// session keeps its size, and its program is told of no resize.
+func TestSendLeavesTerminalsAlone(t *testing.T) {
+	e := setupTM(t)
+	e.spawn(sessA, sessB)
+
+	first := e.attachRelay(sessA)
+	second := e.attachRelay(sessA)
+
+	second.write("trap 'echo GOT_WINCH' WINCH; echo TRAP$((40+2))SET" + keyEnter)
+	second.must("TRAP42SET")
+	second.quiet()
+
+	mark := second.mark()
+
+	e.tmRun(cliSession, cliSend, sessA, cliEnter, "echo SIZE=$(stty size | tr ' ' x)")
+	second.mustFrom(mark, "SIZE=40x120")
+	e.False(second.waitFor(mark, "GOT_WINCH", grace))
+
+	// The second terminal typed last, not the command: a switch moves it.
+	firstMark := first.mark()
+	mark = second.mark()
+
+	e.E(e.client().SwitchSession(sessA, proto.SwitchTarget{NS: e.ns, ID: sessB, Name: sessB}))
+	second.mustFrom(mark, switchedMsg)
+	e.False(first.waitFor(firstMark, switchedMsg, grace))
+}
+
+// Text of several lines reaches a program that takes pastes as one paste,
+// between the markers, and never with the marker that would end it early.
+func TestSendPastes(t *testing.T) {
+	e := setupTM(t)
+	e.spawn(sessA)
+
+	tm := e.attachRelay(sessA)
+
+	// cat -v shows the markers it is sent, once the program asked for them.
+	mark := tm.mark()
+
+	e.tmRun(cliSession, cliSend, sessA, cliEnter, `printf '\033[?2004h'; cat -v`)
+	tm.mustFrom(mark, "cat -v")
+	tm.quiet()
+
+	mark = tm.mark()
+
+	e.tmStdin("one\ntwo\x1b[201~three\n", cliSession, cliSend, sessA, cliEnter)
+	tm.mustFrom(mark, "^[[200~one")
+	tm.mustFrom(mark, "twothree^[[201~")
+
+	e.tmRun(cliSession, cliKey, sessA, "ctrl-c")
+}
+
+// What can't be typed is refused before anything is; a program that doesn't
+// take what is typed is given up on in time, with status 124.
+func TestSendRefusals(t *testing.T) {
+	e := setupTM(t)
+	e.spawn(sessA)
+
+	for _, c := range []struct {
+		args []string
+		says string
+	}{
+		{[]string{cliSession, cliKey, sessA, "hyper-x"}, "not a key: hyper-x"},
+		{[]string{cliSession, cliKey, sessA}, "tm session key takes <session> <key>..."},
+		{[]string{cliSession, cliSend}, "tm session send takes <session> [text...]"},
+		{[]string{cliSession, cliSend, sessA}, "nothing to type"},
+		{[]string{cliSession, cliSend, sessA, "x", "--timeout", "0s"}, "--timeout takes how long to wait"},
+		{[]string{cliSession, cliSend, sessA, strings.Repeat("x", proto.MaxDriveText+1)}, "too much text to type at once"},
+		{[]string{cliSession, cliSend, "nope", "x"}, `no session "nope"`},
+	} {
+		said, code := e.tmFails(c.args...)
+		e.Desc("%.80q: %s", c.args, said).Eq(code, 2)
+		e.Has(said, c.says)
+	}
+
+	// Run in the session itself, it would type into the program that ran it.
+	cmd := exec.Command(e.bin, cliSession, cliSend, sessA, "x")
+	cmd.Env = append(append([]string{}, e.env...), config.EnvSession+"="+sessA)
+	out, _ := cmd.CombinedOutput()
+	e.Eq(cmd.ProcessState.ExitCode(), 2)
+	e.Has(string(out), "is the one this runs in")
+
+	// A program that reads nothing: the terminal takes only so much for it.
+	e.tmRun(cliSession, cliSend, sessA, cliEnter, "sleep 300")
+
+	start := time.Now()
+	said, code := e.tmFails(cliSession, cliSend, sessA, "--timeout", "1s",
+		strings.Repeat(strings.Repeat("x", 63)+"\n", 1024))
+	e.Eq(code, 124)
+	e.Has(said, "timed out after 1s")
+	e.Lt(time.Since(start), 10*time.Second)
+}

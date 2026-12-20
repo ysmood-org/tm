@@ -116,6 +116,11 @@ func TestPortCommands(t *testing.T) {
 	b.Has(b.tmRun(cliSession, cliList, cliNS, lab), forwarded)
 	b.Has(b.tmRun(cliSession, cliList, cliNS, lab), "forwards "+port+" to "+target+" there")
 
+	// It has no shell to type into.
+	said, code := b.tmFails(cliSession, cliSend, forwarded, "x")
+	b.Eq(code, 1)
+	b.Has(said, "forwards a port: it has no shell to type into")
+
 	b.tmRun(cliSession, "kill", forwarded)
 	b.True(gone(func() bool {
 		nc, err := net.Dial("tcp", port)

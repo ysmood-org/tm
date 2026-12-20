@@ -28,6 +28,21 @@ func (e UsageError) Error() string { return e.Err.Error() }
 // Unwrap is the error the usage error is about.
 func (e UsageError) Unwrap() error { return e.Err }
 
+// StatusError is an error tm leaves with a status of its own for: Code.
+type StatusError struct {
+	Err  error
+	Code int
+}
+
+func (e StatusError) Error() string { return e.Err.Error() }
+
+// Unwrap is the error the status is for.
+func (e StatusError) Unwrap() error { return e.Err }
+
+// ExitTimeout is the status tm leaves with when what it waited for didn't
+// come in time, as timeout(1) leaves with.
+const ExitTimeout = 124
+
 // usagef is a UsageError saying format.
 func usagef(format string, args ...any) error {
 	return UsageError{fmt.Errorf(format, args...)}

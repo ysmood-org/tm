@@ -19,7 +19,8 @@ func forwardTarget(op string, a proto.Args) string {
 			return a.Create.NS
 		}
 	case proto.OpSessionsList, proto.OpSessionsGet, proto.OpSessionsPropose, proto.OpSessionsRename,
-		proto.OpSessionsKill, proto.OpSessionsClear, proto.OpDirsKnown, proto.OpDirsList, proto.OpPortsList:
+		proto.OpSessionsKill, proto.OpSessionsClear, proto.OpSessionsDrive,
+		proto.OpDirsKnown, proto.OpDirsList, proto.OpPortsList:
 		return a.NS
 	}
 
@@ -79,11 +80,28 @@ func (s *Server) forward(op string, a proto.Args) (res any, ok bool, err error) 
 		}
 	case proto.OpSessionsClear:
 		_, err = timed(func() (any, error) { return nil, c.ClearHistory(a.NS, a.ID) })
+	case proto.OpSessionsDrive:
+		res, err = forwardDrive(c, a)
 	case proto.OpDirsKnown, proto.OpDirsList, proto.OpPortsList:
 		res, err = forwardLook(c, op, a)
 	}
 
 	return res, true, err
+}
+
+// forwardDrive relays a drive to the server c reaches, which has the session.
+// It is given the time it asked for, and that machine's tm may be from before
+// the request.
+func forwardDrive(c *client.Client, a proto.Args) (any, error) {
+	if a.Drive == nil {
+		return nil, errors.New("drive: nothing to type")
+	}
+
+	res, err := timedFor(remoteTimeout+driveWait(*a.Drive), func() (proto.Driven, error) {
+		return c.Drive(a.NS, a.ID, *a.Drive)
+	})
+
+	return res, newer(err)
 }
 
 // forwardLook relays the requests a picker makes to look at the machine of
@@ -110,7 +128,8 @@ func (s *Server) forwardsPort(op string, a proto.Args) bool {
 	switch op {
 	case proto.OpSessionsCreate:
 		return a.Create != nil && a.Create.Forward != nil
-	case proto.OpSessionsGet, proto.OpSessionsRename, proto.OpSessionsKill, proto.OpSessionsClear:
+	case proto.OpSessionsGet, proto.OpSessionsRename, proto.OpSessionsKill, proto.OpSessionsClear,
+		proto.OpSessionsDrive:
 		return s.isLocalSession(a.ID)
 	}
 

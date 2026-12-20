@@ -95,6 +95,9 @@ const (
 	OpSessionsClear   = "sessions.clear"
 	OpSessionsSwitch  = "sessions.switch"
 	OpSessionsReap    = "sessions.reap"
+	// OpSessionsDrive types Args.Drive into session Args.ID (a Driven): see
+	// drive.go.
+	OpSessionsDrive = "sessions.drive"
 	// OpSessionsHold tells the server a tm runs inside session Args.ID, until
 	// OpSessionsRelease or the end of the rpc stream: the terminals attached to
 	// the session pass the menu key through to it (see MsgInnerTM).
@@ -148,4 +151,5 @@ type Args struct {
 	To   []string `json:"to,omitempty"`
 	Target *SwitchTarget  `json:"target,omitempty"`
 	Create *CreateSession `json:"create,omitempty"`
+	Drive  *Drive         `json:"drive,omitempty"`
 }
