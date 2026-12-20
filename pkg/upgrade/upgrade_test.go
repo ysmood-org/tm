@@ -31,7 +31,8 @@ type release struct {
 
 // serve publishes r the way GitHub does, and returns the page's URL.
 func (r release) serve(g got.G) string {
-	bin := []byte("#!/bin/sh\necho " + r.version + "\n")
+	// Asked for its skill, it notes what it was asked beside itself.
+	bin := []byte("#!/bin/sh\nif [ \"$1\" = skill ]; then echo \"$@\" > \"$0.asked\"; exit; fi\necho " + r.version + "\n")
 	archives := map[string][]byte{
 		"tm_linux_amd64.tar.gz":  tarGz(g, "tm", bin),
 		"tm_windows_amd64.zip":   zipped(g, "tm.exe", bin),
@@ -146,6 +147,12 @@ func TestUpgrade(t *testing.T) {
 	entries, err := os.ReadDir(filepath.Dir(target))
 	g.E(err)
 	g.Len(entries, 1)
+
+	// The release installed is the one to rewrite the agent skill a tm before
+	// it installed: it carries the skill that describes it.
+	asked, err := os.ReadFile(link + ".asked")
+	g.E(err)
+	g.Eq(string(asked), "skill install --refresh\n")
 }
 
 // Nothing changes when this tm is the latest release already, or newer.
@@ -163,6 +170,9 @@ func TestUpgradeUpToDate(t *testing.T) {
 	data, err := os.ReadFile(link)
 	g.E(err)
 	g.Eq(string(data), "old")
+
+	_, err = os.Stat(link + ".asked")
+	g.True(os.IsNotExist(err))
 }
 
 // A download that fails a check leaves the old binary, and nothing else.

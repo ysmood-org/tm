@@ -55,6 +55,28 @@ Everything else is a command in the menu: type a few letters to fuzzy match it, 
 
 A machine you share with can use those shells as you, so keep the address private.
 
+## Scripting
+
+Every command of the menu has a twin that takes arguments, for a script or an agent: `tm --help`
+lists them, and `--help` after one says what it takes.
+
+```bash
+id=$(tm session new --name tests)                        # start a session
+tm session send $id --enter 'go test ./...' --done       # run a command, wait, print what it printed
+tm session send $id --enter 'npm run dev' --for 'ready'  # or wait for a line
+tm session read $id                                      # the end of its history
+tm session attach $id                                    # watch it, or take over
+```
+
+Typing into a session this way attaches nothing, so you can be in it at the same time.
+
+### For Claude
+
+`tm skill install` teaches [Claude Code](https://claude.com/claude-code) to run long-lived and
+interactive commands in tm's sessions, where you can watch them. It writes
+[one file](skills/tm/SKILL.md) to `~/.claude/skills/tm`, which upgrades keep current; `tm skill`
+prints it, for another agent.
+
 ## Docs
 
 - [Design](docs/DESIGN.md): how it all works.

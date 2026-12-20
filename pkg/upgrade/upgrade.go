@@ -124,7 +124,21 @@ func (u *Upgrader) Upgrade(ctx context.Context) (from, to string, err error) {
 		return from, "", err
 	}
 
+	refreshSkill(ctx, u.Exe)
+
 	return from, to, nil
+}
+
+// refreshSkill has the release now at exe rewrite the agent skill a tm before
+// it installed (see `tm skill install`), so that the skill describes the
+// commands of the tm there is. The release does it, not this process, which
+// carries the skill of the tm it was built as. It is tried and no more: a
+// skill left as it was is no reason to call the upgrade failed.
+func refreshSkill(ctx context.Context, exe string) {
+	ctx, cancel := context.WithTimeout(ctx, checkTimeout)
+	defer cancel()
+
+	_ = launch.CommandContext(ctx, exe, []string{"skill", "install", "--refresh"}, nil).Run()
 }
 
 func (u *Upgrader) url() string {

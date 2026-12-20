@@ -48,7 +48,7 @@ func jsonFlag() cli.Flag {
 func sessionCommands() *cli.Command {
 	return &cli.Command{
 		Name:  "session",
-		Usage: "list, start, read and end sessions",
+		Usage: "list, start, type into, read and end sessions",
 		Description: "A <session> is named by its id, the start of its id (4 characters or more), or its\n" +
 			"name; where two have the same name, by the label a list shows: \"api (3f2a)\".\n" +
 			"It is looked for in this machine's namespaces and those connected right now, or in\n" +
@@ -498,5 +498,34 @@ func namespaceConnect() *cli.Command {
 		Description: "The address is read from stdin, never taken as an argument: the shell's history\n" +
 			"and ps would keep it. Typed on a terminal, it is not shown.",
 		Action: action("namespace connect", func(*cli.Command) error { return app.NamespaceConnect() }),
+	}
+}
+
+// skillCommand is `tm skill`: skill is the instructions tm carries.
+func skillCommand(skill string) *cli.Command {
+	const dir, refresh = "dir", "refresh"
+
+	return &cli.Command{
+		Name:  "skill",
+		Usage: "print, or install, the skill that teaches an agent to use tm",
+		Description: "The skill is a SKILL.md: instructions for Claude Code, or any agent that reads one,\n" +
+			"on running commands in tm's sessions. It is part of this tm, so it describes the\n" +
+			"commands this tm has. Alone, it is printed.",
+		Action: action("skill", func(*cli.Command) error { return app.SkillPrint(skill) }),
+		Commands: []*cli.Command{
+			{
+				Name:  "install",
+				Usage: "write the skill where Claude Code looks for skills",
+				Description: "That is $CLAUDE_CONFIG_DIR/skills, or ~/.claude/skills: the skill goes into tm/ there,\n" +
+					"and an upgrade of tm then rewrites it. --dir names another directory of skills.",
+				Flags: []cli.Flag{
+					&cli.StringFlag{Name: dir, Usage: "write it into `DIR`, as in a project's .claude/skills"},
+					&cli.BoolFlag{Name: refresh, Hidden: true, Usage: "rewrite one tm installed, and add none"},
+				},
+				Action: action("skill install", func(cmd *cli.Command) error {
+					return app.SkillInstall(skill, cmd.String(dir), cmd.Bool(refresh))
+				}),
+			},
+		},
 	}
 }

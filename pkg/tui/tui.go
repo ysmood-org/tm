@@ -194,6 +194,16 @@ var palette = []paletteCmd{
 	{cmdHelp, "/help", "", "", "keys and commands"},
 }
 
+// Commands is the commands the menu lists, as it labels them: "/new-session".
+func Commands() []string {
+	out := make([]string, 0, len(palette))
+	for _, c := range palette {
+		out = append(out, c.label)
+	}
+
+	return out
+}
+
 // paletteWidth is the widest command label, which every command's brief
 // description lines up after.
 var paletteWidth = sync.OnceValue(func() int {

@@ -49,6 +49,21 @@ command rows and keys of its own for it. What makes the user wait on other machi
 left to finish behind the menu, shows how far it is on a screen of its own (`viewProgress`,
 `pkg/tui/pass.go`): two lines, never the menu frozen.
 
+## Commands
+
+What a person does in the menu, a script or an agent does with a command (`commands.go`, and
+`pkg/app` for what each does; "The command line" in `docs/DESIGN.md`). Keep the two in step:
+
+- A command added to the menu gets a twin on the command line, or a place among those with none:
+  `TestMenuCommandsHaveTwins` (`skill_test.go`) fails otherwise. What both do lives in one place,
+  which the menu calls too (`client.Reach`, `tui.StatusPage`, `runCopy`), not in a copy.
+- A command that types into a session or waits on it must not attach to it: it asks the session's
+  worker (`MsgDrive`, `MsgView`), so the terminals attached are left alone. And the worker never
+  writes to the PTY while it holds its lock.
+- `skills/tm/SKILL.md` is what agents learn tm from. A command or a flag it names that changes is
+  changed there too; `TestSkillNamesRealCommands` checks each of its command lines.
+- A namespace's address is never an argument, and reaches stdout only when asked (`--print`).
+
 ## Linting
 
 ```bash

@@ -19,7 +19,9 @@ func TestHelp(t *testing.T) {
 	e := setupTM(t)
 
 	out := e.tmRun("--help")
-	for _, sub := range []string{"session", cliServer, "service", "version"} {
+	for _, sub := range []string{
+		"session", "namespace", "copy", "port", "status", "upgrade", "skill", cliServer, "service", "version",
+	} {
 		e.Has(out, "\n   "+sub+" ")
 	}
 

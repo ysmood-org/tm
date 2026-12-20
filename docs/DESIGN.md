@@ -11,9 +11,10 @@ How tm works and why. For using it, see the [README](../README.md).
   [interactive menu](https://github.com/charmbracelet/bubbletea) listing the sessions and commands,
   filtered with VS Code-like [fuzzy search](https://github.com/sahilm/fuzzy) — typing the letters
   of a command in order finds it (`ds` finds `/detach-session`), and a leading `/` lists only the
-  commands. Only `tm server`, `tm service`
-  and `tm version` take arguments; `tm --help` lists them, and `--help` after one says what it
-  takes. An argument tm doesn't know is an error, not a menu.
+  commands.
+- What a person does in the menu, a script or an agent does with a command: every command of the
+  menu has [a twin that takes arguments](#the-command-line). `tm --help` lists them, and `--help`
+  after one says what it takes. An argument tm doesn't know is an error, not a menu.
 - Use a machine's shells from another machine as if they were local, with no SSH server, port
   forwarding or account to set up.
 
@@ -615,6 +616,147 @@ once a namespace of another machine is connected, and leaves this machine's `tm`
 A `tm` built from a checkout isn't a release, so it is left alone. Where you can't write to the
 directory `tm` is in, install the new version the way you installed it, then run
 `tm server restart`.
+
+## The command line
+
+The menu is for a person. A script, or an agent such as Claude, does the same things with
+commands: `tm session ...`, `tm namespace ...`, `tm copy`, `tm port ...`, `tm status` and
+`tm upgrade`. Each connects to the server, does one thing and leaves; none keeps anything between
+runs. Every command of the menu has one, but the two that are about the terminal the menu is in,
+`/detach-session` and `/exit`, and a test (`TestMenuCommandsHaveTwins`) fails when one is added to
+the menu without.
+
+| Menu                                   | Command line                                         |
+| -------------------------------------- | ---------------------------------------------------- |
+| `<session name>`                       | `tm session attach`                                  |
+| `/new-session`                         | `tm session new`                                     |
+| `/rename-session`, `/kill-session`     | `tm session rename`, `kill`                          |
+| `/history`, `/export-history`          | `tm session read`                                    |
+| `/clear-history`                       | `tm session clear`                                   |
+| typing in a session, and watching it   | `tm session send`, `key`, `wait`                     |
+| `/use-namespace`                       | `-n`, `TM_NAMESPACE`, `tm namespace new`             |
+| `/rename-namespace`, `/drop-namespace` | `tm namespace rename`, `drop`                        |
+| `/share-namespace`                     | `tm namespace share`, `rotate`, `unshare`            |
+| `/connect`                             | `tm namespace connect`                               |
+| `/pass-namespaces`                     | `tm namespace reach`, `pass`                         |
+| `/copy`                                | `tm copy`                                            |
+| `/forward-port`                        | `tm port list`, `forward`                            |
+| `/status`                              | `tm status`                                          |
+| `/self-upgrade`, `/remote-upgrade`     | `tm upgrade`, `tm upgrade --remote`                  |
+| `/service`, `/stop-server`, `/help`    | `tm service`, `tm server stop`, `--help`             |
+
+- A session is named by its id, the start of its id (4 characters or more), its name, or, where
+  two have the same name, the label the lists show: `api (3f2a)`. It is looked for in this
+  machine's namespaces and those connected right now, or in the one `-n` names: a name, or the
+  start of an id. A name that matches several is an error that lists them.
+- `tm session new` lands where `/new-session` would: in `TM_NAMESPACE`, which a session's shell
+  has, else the namespace last switched to. `-n` never makes a namespace, as a typo would.
+- What is wrong with what was asked leaves with status 2: an unknown session, a bad flag.
+- A command that lists takes `--json`.
+
+### Typing into a session
+
+`tm session send` types text into a session and `tm session key` presses named keys, without
+attaching to it: the session's worker is asked to (`MsgDrive`), as it is asked to kill a session or
+to wipe its history. Nothing of what an attached terminal means to the worker is touched, so a
+person can be in the same session meanwhile:
+
+- nobody becomes the terminal that typed last, which a `tm` run in the session hands over, nor the
+  one whose size the session takes, and nothing is repainted;
+- an attach stream would also need the flow control an attached terminal has, and the server keeps
+  track of each one.
+
+The text goes in as a paste: its line ends become Enter, and it goes between the paste markers
+when the session's program switched bracketed paste on, so a shell runs nothing of it until
+`--enter` presses Enter, and an editor takes it whole. The marker that ends a paste is taken out of
+the text first, as a terminal takes it out: text holding it would end the paste there, and what
+followed would run. Keys are encoded by the worker, which knows the modes the program set: the
+arrows follow the cursor-key mode. They go out in the old encoding, also to a program that asked
+for the kitty keyboard protocol, which reads both.
+
+The worker writes what is typed outside its lock. Its read loop takes the lock for every chunk the
+session prints, so a write that waited under it for the program to read would keep the loop from
+reading what the program printed, and a program that prints in answer to what it reads (a line
+editor, a REPL, `cat`) would never read on.
+
+`send` and `key` refuse the session they are run in, which would type into the program that ran
+them; a session that forwards a port, which has no shell; and text over 128 KiB, since a request is
+one frame.
+
+### Waiting
+
+`tm session wait`, and `send` and `key` once they have typed, wait for the session:
+
+- `--for REGEX`: until it prints what matches;
+- `--idle DURATION`: until it has printed nothing for that long;
+- `--done`: until its command is over;
+- `--timeout DURATION`: at most that long, 30 seconds unless said. A wait that ran out leaves with
+  status 124, as `timeout` does.
+
+What the session printed meanwhile is written to stdout, so one call runs a command and reads what
+came of it: `tm session send api --enter 'go test ./...' --done`.
+
+The worker does the waiting, since it has the session's screen and sees every chunk: nothing is
+missed between two looks, and a session of another machine is waited on as one here is. The wait
+begins before anything is typed.
+
+- **What was printed since.** A screen is not a stream: lines scroll off it, and a program
+  rewrites what is on it. So the wait marks the row the cursor is on when it begins, by a number
+  that names the row however far it scrolls — the rows that have left the screen, plus its place
+  on it — and what was printed since is the rows from there down: those that left the screen, kept
+  as they leave, then those still on it. What was above the cursor can't match, nor what was
+  before it on its row. A resize re-wraps the rows, after which the row can't be told: the wait
+  then begins at the top of the screen.
+- **As lines.** It is matched as plain text, a logical line a line: the rows the terminal wrapped
+  are joined, since a session nobody is attached to is 80 columns wide and a match would break at
+  the edge, and `^` and `$` are the start and the end of a line.
+- **Not the echo.** After something was typed, the line it was typed on is not matched. It shows
+  the command, which holds what its output is waited for: `sleep 2; echo done`, waited on for
+  `done`, would otherwise match at once. Of text of several lines only the first is known to be
+  echo.
+- **Full-screen programs.** Inside one, the text is its screen, all of it, since such a program
+  paints where it likes; it is matched only once something was printed after the wait began, so
+  what the screen showed before doesn't end it.
+- **`--done`** is read off the terminal: its foreground process group is the shell's own again,
+  and nothing was printed for 200ms, which covers the moment a shell takes to start a command. It
+  needs no pattern, and it works for a command that prints nothing, which `--idle` would take for
+  over at once. A command run inside something the shell runs (an ssh, a REPL) is not seen to end.
+  Where the group can't be read (Windows) the wait is refused before anything is typed. tm doesn't
+  know a command's exit status, which would take the shell's cooperation: have the command print
+  it.
+- **What is given back** fits a frame: the last 256 KiB of the text, from a line's start, with a
+  line on stderr saying so. `tm session read` has the rest.
+
+`tm session read --screen` prints what the session's screen shows now (`MsgView`): a full-screen
+program's screen, which the history never has.
+
+A worker from before these requests ignores them, and its session is said to be one an older tm
+started, which can be attached but not typed into from a command. An older `tm` on another machine
+refuses them as it refuses whatever it doesn't know, which says `tm` there is too old.
+
+### The address, from a command
+
+A namespace's [address](#the-address) is kept as private by the commands as by the menu:
+
+- `tm namespace share` and `rotate` show it on the same page of its own, on a terminal. They write
+  it to stdout only with `--print`, and are an error with neither, before anything is shared. A
+  pipe alone is no sign that a script wants the address: stdout is a pipe for every command an
+  agent runs, and the address would stay in its transcript.
+- `tm namespace connect` reads the address from stdin, without echo on a terminal, and never takes
+  it as an argument, which the shell's history and `ps` would keep.
+
+### The agent skill
+
+`tm skill` prints a `SKILL.md`: instructions for Claude Code, or any agent that reads one, on
+running commands in tm's sessions. It is in the repository at `skills/tm/SKILL.md` and inside the
+binary, so the skill a `tm` installs describes the commands that `tm` has, and it leaves the flags
+to `--help`, which can't go stale. A test checks every command line in it against the commands.
+
+`tm skill install` writes it to `$CLAUDE_CONFIG_DIR/skills/tm`, or `~/.claude/skills/tm`; `--dir`
+names another directory of skills, such as a project's `.claude/skills`. An upgrade rewrites a
+skill installed in the first place: the release it installed does, run for that
+(`tm skill install --refresh`), since the `tm` that upgrades carries the old skill. It rewrites
+only a file `tm` wrote, which a line in it says, and adds none.
 
 ## Environment variables
 
