@@ -490,16 +490,21 @@ func (tm *term) since(mark int) string {
 // test — quoting everything captured — if it never does.
 func (tm *term) must(want string) {
 	tm.Helper()
-	tm.Desc("never saw %q on the terminal; output: %q", want, tm.out.String()).
-		True(waitFor(tm.out, 0, want, waitTimeout))
+
+	if !tm.waitFor(0, want, waitTimeout) {
+		tm.Errorf("never saw %q on the terminal; output: %q", want, tm.out.String())
+	}
 }
 
 // mustFrom is must for output produced after mark, which is what a repeated
 // screen needs (see waitFor).
 func (tm *term) mustFrom(mark int, want string) {
 	tm.Helper()
-	tm.Desc("never saw a fresh %q; output since the mark: %q", want, tm.since(mark)).
-		True(waitFor(tm.out, mark, want, waitTimeout))
+
+	// What it says is read once the wait is over, not before it.
+	if !tm.waitFor(mark, want, waitTimeout) {
+		tm.Errorf("never saw a fresh %q; output since the mark: %q", want, tm.since(mark))
+	}
 }
 
 // mustFromRemote is mustFrom for output that waits on tailcat (see
@@ -508,7 +513,7 @@ func (tm *term) mustFrom(mark int, want string) {
 func (tm *term) mustFromRemote(mark int, want string) {
 	tm.Helper()
 
-	if waitFor(tm.out, mark, want, remoteTimeout) {
+	if tm.waitFor(mark, want, remoteTimeout) {
 		return
 	}
 
@@ -759,12 +764,44 @@ func (tm *term) waitExit() {
 // copy and returns instantly, and the next keystroke is sent before the new
 // screen is really up, where a loaded machine drops it. Marking the length before
 // the action and matching only past it waits for the fresh render instead.
-func waitFor(b *safeBuilder, from int, want string, timeout time.Duration) bool {
+//
+// What arrives is not always the text itself. The menu changes a row in place
+// by sending what turns the one drawn there into the new one: the cells that
+// differ, or — with no TERM set, as on CI — characters inserted among those
+// kept, between two escape sequences. "tm: /export" becomes "Export history
+// of:" as "Export histo", insert mode on, "ry of:", insert mode off, and the
+// prompt never comes whole. Such text is fresh all the same when the screen
+// shows it now and did not at the mark: the screen is read when the bytes
+// don't hold it.
+func (tm *term) waitFor(from int, want string, timeout time.Duration) bool {
 	deadline := time.Now().Add(timeout)
 
+	shows := func(s string) bool {
+		v := newVT(tm.termRows(), ptyCols)
+		v.feed([]byte(s))
+
+		return strings.Contains(v.screen(), want)
+	}
+
+	// Whether the screen showed it at the mark, found out once it is needed.
+	var before *bool
+
 	for {
-		if s := b.String(); len(s) >= from && strings.Contains(s[from:], want) {
+		s := tm.out.String()
+
+		if len(s) >= from && strings.Contains(s[from:], want) {
 			return true
+		}
+
+		if len(s) > from && shows(s) {
+			if before == nil {
+				was := shows(s[:from])
+				before = &was
+			}
+
+			if !*before {
+				return true
+			}
 		}
 
 		if time.Now().After(deadline) {
