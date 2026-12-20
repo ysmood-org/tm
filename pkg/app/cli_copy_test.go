@@ -63,9 +63,6 @@ func TestCopyCommand(t *testing.T) {
 	b.tmRun(cliCopy, lab+":"+filepath.Join(there, "proj", "a"), back, "--as", "one")
 	b.Eq(b.read(filepath.Join(back, "one")), "aaa")
 
-	mine, err := b.client().Namespaces()
-	b.E(err)
-
 	for _, c := range []struct {
 		args []string
 		code int
@@ -75,7 +72,8 @@ func TestCopyCommand(t *testing.T) {
 		{[]string{cliCopy, lab + ":/a", lab + ":/b"}, 2, "one of the two is on another machine"},
 		{[]string{cliCopy, notes}, 2, "tm copy takes <from> <to-directory>"},
 		{[]string{cliCopy, notes, "elsewhere:" + there}, 2, `no namespace "elsewhere"`},
-		{[]string{cliCopy, notes, mine[0].ID + ":" + there}, 2, "is this machine's"},
+		// b's own namespace: there is no other machine to copy to.
+		{[]string{cliCopy, notes, b.ns + ":" + there}, 2, "is this machine's"},
 		{[]string{cliCopy, filepath.Join(src, "none"), lab + ":" + there}, 1, "no such file"},
 		{[]string{cliCopy, lab + ":" + filepath.Join(there, "none"), back}, 1, "no such file"},
 	} {
