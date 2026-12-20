@@ -4,8 +4,12 @@ package app_test
 
 import (
 	"fmt"
+	"slices"
 	"strings"
+	"testing"
 	"unicode/utf8"
+
+	"github.com/ysmood/got"
 )
 
 // vt is a minimal terminal model: enough to track the main-screen scrollback and
@@ -19,7 +23,10 @@ import (
 // run under: which ones it uses depends on what TERM says the terminal can do
 // — relative moves (CUF, CUB) with none set, as in CI, absolute ones for an
 // xterm — and a move this model ignored would draw what follows it in the
-// wrong place.
+// wrong place. The same goes for how it adds a character to a row: with no TERM
+// it types the character in insert mode (IRM), where an xterm is told to make
+// room first (ICH), and a model that typed over what is there instead would
+// show a row one character short.
 type vt struct {
 	rows, cols     int
 	cur            [][]rune
@@ -27,6 +34,7 @@ type vt struct {
 	cr, cc         int
 	savedR, savedC int  // DECSC/DECRC saved cursor (ESC 7 / ESC 8)
 	last           rune // the character drawn last, which REP repeats
+	insert         bool // IRM: a character drawn pushes the rest of its row right
 }
 
 func newVT(rows, cols int) *vt {
@@ -116,6 +124,10 @@ func (v *vt) put(ch rune) {
 	if v.cc >= v.cols {
 		v.cc = 0
 		v.newline()
+	}
+
+	if v.insert {
+		v.shiftLine(-1)
 	}
 
 	v.cur[v.cr][v.cc] = ch
@@ -224,6 +236,16 @@ func (v *vt) esc(p []byte) int {
 
 	final := p[i]
 	i++
+
+	// SM and RM set and reset modes; the one this models is IRM, mode 4. A private
+	// mode (CSI ? 4 h is smooth scrolling) is another matter.
+	if final == 'h' || final == 'l' {
+		if ps == 2 && slices.Contains(strings.Split(params, ";"), "4") {
+			v.insert = final == 'h'
+		}
+
+		return i
+	}
 
 	v.apply(params, final)
 
@@ -361,3 +383,20 @@ func (v *vt) screen() string {
 // cursorLine is the line the cursor is sitting on, so a test can check the
 // resumed session put it back on the shell's prompt.
 func (v *vt) cursorLine() string { return v.line(v.cur[v.cr]) }
+
+// With no TERM set, as in CI, Bubble Tea adds a character to a row by typing it in
+// insert mode: the row keeps what follows, where typing over it would leave the row a
+// character short — a key the menu seemed to have lost, whenever it drew the keys of
+// one write in two frames.
+func TestVTInsertMode(t *testing.T) {
+	g := got.T(t)
+
+	v := newVT(3, 20)
+	v.feed([]byte("tm: xx|\r\x1b[5C\x1b[4hx\x1b[4l"))
+	g.Eq(v.cursorLine(), "tm: xxx|")
+
+	// Out of insert mode a character replaces the one under the cursor, and the
+	// private mode 4 is not insert mode.
+	v.feed([]byte("\r\x1b[?4hT"))
+	g.Eq(v.cursorLine(), "Tm: xxx|")
+}

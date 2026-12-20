@@ -129,7 +129,11 @@ var tmBin = sync.OnceValues(func() (string, error) {
 
 	// The tag is the one tm's releases are built with (see .goreleaser.yaml), so the help
 	// under test is the help they print.
-	out, err := exec.Command("go", "build", "-tags", "urfave_cli_no_template", "-o", bin,
+	//
+	// Without -buildvcs=false a checkout that is a release's tag, with nothing changed,
+	// builds a tm that takes itself for that release: /self-upgrade and /remote-upgrade
+	// then ask GitHub for the latest, where the tests expect a build left alone.
+	out, err := exec.Command("go", "build", "-buildvcs=false", "-tags", "urfave_cli_no_template", "-o", bin,
 		"github.com/ysmood/tm").CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("build tm: %w: %s", err, out)
