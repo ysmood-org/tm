@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/ysmood/tm/pkg/attach"
+	"github.com/ysmood/tm/pkg/client"
 	"github.com/ysmood/tm/pkg/proto"
 )
 
@@ -27,10 +28,9 @@ import (
 // upgradeAsk is a connected namespace whose machine is asked which it is, and
 // what it answered.
 type upgradeAsk struct {
-	ns      proto.Namespace
-	done    bool
-	machine proto.Machine
-	err     error
+	client.MachineAsk
+
+	done bool
 }
 
 // upgradeJob is one machine being upgraded, and how that went.
@@ -92,7 +92,7 @@ func (m Model) showRemoteUpgrade() (tea.Model, tea.Cmd) {
 	cmds := make([]tea.Cmd, 0, len(remotes))
 
 	for at, ns := range remotes {
-		w.asks = append(w.asks, upgradeAsk{ns: ns})
+		w.asks = append(w.asks, upgradeAsk{NS: ns})
 
 		cmds = append(cmds, func() tea.Msg {
 			machine, err := api.Machine([]string{ns.ID})
@@ -113,7 +113,7 @@ func (m Model) onUpgradeMachine(msg upgradeMachineMsg) (tea.Model, tea.Cmd) {
 	}
 
 	ask := &w.asks[msg.at]
-	ask.done, ask.machine, ask.err = true, msg.machine, msg.err
+	ask.done, ask.Machine, ask.Err = true, msg.machine, msg.err
 
 	if slices.ContainsFunc(w.asks, func(a upgradeAsk) bool { return !a.done }) {
 		return m, nil
@@ -128,20 +128,15 @@ func (m Model) onUpgradeMachine(msg upgradeMachineMsg) (tea.Model, tea.Cmd) {
 // how asking went.
 func (m Model) upgradeMachines() (tea.Model, tea.Cmd) {
 	w := m.upgrades
-	seen := map[string]bool{}
 	w.jobs = []upgradeJob{}
 
+	asks := make([]client.MachineAsk, 0, len(w.asks))
 	for _, ask := range w.asks {
-		if ask.err != nil || seen[ask.machine.ID] {
-			continue
-		}
+		asks = append(asks, ask.MachineAsk)
+	}
 
-		// A machine that doesn't say which it is can't be told from another.
-		if ask.machine.ID != "" {
-			seen[ask.machine.ID] = true
-		}
-
-		w.jobs = append(w.jobs, upgradeJob{label: m.upgradeLabel(ask), via: []string{ask.ns.ID}})
+	for _, mc := range client.Machines(asks, m.nsLabel) {
+		w.jobs = append(w.jobs, upgradeJob{label: mc.Label, via: mc.Via})
 	}
 
 	if len(w.jobs) == 0 {
@@ -160,22 +155,6 @@ func (m Model) upgradeMachines() (tea.Model, tea.Cmd) {
 	}
 
 	return m, tea.Batch(cmds...)
-}
-
-// upgradeLabel is what the machine of the namespace asked about is called:
-// the namespace, as the menu labels it, and the machine's host.
-func (m *Model) upgradeLabel(ask upgradeAsk) string {
-	label, host := m.nsLabel(ask.ns.ID), ask.machine.Host
-
-	if host == "" && ask.ns.Remote != nil {
-		host = ask.ns.Remote.Host
-	}
-
-	if host == "" {
-		return label
-	}
-
-	return label + " @ " + host
 }
 
 // onUpgradeMachineDone notes how upgrading a machine went, and once every one
@@ -209,10 +188,10 @@ func (m Model) upgradesDone() (tea.Model, tea.Cmd) {
 	)
 
 	for _, ask := range w.asks {
-		if ask.err != nil {
+		if ask.Err != nil {
 			failed++
 
-			cmds = append(cmds, m.printNotice(attach.NotUpgradedNotice(m.upgradeLabel(ask), ask.err.Error())))
+			cmds = append(cmds, m.printNotice(attach.NotUpgradedNotice(ask.Label(m.nsLabel(ask.NS.ID)), ask.Err.Error())))
 		}
 	}
 

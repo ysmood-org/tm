@@ -2,6 +2,7 @@ package tui
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -107,6 +108,23 @@ func (m Model) showStatus() (Model, tea.Cmd) {
 	m.stats = s
 
 	return m.page(m.viewStatus(time.Now()))
+}
+
+// StatusPage is the page /status shows, for a command that prints it: tm as
+// a whole, then the sessions of namespace ns — its id, or
+// proto.AllNamespaces — drawn width columns wide. current is the session the
+// command runs in, if any, which the page marks.
+func StatusPage(api client.API, ns, current string, width int) (string, error) {
+	m := New(api)
+	m.setWidth(width)
+	m.ns, m.curSessionID = ns, current
+
+	m, _ = m.showStatus()
+	if m.result.Action != ActionPage {
+		return "", errors.New(m.status)
+	}
+
+	return m.result.Page, nil
 }
 
 // running is how many of the listed sessions run.

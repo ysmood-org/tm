@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/ysmood/tm/pkg/attach"
+	"github.com/ysmood/tm/pkg/client"
 	"github.com/ysmood/tm/pkg/proto"
 )
 
@@ -28,37 +29,9 @@ import (
 // said for each namespace on a line of its own, which stays in the scrollback.
 // Esc goes back a step (see back): from the namespaces to the machines.
 
-// passMachine is a machine a /pass-namespaces found.
-type passMachine struct {
-	// id tells it from the others, label is what it is called in the menu —
-	// the namespace it was reached by — and host its hostname.
-	id, label, host string
-	// via is the path to it: the namespaces to go through, none for this
-	// machine. far names those before the last, for a machine not connected
-	// here itself.
-	via []string
-	far string
-	// connected is the namespaces it has connected, by id.
-	connected map[string]bool
-}
-
-// passSource is a namespace a /pass-namespaces found, which a machine could
-// be made to connect.
-type passSource struct {
-	ns proto.Namespace
-	// from is the path to the machine that has it — connected, or, for one
-	// of this machine's own (local), as its own.
-	from  []string
-	local bool
-	// host is the id of the machine it lives on, once that machine answered;
-	// offline says it couldn't be asked, or didn't answer.
-	host    string
-	offline bool
-}
-
 // passJob is one namespace being passed, and how that went.
 type passJob struct {
-	src     passSource
+	src     client.ReachSource
 	done    bool
 	already bool
 	err     error
@@ -67,20 +40,17 @@ type passJob struct {
 // passWalk is a /pass-namespaces under way: what it found, and how far it
 // is. It is kept by reference — the answers of many machines fill it in.
 type passWalk struct {
+	// Reach is the machines found, this one first, and the namespaces found
+	// (see client.Reach).
+	*client.Reach
+
 	gen int
-	// machines is the machines found, this one first, and seen where each is
-	// in it, by id; sources is the namespaces found, and have where each is
-	// in it, by id.
-	machines []passMachine
-	seen     map[string]int
-	sources  []passSource
-	have     map[string]int
 	// asked counts the machines asked what they have connected, and answered
 	// those that did, or failed to.
 	asked, answered int
 	// dest is the machine picked to connect namespaces, already how many of
 	// those found it has, and jobs what is being passed to it.
-	dest    passMachine
+	dest    client.ReachMachine
 	already int
 	jobs    []passJob
 }
@@ -127,7 +97,7 @@ func (m Model) showPass() (tea.Model, tea.Cmd) {
 	m.namespaces()
 
 	m.passGen++
-	m.pass = &passWalk{gen: m.passGen, seen: map[string]int{}, have: map[string]int{}}
+	m.pass = &passWalk{gen: m.passGen, Reach: client.NewReach(m.nsList)}
 	m.mode = modeProgress
 	m.status = ""
 
@@ -146,29 +116,18 @@ func (m Model) onPassMachine(msg passMachineMsg) (tea.Model, tea.Cmd) {
 
 	w.answered++
 
-	if len(msg.via) == 0 {
-		if msg.err != nil {
-			m.pass = nil
-			m.showMenu()
-			m.status = msg.err.Error()
+	if len(msg.via) == 0 && msg.err != nil {
+		m.pass = nil
+		m.showMenu()
+		m.status = msg.err.Error()
 
-			return m, nil
-		}
-
-		m.passLocals(msg.machine.ID)
+		return m, nil
 	}
 
 	var cmds []tea.Cmd
 
-	switch src := m.passReached(msg); {
-	case msg.err != nil:
-		src.offline = true
-	default:
-		if src != nil {
-			src.host = msg.machine.ID
-		}
-
-		cmds = m.passExpand(msg, src)
+	for _, via := range w.Answer(msg.via, msg.machine, msg.err) {
+		cmds = append(cmds, m.askMachine(via))
 	}
 
 	if w.answered < w.asked {
@@ -180,110 +139,19 @@ func (m Model) onPassMachine(msg passMachineMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// passLocals notes this machine's own namespaces as ones that can be passed:
-// they live on the machine with id host.
-func (m *Model) passLocals(host string) {
-	w := m.pass
-
-	for _, n := range m.nsList {
-		if !n.IsRemote() {
-			w.have[n.ID] = len(w.sources)
-			w.sources = append(w.sources, passSource{ns: n, local: true, host: host})
-		}
-	}
-}
-
-// passReached is the namespace the machine that answered msg was reached by:
-// the last of its path, nil for this machine.
-func (m *Model) passReached(msg passMachineMsg) *passSource {
-	if len(msg.via) == 0 {
-		return nil
-	}
-
-	return &m.pass.sources[m.pass.have[msg.via[len(msg.via)-1]]]
-}
-
-// passExpand notes the machine that answered msg — reached by namespace src,
-// nil for this machine — unless it is known, and what it has connected; it
-// returns the questions to the machines of those namespaces not seen before.
-func (m *Model) passExpand(msg passMachineMsg, src *passSource) []tea.Cmd {
-	w := m.pass
-
-	if _, known := w.seen[msg.machine.ID]; known {
-		return nil
-	}
-
-	mc := passMachine{id: msg.machine.ID, host: msg.machine.Host, via: msg.via, connected: map[string]bool{}}
-
-	if src == nil {
-		mc.label = m.nsLabel(m.defaultNamespace())
-	} else {
-		mc.label = m.passName(src.ns)
-		mc.far = m.passPath(msg.via[:len(msg.via)-1])
-	}
-
-	var cmds []tea.Cmd
-
-	for _, c := range msg.machine.Connected {
-		mc.connected[c.ID] = true
-
-		if _, known := w.have[c.ID]; known {
-			continue
-		}
-
-		offline := strings.HasPrefix(c.State, proto.StateOffline)
-
-		w.have[c.ID] = len(w.sources)
-		w.sources = append(w.sources, passSource{ns: c, from: msg.via, offline: offline})
-
-		if !offline && len(msg.via) < proto.MaxHops {
-			cmds = append(cmds, m.askMachine(append(slices.Clone(msg.via), c.ID)))
-		}
-	}
-
-	w.seen[mc.id] = len(w.machines)
-	w.machines = append(w.machines, mc)
-
-	return cmds
-}
-
-// passName is what namespace ns is called in the menu: as its label says,
-// for one this machine knows, and by its name there otherwise.
-func (m *Model) passName(ns proto.Namespace) string {
-	if _, ok := m.nsNames[ns.ID]; ok {
-		return m.nsLabel(ns.ID)
-	}
-
-	return ns.Name
-}
-
-// passPath names the namespaces of path via, in the order they are gone
-// through.
-func (m *Model) passPath(via []string) string {
-	names := make([]string, 0, len(via))
-
-	for _, id := range via {
-		names = append(names, m.passName(m.pass.sources[m.pass.have[id]].ns))
-	}
-
-	return strings.Join(names, " > ")
-}
-
 // showPassTo asks which machine is to connect namespaces: the machine of the
 // namespace the menu is in first, then this one, then the others as they
 // were found.
 func (m *Model) showPassTo() {
 	w := m.pass
 
-	order := make([]int, 0, len(w.machines))
+	order := make([]int, 0, len(w.Machines))
 
-	if i, ok := w.have[m.ns]; ok {
-		if at, found := w.seen[w.sources[i].host]; found {
-			order = append(order, at)
-		}
+	if at, found := w.MachineOf(m.ns); found {
+		order = append(order, at)
 	}
 
-	for i := range w.machines {
+	for i := range w.Machines {
 		if !slices.Contains(order, i) {
 			order = append(order, i)
 		}
@@ -292,20 +160,20 @@ func (m *Model) showPassTo() {
 	items := make([]pickerItem, 0, len(order))
 
 	for _, i := range order {
-		mc := w.machines[i]
+		mc := w.Machines[i]
 
-		hint := "@ " + mc.host
+		hint := "@ " + mc.Host
 		mark := markOnline
 
 		switch {
 		case i == 0:
 			hint, mark = "this machine", markNone
-		case mc.far != "":
-			hint += ", through " + mc.far
+		case mc.Far != "":
+			hint += ", through " + mc.Far
 		}
 
 		items = append(items, pickerItem{
-			label: mc.label, text: mc.label + " " + mc.host, hint: hint, mark: mark, markAt: -1, payload: i,
+			label: mc.Label, text: mc.Label + " " + mc.Host, hint: hint, mark: mark, markAt: -1, payload: i,
 		})
 	}
 
@@ -327,8 +195,8 @@ func (m Model) selectPass(payload any) (tea.Model, tea.Cmd) {
 		return m.passSelected()
 	}
 
-	if i, ok := payload.(int); ok && i < len(m.pass.machines) {
-		m.showPassNamespaces(m.pass.machines[i])
+	if i, ok := payload.(int); ok && i < len(m.pass.Machines) {
+		m.showPassNamespaces(m.pass.Machines[i])
 	}
 
 	return m, nil
@@ -337,32 +205,32 @@ func (m Model) selectPass(payload any) (tea.Model, tea.Cmd) {
 // showPassNamespaces lists the namespaces found that machine dest hasn't got
 // and that aren't its own, every one selected but this machine's own and
 // those out of reach; with nothing to list, the header says so.
-func (m *Model) showPassNamespaces(dest passMachine) {
+func (m *Model) showPassNamespaces(dest client.ReachMachine) {
 	w := m.pass
 	w.dest, w.already = dest, 0
 
-	items := make([]pickerItem, 0, len(w.sources))
+	items := make([]pickerItem, 0, len(w.Sources))
 
-	for i, src := range w.sources {
+	for i, src := range w.Sources {
 		switch {
-		case src.host == dest.id:
+		case src.Host == dest.ID:
 			continue
-		case dest.connected[src.ns.ID]:
+		case dest.Connected[src.NS.ID]:
 			w.already++
 
 			continue
 		}
 
-		n := src.ns
-		name := m.passName(n)
+		n := src.NS
+		name := w.Name(n)
 
-		item := pickerItem{label: name, text: name, payload: i, checked: !src.local && !src.offline}
+		item := pickerItem{label: name, text: name, payload: i, checked: !src.Local && !src.Offline}
 
-		if src.local {
+		if src.Local {
 			item.hint = "this machine's, to be shared"
 		} else {
 			// How the machine that has it reaches it matters only when it can't.
-			if n.State = ""; src.offline {
+			if n.State = ""; src.Offline {
 				n.State = proto.StateOffline
 			}
 
@@ -376,12 +244,12 @@ func (m *Model) showPassNamespaces(dest passMachine) {
 	if len(items) == 0 {
 		m.pass = nil
 		m.showMenu()
-		m.status = passStatus(dest.label, 0, 0, w.already)
+		m.status = passStatus(dest.Label, 0, 0, w.already)
 
 		return
 	}
 
-	m.openPicker(pickPassNamespaces, "Pass to "+dest.label+":", items)
+	m.openPicker(pickPassNamespaces, "Pass to "+dest.Label+":", items)
 	m.pick.setMulti()
 	m.status = m.pick.multiHint()
 }
@@ -404,8 +272,8 @@ func (m Model) passSelected() (tea.Model, tea.Cmd) {
 	var jobs []passJob
 
 	for _, it := range m.pick.checked() {
-		if i, ok := it.payload.(int); ok && i < len(w.sources) {
-			jobs = append(jobs, passJob{src: w.sources[i]})
+		if i, ok := it.payload.(int); ok && i < len(w.Sources) {
+			jobs = append(jobs, passJob{src: w.Sources[i]})
 		}
 	}
 
@@ -423,10 +291,7 @@ func (m Model) passSelected() (tea.Model, tea.Cmd) {
 	cmds := make([]tea.Cmd, 0, len(jobs))
 
 	for at, job := range jobs {
-		p := proto.Pass{ID: job.src.ns.ID, Name: job.src.ns.Name, From: job.src.from, To: w.dest.via}
-		if job.src.ns.Remote != nil {
-			p.Host = job.src.ns.Remote.Host
-		}
+		p := client.PassOf(job.src, w.dest)
 
 		cmds = append(cmds, func() tea.Msg {
 			already, err := api.PassNamespace(p)
@@ -464,10 +329,7 @@ func (m Model) onPassDone(msg passDoneMsg) (tea.Model, tea.Cmd) {
 	known = w.already
 
 	for _, job := range w.jobs {
-		name := job.src.ns.Name
-		if job.src.ns.Remote != nil && job.src.ns.Remote.Host != "" {
-			name += " @ " + job.src.ns.Remote.Host
-		}
+		name := client.PassedName(job.src)
 
 		switch {
 		case job.already:
@@ -475,15 +337,15 @@ func (m Model) onPassDone(msg passDoneMsg) (tea.Model, tea.Cmd) {
 		case job.err != nil:
 			failed++
 
-			cmds = append(cmds, m.printNotice(attach.NotPassedNotice(name, w.dest.label, job.err.Error())))
+			cmds = append(cmds, m.printNotice(attach.NotPassedNotice(name, w.dest.Label, job.err.Error())))
 		default:
 			passed++
 
-			cmds = append(cmds, m.printNotice(attach.PassedNotice(name, w.dest.label)))
+			cmds = append(cmds, m.printNotice(attach.PassedNotice(name, w.dest.Label)))
 		}
 	}
 
-	m.status = passStatus(w.dest.label, passed, failed, known)
+	m.status = passStatus(w.dest.Label, passed, failed, known)
 
 	if len(cmds) == 0 {
 		return m, nil
@@ -556,7 +418,7 @@ func (m Model) viewProgress() string {
 	footer := "a machine that is off is waited for; esc gives up"
 
 	if w.jobs != nil {
-		what, done, total = "Passing "+count(len(w.jobs), "namespace")+" to "+w.dest.label, 0, len(w.jobs)
+		what, done, total = "Passing "+count(len(w.jobs), "namespace")+" to "+w.dest.Label, 0, len(w.jobs)
 		footer = "each is asked of its machine, and of the one it is passed to"
 
 		for _, j := range w.jobs {
