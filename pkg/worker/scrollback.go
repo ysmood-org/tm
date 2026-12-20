@@ -227,6 +227,15 @@ func (s *scrollback) Snapshot() []byte {
 	return s.scr.snapshot()
 }
 
+// View renders what the session's screen shows now, as history text: the
+// alternate screen, for a session inside a full-screen app (see screen.view).
+func (s *scrollback) View() []byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.scr.view()
+}
+
 // Changed is Snapshot, and true, when the screen may have changed since the
 // last call; nil and false when it can't have.
 func (s *scrollback) Changed() ([]byte, bool) {

@@ -87,12 +87,19 @@ func openLink(dst []byte, link string) []byte {
 // snapshot renders the main screen as history text — what would be recorded if
 // it all scrolled off now — down to its last row with text. /history shows it
 // after the log, so the pager ends on what the session's screen shows.
-func (s *screen) snapshot() []byte {
+func (s *screen) snapshot() []byte { return renderRows(s.main) }
+
+// view renders the screen on display the same way: the main screen, or the
+// alternate one for a session inside a full-screen app, which no history has.
+func (s *screen) view() []byte { return renderRows(s.grid) }
+
+// renderRows renders rows g as history text, down to the last with text.
+func renderRows(g []row) []byte {
 	var b []byte
 
-	last := lastTextRow(s.main)
+	last := lastTextRow(g)
 	for y := 0; y <= last; y++ {
-		r := &s.main[y]
+		r := &g[y]
 		b, _ = renderRow(b, r.cells, r.wrapped)
 
 		if !r.wrapped || y == last {

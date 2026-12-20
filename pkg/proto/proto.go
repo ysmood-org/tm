@@ -131,6 +131,12 @@ const (
 	// — or MsgError for what it can't type, then, once it is done, a MsgReply
 	// whose payload is a JSON Driven, and closes the connection.
 	MsgDrive
+	// MsgView asks the worker for what the session's screen shows now — the
+	// alternate screen, for a session inside a full-screen app — rendered as
+	// history text is, with its colors. The worker answers MsgOK — a worker
+	// from before this request closes the connection instead — then MsgOutput
+	// frames, and closes the connection. No payload.
+	MsgView
 )
 
 // Flow control of an attach stream (see MsgAck).

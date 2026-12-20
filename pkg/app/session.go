@@ -250,6 +250,9 @@ type ReadSession struct {
 	Lines int
 	// Color keeps the colors and links the session printed its text with.
 	Color bool
+	// Screen prints only what the session's screen shows now, which for a
+	// session inside a full-screen app is that app's screen: no history has it.
+	Screen bool
 }
 
 // lineBytes is how many bytes of history are fetched for each line asked
@@ -274,6 +277,19 @@ func SessionRead(nsVal, sel string, o ReadSession) error {
 		}
 
 		out := bufio.NewWriter(stdout)
+
+		if o.Screen {
+			view, err := c.View(sess.Namespace, sess.ID)
+			if err != nil {
+				return err
+			}
+
+			if err := writeLines(out, []string{view}, o.Color); err != nil {
+				return err
+			}
+
+			return out.Flush()
+		}
 
 		if err := readHistory(c, sess, o, out); err != nil {
 			return err

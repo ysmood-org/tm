@@ -188,3 +188,35 @@ func TestWaitUsage(t *testing.T) {
 	// Nothing was typed.
 	e.False(strings.Contains(e.tmRun(cliSession, "read", sessA), "x"))
 }
+
+// `tm session read --screen` prints what the session's screen shows now: a
+// full-screen app's screen, which no history has, and no more lines than the
+// screen is tall.
+func TestSessionReadScreen(t *testing.T) {
+	e := setupTM(t)
+	e.rows = 10
+	e.spawn(sessA)
+
+	// On a terminal ten rows tall, which is then how tall the session is.
+	tm := e.startCmd(e.bin, cliSession, "attach", sessA)
+	tm.must(testPrompt)
+	tm.quiet()
+
+	e.tmRun(cliSession, cliSend, sessA, cliEnter, "seq 1 30", cliDone)
+
+	out := e.tmRun(cliSession, "read", sessA, "--screen")
+	e.Has(out, "\n30\n"+strings.TrimSpace(testPrompt)+"\n")
+	e.False(strings.Contains(out, "\n20\n"))
+	e.Eq(strings.Count(out, "\n"), 10)
+
+	app := `printf '\033[?1049h\033[H\033[31mALT SCREEN UP\033[0m\n'; read x; printf '\033[?1049l'`
+	e.tmRun(cliSession, cliSend, sessA, cliEnter, app, cliFor, "ALT SCREEN UP")
+
+	e.Eq(e.tmRun(cliSession, "read", sessA, "--screen"), "ALT SCREEN UP\n")
+	e.Has(e.tmRun(cliSession, "read", sessA, "--screen", "--color"), "\x1b[31mALT SCREEN UP")
+	// The history has the command that drew it, not what it drew.
+	e.False(strings.Contains(e.tmRun(cliSession, "read", sessA), "\nALT SCREEN UP\n"))
+
+	e.tmRun(cliSession, cliKey, sessA, "enter", cliDone)
+	e.Has(e.tmRun(cliSession, "read", sessA, "--screen"), "\n30\n")
+}

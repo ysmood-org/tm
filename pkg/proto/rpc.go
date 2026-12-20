@@ -98,6 +98,9 @@ const (
 	// OpSessionsDrive types Args.Drive into session Args.ID (a Driven): see
 	// drive.go.
 	OpSessionsDrive = "sessions.drive"
+	// OpSessionsView asks what the screen of session Args.ID shows now (a
+	// string): see MsgView.
+	OpSessionsView = "sessions.view"
 	// OpSessionsHold tells the server a tm runs inside session Args.ID, until
 	// OpSessionsRelease or the end of the rpc stream: the terminals attached to
 	// the session pass the menu key through to it (see MsgInnerTM).

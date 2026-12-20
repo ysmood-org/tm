@@ -565,6 +565,16 @@ func (c *Client) Drive(ns, id string, d proto.Drive) (proto.Driven, error) {
 	return out, err
 }
 
+// View is what a session's screen shows now, as history text: the alternate
+// screen, for a session inside a full-screen app (see proto.MsgView).
+func (c *Client) View(ns, id string) (string, error) {
+	var out string
+
+	err := c.call(proto.OpSessionsView, proto.Args{NS: ns, ID: id}, &out)
+
+	return out, err
+}
+
 // SwitchSession asks the relay attached to session from to move to the target.
 func (c *Client) SwitchSession(from string, to proto.SwitchTarget) error {
 	return c.call(proto.OpSessionsSwitch, proto.Args{ID: from, Target: &to}, nil)

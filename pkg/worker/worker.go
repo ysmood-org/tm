@@ -352,6 +352,12 @@ func (w *Worker) serveRequest(c *proto.Conn, mt proto.MsgType, payload []byte) {
 		sendFrames(c, snap)
 	case proto.MsgDrive:
 		w.serveDrive(c, payload)
+	case proto.MsgView:
+		// What a terminal attached now would show, where MsgScreen is the
+		// main screen's part in the history.
+		if c.Write(proto.MsgOK, nil) == nil {
+			sendFrames(c, w.sb.View())
+		}
 	case proto.MsgClear:
 		// Wipe the session's recorded history — its log file — without attaching,
 		// so a later attach replays none of it. The session and any attached client
@@ -467,19 +473,16 @@ func (w *Worker) replayStream(rows int) []byte {
 }
 
 // sendFrames writes p to c as Output frames, split so each fits a frame's
-// payload limit, reporting whether every write succeeded. The caller holds w.mu,
-// so no live output can land between the frames.
-func sendFrames(c *proto.Conn, p []byte) bool {
+// payload limit, as far as c takes them.
+func sendFrames(c *proto.Conn, p []byte) {
 	for len(p) > 0 {
 		n := min(len(p), proto.MaxPayload)
 		if c.Write(proto.MsgOutput, p[:n]) != nil {
-			return false
+			return
 		}
 
 		p = p[n:]
 	}
-
-	return true
 }
 
 // repaintDelay separates the repaint nudge's two resizes. Back-to-back they

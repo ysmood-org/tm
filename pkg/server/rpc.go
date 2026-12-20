@@ -268,7 +268,7 @@ func (s *Server) narrow(op string, a *proto.Args, scope string) error {
 
 		return nil
 	case proto.OpSessionsGet, proto.OpSessionsRename, proto.OpSessionsKill, proto.OpSessionsClear,
-		proto.OpSessionsDrive:
+		proto.OpSessionsDrive, proto.OpSessionsView:
 		return s.sessionInScope(scope, a.ID)
 	case proto.OpSessionsSwitch:
 		if a.Target == nil || a.Target.NS != scope {
@@ -446,8 +446,8 @@ func (s *Server) handleSessions(op string, a proto.Args) (any, error) {
 		return s.changed(nil, s.core.KillSession(a.NS, a.ID))
 	case proto.OpSessionsClear:
 		return nil, s.core.ClearHistory(a.NS, a.ID)
-	case proto.OpSessionsDrive:
-		return s.drive(a.ID, a.Drive)
+	case proto.OpSessionsDrive, proto.OpSessionsView:
+		return s.driveOrView(op, a)
 	case proto.OpSessionsSwitch:
 		if a.Target == nil {
 			return nil, errors.New("switch: no target")

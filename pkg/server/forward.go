@@ -19,7 +19,7 @@ func forwardTarget(op string, a proto.Args) string {
 			return a.Create.NS
 		}
 	case proto.OpSessionsList, proto.OpSessionsGet, proto.OpSessionsPropose, proto.OpSessionsRename,
-		proto.OpSessionsKill, proto.OpSessionsClear, proto.OpSessionsDrive,
+		proto.OpSessionsKill, proto.OpSessionsClear, proto.OpSessionsDrive, proto.OpSessionsView,
 		proto.OpDirsKnown, proto.OpDirsList, proto.OpPortsList:
 		return a.NS
 	}
@@ -80,8 +80,8 @@ func (s *Server) forward(op string, a proto.Args) (res any, ok bool, err error) 
 		}
 	case proto.OpSessionsClear:
 		_, err = timed(func() (any, error) { return nil, c.ClearHistory(a.NS, a.ID) })
-	case proto.OpSessionsDrive:
-		res, err = forwardDrive(c, a)
+	case proto.OpSessionsDrive, proto.OpSessionsView:
+		res, err = forwardDrive(c, op, a)
 	case proto.OpDirsKnown, proto.OpDirsList, proto.OpPortsList:
 		res, err = forwardLook(c, op, a)
 	}
@@ -89,10 +89,16 @@ func (s *Server) forward(op string, a proto.Args) (res any, ok bool, err error) 
 	return res, true, err
 }
 
-// forwardDrive relays a drive to the server c reaches, which has the session.
-// It is given the time it asked for, and that machine's tm may be from before
-// the request.
-func forwardDrive(c *client.Client, a proto.Args) (any, error) {
+// forwardDrive relays a drive, or a look at a session's screen, to the server
+// c reaches, which has the session. A drive is given the time it asked for,
+// and that machine's tm may be from before either request.
+func forwardDrive(c *client.Client, op string, a proto.Args) (any, error) {
+	if op == proto.OpSessionsView {
+		res, err := timed(func() (string, error) { return c.View(a.NS, a.ID) })
+
+		return res, newer(err)
+	}
+
 	if a.Drive == nil {
 		return nil, errors.New("drive: nothing to type")
 	}
@@ -129,7 +135,7 @@ func (s *Server) forwardsPort(op string, a proto.Args) bool {
 	case proto.OpSessionsCreate:
 		return a.Create != nil && a.Create.Forward != nil
 	case proto.OpSessionsGet, proto.OpSessionsRename, proto.OpSessionsKill, proto.OpSessionsClear,
-		proto.OpSessionsDrive:
+		proto.OpSessionsDrive, proto.OpSessionsView:
 		return s.isLocalSession(a.ID)
 	}
 

@@ -137,7 +137,7 @@ func sessionNew() *cli.Command {
 
 // sessionRead is `tm session read`.
 func sessionRead() *cli.Command {
-	const lines, color = "lines", "color"
+	const lines, color, screen = "lines", "color", "screen"
 
 	return &cli.Command{
 		Name:      "read",
@@ -146,11 +146,15 @@ func sessionRead() *cli.Command {
 		Flags: []cli.Flag{
 			&cli.IntFlag{Name: lines, Value: 200, Usage: "print the last `N` lines; 0 for all of them"}, //nolint:mnd
 			&cli.BoolFlag{Name: color, Usage: "keep the colors and links"},
+			&cli.BoolFlag{
+				Name:  screen,
+				Usage: "print only what its screen shows now: a full-screen app's screen, when it is in one",
+			},
 			inNamespace(),
 		},
 		Action: takes(func(cmd *cli.Command, args []string) error {
 			return app.SessionRead(cmd.String(flagNamespace), args[0],
-				app.ReadSession{Lines: cmd.Int(lines), Color: cmd.Bool(color)})
+				app.ReadSession{Lines: cmd.Int(lines), Color: cmd.Bool(color), Screen: cmd.Bool(screen)})
 		}),
 	}
 }
