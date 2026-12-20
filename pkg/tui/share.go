@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/ysmood/tm/pkg/client"
 	"github.com/ysmood/tm/pkg/proto"
 	"golang.org/x/term"
 )
@@ -121,10 +122,24 @@ func (m Model) onAddressDone(msg addressDone) (tea.Model, tea.Cmd) {
 // addressPage is the page that shows the address of the namespace the menu is
 // in, addr, which updates whether the namespace still lets a machine in.
 func (m Model) addressPage(addr string) *addressPage {
-	api, ns := m.api, m.ns
+	return newAddressPage(m.api, m.ns, m.nsLabel(m.ns), addr)
+}
 
+// ShowAddress shows addr, the address of namespace ns, which is called
+// label, on the page /share-namespace shows it on, for a command that shares
+// a namespace: on the terminal in and out are, until a key is pressed.
+func ShowAddress(api client.NamespaceAPI, ns, label, addr string, in io.Reader, out io.Writer) error {
+	p := newAddressPage(api, ns, label, addr)
+	p.in, p.out = in, out
+
+	return p.Run()
+}
+
+// newAddressPage is the page that shows addr, the address of namespace ns,
+// called label.
+func newAddressPage(api client.NamespaceAPI, ns, label, addr string) *addressPage {
 	return &addressPage{
-		label: m.nsLabel(ns),
+		label: label,
 		addr:  addr,
 		window: func() string {
 			list, err := api.Namespaces()

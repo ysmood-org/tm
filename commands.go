@@ -165,7 +165,7 @@ func namespaceCommands() *cli.Command {
 
 	return &cli.Command{
 		Name:  "namespace",
-		Usage: "list, make, rename and drop namespaces",
+		Usage: "list, make, share, connect and drop namespaces",
 		Description: "A <namespace> is named by its name, or the start of its id. Sessions are started in\n" +
 			"one with `tm session new -n`. Alone, it is list.",
 		Action: action("namespace", list),
@@ -189,6 +189,21 @@ func namespaceCommands() *cli.Command {
 				Action: takes(func(_ *cli.Command, args []string) error {
 					return app.NamespaceRename(args[0], args[1])
 				}),
+			},
+			namespaceShare("share", "share a namespace and show its address, which lets one machine in", false),
+			namespaceShare("rotate", "give a shared namespace a new address, cutting off every machine let in", true),
+			{
+				Name:      "unshare",
+				Usage:     "stop sharing a namespace, cutting off every machine let in",
+				ArgsUsage: argNamespace,
+				Action:    takes(func(_ *cli.Command, args []string) error { return app.NamespaceUnshare(args[0]) }),
+			},
+			{
+				Name:  "connect",
+				Usage: "add the namespace another machine shares, from its address on stdin",
+				Description: "The address is read from stdin, never taken as an argument: the shell's history\n" +
+					"and ps would keep it. Typed on a terminal, it is not shown.",
+				Action: action("namespace connect", func(*cli.Command) error { return app.NamespaceConnect() }),
 			},
 			{
 				Name:  "drop",
@@ -376,6 +391,26 @@ func sessionKey() *cli.Command {
 			o.Keys = args[1:]
 
 			return app.SessionType(o)
+		}),
+	}
+}
+
+// namespaceShare is `tm namespace share` and, with rotate, `tm namespace rotate`.
+func namespaceShare(name, usage string, rotate bool) *cli.Command {
+	const toStdout = "print"
+
+	return &cli.Command{
+		Name:  name,
+		Usage: usage,
+		Description: "The address lets a machine use the namespace's shells, as you: keep it private. It is\n" +
+			"shown on a page of its own, which leaves nothing in the terminal's scrollback, and the\n" +
+			"first machine to connect in the next 3 minutes is let in, for good.",
+		ArgsUsage: argNamespace,
+		Flags: []cli.Flag{
+			&cli.BoolFlag{Name: toStdout, Usage: "write the address to stdout instead, for a script to carry"},
+		},
+		Action: takes(func(cmd *cli.Command, args []string) error {
+			return app.NamespaceShare(args[0], rotate, cmd.Bool(toStdout))
 		}),
 	}
 }

@@ -20,7 +20,7 @@ const (
 )
 
 // tmStdin is tmRun with input for tm to read from stdin.
-func (e *tmEnv) tmStdin(input string, args ...string) {
+func (e *tmEnv) tmStdin(input string, args ...string) string {
 	e.Helper()
 
 	cmd := exec.Command(e.bin, args...)
@@ -28,6 +28,8 @@ func (e *tmEnv) tmStdin(input string, args ...string) {
 	cmd.Stdin = strings.NewReader(input)
 	out, err := cmd.CombinedOutput()
 	e.Desc("%s", out).E(err)
+
+	return string(out)
 }
 
 // `tm session send` types into a session, and `tm session key` presses keys in
