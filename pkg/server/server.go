@@ -448,7 +448,8 @@ func (s *Server) connectWorker(id string) error {
 
 // watchWorker waits for a worker's control connection to end. The worker sends
 // Exit when its shell ends; without one, the worker died, and the session it
-// leaves behind is restarted (see Core.Reap). Either way every subscriber is told.
+// leaves behind is restarted (see Core.Reap) once its lock is free (see
+// Core.awaitUnlocked). Either way every subscriber is told.
 func (s *Server) watchWorker(id string, c *proto.Conn) {
 	exited := false
 
@@ -477,6 +478,9 @@ func (s *Server) watchWorker(id string, c *proto.Conn) {
 
 	if !exited {
 		log.Printf("worker of session %s died", id)
+
+		// Its lock may outlive its connection by a moment, and says it runs.
+		s.core.awaitUnlocked(id)
 
 		_, _ = s.core.Reap()
 	}

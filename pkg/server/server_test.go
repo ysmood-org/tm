@@ -12,6 +12,7 @@ import (
 	"github.com/ysmood/got"
 	"github.com/ysmood/tm/pkg/client"
 	"github.com/ysmood/tm/pkg/config"
+	"github.com/ysmood/tm/pkg/lock"
 	"github.com/ysmood/tm/pkg/proto"
 	"github.com/ysmood/tm/pkg/store"
 )
@@ -209,4 +210,68 @@ func TestServerRestartedWorkerDiesUnwatched(t *testing.T) {
 	_, err = ts.c.Attach("", id, proto.Attach{Cols: 80, Rows: 24})
 	ts.Err(err)
 	ts.Has(err.Error(), "can't start the stopped session")
+}
+
+// A worker that dies loses its control connection before its lock on some
+// systems: the server waits for the lock to be free rather than take the
+// session for one that still runs, which nothing would put right later.
+func TestServerWorkerDiesBeforeItsLockIsFree(t *testing.T) {
+	ts := setupServer(t)
+
+	const id = "victim"
+
+	p := ts.srv.core.st.Paths()
+	ts.E(p.EnsureSessionDir(id))
+	ts.E(ts.srv.core.st.SaveSession(store.Session{
+		ID: id, Name: id, Namespace: testNamespace, PID: os.Getpid(), RestartedAt: time.Now(),
+	}))
+
+	// What stands for the worker: its lock, and the control connection it
+	// answers.
+	lk, err := lock.Hold(p.LockFile(id))
+	ts.E(err)
+
+	ln, err := proto.Listen(proto.SockAddr(p, id))
+	ts.E(err)
+	ts.Cleanup(func() { _ = ln.Close() })
+
+	control := make(chan *proto.Conn, 1)
+
+	go func() {
+		nc, err := ln.Accept()
+		if err != nil {
+			return
+		}
+
+		c := proto.NewConn(nc)
+		if _, err := proto.Accept(c, proto.WorkerVersion, ""); err != nil {
+			return
+		}
+
+		control <- c
+	}()
+
+	ts.E(ts.srv.connectWorker(id))
+
+	events := ts.c.Events()
+	_, err = ts.c.Namespaces() // a round trip, so the subscription is in place
+	ts.E(err)
+
+	// It dies: the connection first, the lock a while after.
+	ts.E((<-control).Close())
+	time.Sleep(20 * unlockPoll)
+
+	sess, err := ts.srv.core.st.GetSession(id)
+	ts.E(err)
+	ts.Eq(sess.Stopped, "")
+
+	ts.E(lk.Close())
+
+	// The session is seen to be dead: it can't be restarted here, having been
+	// a moment ago, and is stopped.
+	ts.Eq(ts.nextEvent(events).Kind, proto.EventSessions)
+
+	sess, err = ts.srv.core.st.GetSession(id)
+	ts.E(err)
+	ts.Has(sess.Stopped, "ended again")
 }

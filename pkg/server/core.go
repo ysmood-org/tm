@@ -396,6 +396,28 @@ func (c *Core) sessionLive(s store.Session) bool {
 	return processAlive(s.PID)
 }
 
+// unlockWait is how long a worker that died is given to lose its lock, and
+// unlockPoll how often that is looked at (see awaitUnlocked).
+const (
+	unlockWait = 2 * time.Second
+	unlockPoll = 5 * time.Millisecond
+)
+
+// awaitUnlocked waits for the lock of session id's worker, which died, to be
+// free. A process that dies loses what it has open one descriptor at a time,
+// in an order the system chooses — macOS starts with the last it opened — so
+// the connection whose end says a worker died can end before its lock is free.
+// A reap in between takes the session for one that is running (see
+// sessionLive) and leaves it, and nothing says later that it isn't. Not for
+// ever: a worker that lives after all keeps its lock, and its session.
+func (c *Core) awaitUnlocked(id string) {
+	path := c.st.Paths().LockFile(id)
+
+	for end := time.Now().Add(unlockWait); lock.Probe(path) == lock.Held && time.Now().Before(end); {
+		time.Sleep(unlockPoll)
+	}
+}
+
 // Reap restarts the sessions whose worker died without ending them — the
 // machine restarted, or the worker was killed — and stops those it can't
 // restart (see stop), reporting how many it stopped. A session ends only when
