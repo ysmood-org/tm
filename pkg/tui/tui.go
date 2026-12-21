@@ -760,7 +760,7 @@ func (m *Model) menuItems() []pickerItem {
 // on another machine after its mark, as in the header (see remoteMark).
 func (m *Model) sessionRow(s proto.Session, names map[string]string) pickerItem {
 	name := names[s.ID]
-	it := pickerItem{label: name, text: name, desc: m.sessionDir(s), key: sessionKey(s.ID)}
+	it := pickerItem{label: name, text: name, desc: m.sessionDir(s), descArrow: s.Forward != nil, key: sessionKey(s.ID)}
 
 	if m.ns != proto.AllNamespaces {
 		return it
@@ -2530,6 +2530,7 @@ type theme struct {
 	item    lipgloss.Style
 	box     lipgloss.Style
 	online  lipgloss.Style
+	arrow   lipgloss.Style
 }
 
 // styles builds the lipgloss styles once, on first render.
@@ -2551,5 +2552,7 @@ var styles = sync.OnceValue(func() theme {
 		box:     lipgloss.NewStyle().Foreground(lipgloss.Color("240")),
 		// The green of a machine that is connected (see remoteMark).
 		online: lipgloss.NewStyle().Foreground(lipgloss.Color("10")),
+		// The cyan of a forwarded port's arrow (see arrowSpans).
+		arrow: lipgloss.NewStyle().Foreground(lipgloss.Color("14")),
 	}
 })

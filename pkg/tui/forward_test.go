@@ -54,6 +54,39 @@ func erase(m Model, n int) Model {
 	return m
 }
 
+// The arrow between a forwarded port's two ends has a color of its own, whether
+// the cursor is on its row or not: in the rows of /forward-port's first step,
+// in what a session that forwards a port says of itself, and where that is
+// said before it starts. A session's name is drawn as any other's.
+func TestForwardArrowColor(t *testing.T) {
+	g := got.T(t)
+	th := styles()
+
+	st := newStore(g, t)
+	g.E(st.SaveNamespace(store.Namespace{ID: nsFar, Name: nsFar, Remote: &store.Remote{Host: devbox}}))
+	g.E(st.SaveSession(store.Session{
+		ID: "f", Name: "a -> b", Namespace: nsFar,
+		Forward: &proto.Forward{Listen: "127.0.0.1:8080", Target: itself3000},
+	}))
+
+	api := newAPI(st)
+	api.far = devboxPorts()
+
+	m := send(New(api).WithNamespace(nsFar), tea.WindowSizeMsg{Width: 200, Height: 40})
+	v := m.View().Content
+	g.Has(v, th.desc.Render("127.0.0.1:8080 here ")+th.arrow.Render("->")+th.desc.Render(" localhost:3000 on "+nsFar))
+	g.Has(v, th.sel.Render("> a -> b"))
+
+	m = enterFar(m, "/forward-port")
+	v = m.View().Content
+	g.Has(v, th.sel.Render("> here ")+th.arrow.Bold(true).Render("->")+th.sel.Render(" "+nsFar))
+	g.Has(v, th.item.Render("here ")+th.arrow.Render("<-")+th.item.Render(" "+nsFar))
+
+	m = send(enterFar(enterFar(m, ""), ""), keyEnterMsg)
+	g.Eq(m.inputPurpose, inputForwardName)
+	g.Has(m.View().Content, th.arrow.Render("->")+th.desc.Render(" localhost:80 on "+nsFar))
+}
+
 // /forward-port is between this machine and another: it is listed once a
 // namespace of another machine is connected.
 func TestForwardNeedsAnotherMachine(t *testing.T) {

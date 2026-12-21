@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/ysmood/tm/pkg/forward"
 	"github.com/ysmood/tm/pkg/proto"
 )
@@ -59,7 +60,8 @@ func (m *Model) showForwardWays() {
 			}
 
 			items = append(items, pickerItem{
-				label: label, desc: desc, brief: true, hint: nsHint(n), mark: markOf(n), markAt: -1,
+				label: label, labelArrow: true, desc: desc, brief: true,
+				hint: nsHint(n), mark: markOf(n), markAt: -1,
 				payload: forwardWay{ns: n.ID, remote: remote},
 			})
 		}
@@ -67,6 +69,24 @@ func (m *Model) showForwardWays() {
 
 	alignDescs(items)
 	m.openPicker(pickForwardWay, "Forward a port:", items)
+}
+
+// arrowSpans is text in style, the arrow between the two ends of a forwarded
+// port in a color of its own, on the row the cursor is on too: which way it
+// points is what tells one way from the other.
+func arrowSpans(text string, style lipgloss.Style) []span {
+	const arrow = len("->")
+
+	at := max(strings.Index(text, " -> "), strings.Index(text, " <- ")) + 1
+	if at == 0 {
+		return []span{{text: text, style: style}}
+	}
+
+	return []span{
+		{text: text[:at], style: style},
+		{text: text[at : at+arrow], style: styles().arrow.Inherit(style)},
+		{text: text[at+arrow:], style: style},
+	}
 }
 
 // selectForward takes the row picked in one of /forward-port's lists and
@@ -341,7 +361,8 @@ func (m Model) viewForward() string {
 		under = th.dim.Render("to ") + th.desc.Render(m.fwd.Target+" "+reaches) + "\n" +
 			th.dim.Render("8080 for that machine alone, :8080 for every address it has; tcp and udp")
 	case inputForwardName:
-		under = th.dim.Render("forwards ") + th.desc.Render(forward.Describe(m.fwd.Forward, m.fwd.label))
+		under = th.dim.Render("forwards ") +
+			renderSpans(arrowSpans(forward.Describe(m.fwd.Forward, m.fwd.label), th.desc))
 	case inputNewSession, inputRenameSession, inputRenameNamespace, inputConnect, inputNameConnected,
 		inputExportName:
 	}
