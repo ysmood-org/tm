@@ -74,7 +74,8 @@ func TestForwardArrowColor(t *testing.T) {
 
 	m := send(New(api).WithNamespace(nsFar), tea.WindowSizeMsg{Width: 200, Height: 40})
 	v := m.View().Content
-	g.Has(v, th.desc.Render("127.0.0.1:8080 here ")+th.arrow.Render("->")+th.desc.Render(" localhost:3000 on "+nsFar))
+	bold := th.desc.Bold(true) // the cursor is on it
+	g.Has(v, bold.Render("127.0.0.1:8080 here ")+th.arrow.Bold(true).Render("->")+bold.Render(" localhost:3000 on "+nsFar))
 	g.Has(v, th.sel.Render("> a -> b"))
 
 	m = enterFar(m, "/forward-port")

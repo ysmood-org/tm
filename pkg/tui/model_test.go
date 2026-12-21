@@ -1070,17 +1070,16 @@ func TestModelShortcutHintsRendered(t *testing.T) {
 	g.Has(in.View().Content, "Ctrl-\\") // /detach-session
 }
 
-// Every command row says what it does after its name, dimmed, the
-// descriptions lined up in a column whatever the name's length.
+// Every command row says what it does after its name, dimmed — bold on the row
+// the cursor is on —, the descriptions lined up in a column whatever the name's length.
 func TestModelCommandBriefs(t *testing.T) {
 	g := got.T(t)
 	m := send(New(newAPI(newStore(g, t))), tea.WindowSizeMsg{Width: 80, Height: 24})
 
 	v := m.View().Content
-	dim := styles().dim
 
-	g.Has(v, dim.Render("start a new session"))
-	g.Has(v, dim.Render("rename a namespace"))
+	g.Has(v, styles().desc.Bold(true).Render("start a new session")) // the cursor is on it
+	g.Has(v, styles().dim.Render("rename a namespace"))
 
 	plain := ansi.Strip(v)
 	col := func(label, brief string) int {

@@ -23,6 +23,33 @@ func sized(g got.G, t *testing.T) Model {
 	return send(m, tea.WindowSizeMsg{Width: 80, Height: 24})
 }
 
+// The row the cursor is on is bold from end to end — its label, its desc,
+// whether a path or a brief description, and its hint, on every line it wraps
+// to — and no other row is.
+func TestPickerFocusedRowBold(t *testing.T) {
+	g := got.T(t)
+	th := styles()
+
+	for _, brief := range []bool{true, false} {
+		it := pickerItem{label: "name", desc: "what it is", brief: brief, hint: "Ctrl-X"}
+
+		row := it.rowView(true, 60)[0]
+		g.Has(row, th.sel.Render("> name"))
+		g.Has(row, th.desc.Bold(true).Render("what it is"))
+		g.Has(row, th.sel.Render("Ctrl-X"))
+
+		g.False(strings.Contains(it.rowView(false, 60)[0], "\x1b[1"))
+
+		it.desc = strings.Repeat("long ", 30)
+		lines := it.rowView(true, 60)
+		g.Gt(len(lines), 2)
+
+		for _, line := range lines {
+			g.Has(line, "\x1b[1;38;5;245m")
+		}
+	}
+}
+
 // The main menu renders commands and sessions, and narrows as the user types.
 func TestPickerTypeToFilter(t *testing.T) {
 	g := got.T(t)

@@ -184,12 +184,17 @@ func (it pickerItem) rowView(selected bool, w int) []string {
 
 	// The desc follows the label, dimmed like a secondary column on every row
 	// (selected or not), so the label stays what the eye lands on: a path, or
-	// a brief description, which is drawn fainter. Labels that share a
-	// labelWidth are padded to it, so their descs line up — as far as half
-	// the line, which a longer label is let run past.
+	// a brief description, which is drawn fainter. The focused row is bold
+	// from end to end, and its desc never faint, which would undo that. Labels
+	// that share a labelWidth are padded to it, so their descs line up — as
+	// far as half the line, which a longer label is let run past.
 	if it.desc != "" {
 		descStyle := th.desc
-		if it.brief {
+
+		switch {
+		case selected:
+			descStyle = th.desc.Bold(true)
+		case it.brief:
 			descStyle = th.dim
 		}
 
