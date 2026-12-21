@@ -69,7 +69,8 @@ func TestNamespaceInspectCommand(t *testing.T) {
 	a.False(strings.Contains(out, "\x1b"))
 
 	out = b.tmRun(cliNamespace, inspect, lab)
-	b.Has(out, store.HostName())
+	// A long hostname, as a CI machine's, wraps.
+	b.Has(strings.Join(strings.Fields(out), ""), store.HostName())
 	b.Has(out, "connected")
 	b.Has(out, " via ")
 	b.Has(out, "1 running")
