@@ -210,17 +210,41 @@ type Access struct {
 	Exe string `json:"exe,omitempty"`
 }
 
+// Link is how a machine is reached over tailcat: the one a connected namespace
+// lives on, or one connected to a namespace shared here.
+type Link struct {
+	// Path is "direct" or "relayed", and Via the ip:port the machine is reached
+	// at directly, as this one sees it, or the code of the relay's region.
+	Path string `json:"path,omitempty"`
+	Via  string `json:"via,omitempty"`
+	// RTT is the round trip over that path; 0 when it wasn't measured.
+	RTT time.Duration `json:"rtt,omitempty"`
+	// Since is when it connected, and Sent and Received the bytes since: of
+	// tm's streams, compressed, for a connected namespace, and of the tunnel
+	// that carries them for a machine connected here.
+	Since    time.Time `json:"since,omitzero"`
+	Sent     int64     `json:"sent,omitempty"`
+	Received int64     `json:"received,omitempty"`
+}
+
 // StatusNamespace is a shared or remote namespace in /status.
 type StatusNamespace struct {
+	// Link is how a remote namespace's machine is reached, while it is
+	// connected.
+	Link
+
 	ID    string `json:"id"`
 	Name  string `json:"name"`
 	State string `json:"state,omitempty"`
-	// Host, RTT and Path are a connected remote namespace's machine, the round
-	// trip to it through the relay, and whether traffic goes "direct" or is
-	// "relayed".
-	Host string        `json:"host,omitempty"`
-	RTT  time.Duration `json:"rtt,omitempty"`
-	Path string        `json:"path,omitempty"`
+	// Host is a remote namespace's machine.
+	Host string `json:"host,omitempty"`
+	// Relay is the relay region the namespace's address names, as in "Tokyo
+	// (tok)": machines meet there, and go direct from there when they can.
+	Relay string `json:"relay,omitempty"`
+	// LetIn is how many machines a shared namespace has let in, and Peers how
+	// each of those connected now is reached.
+	LetIn int    `json:"letIn,omitempty"`
+	Peers []Link `json:"peers,omitempty"`
 }
 
 // StatusRow is one session in the /status table.

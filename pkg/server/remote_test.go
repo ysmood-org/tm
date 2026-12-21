@@ -102,6 +102,38 @@ func TestRemoteNamespace(t *testing.T) {
 	_, err = b.c.ShareNamespace(work.ID)
 	b.Has(err.Error(), "only a namespace of this machine")
 
+	// Each side says how the other is reached. c has the namespace too.
+	b.eventually("b's status tells of the connection", func() bool {
+		st, err := b.c.Status(work.ID)
+		b.E(err)
+		b.Len(st.Remotes, 1)
+
+		r := st.Remotes[0]
+
+		return r.Path != "" && r.Via != "" && r.RTT > 0 && r.Relay != "" &&
+			!r.Since.IsZero() && r.Sent > 0 && r.Received > 0
+	})
+
+	a.eventually("a's status tells of both machines", func() bool {
+		st, err := a.c.Status(work.ID)
+		a.E(err)
+		a.Len(st.Shared, 1)
+
+		n := st.Shared[0]
+
+		return n.LetIn == 2 && n.Relay != "" && len(n.Peers) == 2 &&
+			n.Peers[0].Path != "" && n.Peers[0].Sent > 0 && !n.Peers[1].Since.Before(n.Peers[0].Since)
+	})
+
+	// A machine that came in through the namespace is told of none of them.
+	in, err := b.srv.remote(work.ID).await()
+	b.E(err)
+
+	st, err := in.Status(work.ID)
+	b.E(err)
+	b.Len(st.Shared, 0)
+	b.Len(st.Remotes, 0)
+
 	// A change there reaches here: a session appears, the namespace is renamed.
 	events := b.c.Events()
 	_, _ = b.c.Namespaces()

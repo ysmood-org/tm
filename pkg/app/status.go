@@ -42,25 +42,33 @@ func StatusCommand(nsVal string, asJSON bool) error {
 			return printJSON(stdout, st)
 		}
 
-		width, styled := 80, term.IsTerminal(os.Stdout.Fd())
-
-		if w, _, err := term.GetSize(os.Stdout.Fd()); styled && err == nil && w > 0 {
-			width = w
-		}
-
-		page, err := tui.StatusPage(c, scope, os.Getenv(config.EnvSession), width)
-		if err != nil {
-			return err
-		}
-
-		if !styled {
-			page = ansi.Strip(page)
-		}
-
-		_, err = io.WriteString(stdout, page+"\n")
-
-		return err
+		return printPage(func(width int) (string, error) {
+			return tui.StatusPage(c, scope, os.Getenv(config.EnvSession), width)
+		})
 	})
+}
+
+// printPage prints one of the menu's pages, which draw makes for a width: as
+// the menu draws it on a terminal, and as plain text anywhere else.
+func printPage(draw func(width int) (string, error)) error {
+	width, styled := 80, term.IsTerminal(os.Stdout.Fd())
+
+	if w, _, err := term.GetSize(os.Stdout.Fd()); styled && err == nil && w > 0 {
+		width = w
+	}
+
+	page, err := draw(width)
+	if err != nil {
+		return err
+	}
+
+	if !styled {
+		page = ansi.Strip(page)
+	}
+
+	_, err = io.WriteString(stdout, page+"\n")
+
+	return err
 }
 
 // upgradeTimeout bounds finding, downloading and installing a release.

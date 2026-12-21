@@ -26,8 +26,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/ysmood/tm/pkg/attach"
 	"github.com/ysmood/tm/pkg/client"
-	"github.com/ysmood/tm/pkg/forward"
 	"github.com/ysmood/tm/pkg/dirs"
+	"github.com/ysmood/tm/pkg/forward"
 	"github.com/ysmood/tm/pkg/proto"
 	"github.com/ysmood/tm/pkg/service"
 )
@@ -85,12 +85,12 @@ const (
 	// (like an attach) the menu quits and app.Run runs less after it has torn down,
 	// then reopens the menu.
 	ActionHistory
-	// ActionPage is /help or /status: page Result.Page — the screen, rendered —
-	// in less, as /history does. They are pages rather than menu screens because
-	// the menu renders inline, and an inline view taller than the terminal loses
-	// its top rows, out of reach; less scrolls instead. Like ActionHistory, the
-	// menu quits and app.Run runs less after it has torn down, then reopens the
-	// menu.
+	// ActionPage is /help, /status or /inspect-namespace: page Result.Page — the
+	// screen, rendered — in less, as /history does. They are pages rather than
+	// menu screens because the menu renders inline, and an inline view taller than
+	// the terminal loses its top rows, out of reach; less scrolls instead. Like
+	// ActionHistory, the menu quits and app.Run runs less after it has torn down,
+	// then reopens the menu.
 	ActionPage
 	// ActionCopy is /copy: copy Result.Copy between this machine and another.
 	// A copy can take long, and says on the terminal how far it is, so, like
@@ -139,6 +139,7 @@ const (
 	cmdUseNamespace
 	cmdDropNamespace
 	cmdRenameNamespace
+	cmdInspectNamespace
 	cmdShareNamespace
 	cmdConnect
 	cmdPassNamespaces
@@ -181,6 +182,7 @@ var palette = []paletteCmd{
 	{cmdUseNamespace, "/use-namespace", "ctrl+g", "Ctrl-G", "switch to a namespace, or create one"},
 	{cmdDropNamespace, "/drop-namespace", "", "", "delete a namespace"},
 	{cmdRenameNamespace, "/rename-namespace", "", "", "rename a namespace"},
+	{cmdInspectNamespace, "/inspect-namespace", "", "", "how a namespace is doing: its machine, sharing and sessions"},
 	{cmdShareNamespace, "/share-namespace", "", "", "share this namespace with another machine"},
 	{cmdConnect, "/connect", "", "", "add a namespace another machine shared"},
 	{cmdPassNamespaces, "/pass-namespaces", "", "", "have a machine connect namespaces another has"},
@@ -270,11 +272,11 @@ const stoppedHint = "stopped"
 type mode int
 
 const (
-	modePick    mode = iota // a type-to-filter menu (main, namespace)
-	modeInput               // a free-text prompt
-	modeService             // what a /service action did
-	modeUpgrade             // what /self-upgrade did, or that it is running
-	modeProgress            // how far a /pass-namespaces or /remote-upgrade is, which is waited out
+	modePick     mode = iota // a type-to-filter menu (main, namespace)
+	modeInput                // a free-text prompt
+	modeService              // what a /service action did
+	modeUpgrade              // what /self-upgrade did, or that it is running
+	modeProgress             // how far a /pass-namespaces or /remote-upgrade is, which is waited out
 )
 
 // pickPurpose says what the active picker selects, so Enter dispatches correctly.
@@ -293,6 +295,7 @@ const (
 	pickUseNamespace
 	pickDropNamespace
 	pickRenameNamespace
+	pickInspectNamespace
 	pickShare
 	pickPassTo
 	pickPassNamespaces
@@ -317,6 +320,7 @@ const (
 	inputRenameSession
 	inputRenameNamespace
 	inputConnect
+	inputNameConnected
 	inputForwardListen
 	inputForwardName
 	inputExportName
@@ -392,7 +396,7 @@ type Model struct {
 	// exportDir the directory picked for its file.
 	export    Export
 	exportDir string
-	fwd  forwardPlan
+	fwd       forwardPlan
 	// pass is the /pass-namespaces under way (see pass.go), and passGen
 	// counts them, so what one that was given up still answers is told apart.
 	pass    *passWalk
@@ -448,9 +452,17 @@ type Model struct {
 	serviceBusy   bool
 
 	// connecting is set while a /connect runs (see connect). joined is the
-	// namespace it added, while the menu asks whether to use it.
+	// namespace it added, while the menu asks what to call it and whether to
+	// use it.
 	connecting bool
 	joined     proto.Namespace
+
+	// renaming is set while a namespace of another machine is being renamed
+	// there (see renameNamespace).
+	renaming bool
+
+	// inspecting is the namespace /inspect-namespace is asking about.
+	inspecting string
 
 	// upgrader is what /self-upgrade installs the latest release with, nil when this
 	// tm can't (see WithUpgrader). upgradeLines is what the upgrade screen
@@ -937,14 +949,15 @@ func (m *Model) openPicker(p pickPurpose, prompt string, items []pickerItem) {
 // chooserPrompts is what the session and the namespace choosers ask for (see
 // showSessions and showNamespaces).
 var chooserPrompts = map[pickPurpose]string{
-	pickRenameSession:   "Rename session:",
-	pickKillSession:     "Kill session:",
-	pickClearHistory:    "Clear history of:",
-	pickHistory:         "Show history of:",
-	pickExportHistory:   "Export history of:",
-	pickUseNamespace:    "Use namespace:",
-	pickDropNamespace:   "Drop namespace:",
-	pickRenameNamespace: "Rename namespace:",
+	pickRenameSession:    "Rename session:",
+	pickKillSession:      "Kill session:",
+	pickClearHistory:     "Clear history of:",
+	pickHistory:          "Show history of:",
+	pickExportHistory:    "Export history of:",
+	pickUseNamespace:     "Use namespace:",
+	pickDropNamespace:    "Drop namespace:",
+	pickRenameNamespace:  "Rename namespace:",
+	pickInspectNamespace: "Inspect namespace:",
 }
 
 // showSessions opens one of the session choosers — the pickers that ask which
@@ -1018,7 +1031,7 @@ func (m *Model) showNamespaces(p pickPurpose) {
 		}
 
 		if n.ID == m.ns {
-			item.hint = strings.TrimPrefix(item.hint+", "+currentHint, ", ")
+			item.hint = nsHint(n, currentHint)
 		}
 
 		items = append(items, item)
@@ -1088,8 +1101,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.onServiceDone(msg)
 	case upgradeDone:
 		return m.onUpgradeDone(msg)
-	case connectDone:
-		return m.onConnectDone(msg)
+	case connectDone, renameDone, inspected:
+		return m.onNamespaceDone(msg)
 	case passMachineMsg:
 		return m.onPassMachine(msg)
 	case passDoneMsg:
@@ -1110,6 +1123,21 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case tea.KeyPressMsg:
 		return m.onKey(msg)
+	}
+
+	return m, nil
+}
+
+// onNamespaceDone takes what the command about one namespace that ran in the
+// background came to.
+func (m Model) onNamespaceDone(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case connectDone:
+		return m.onConnectDone(msg)
+	case renameDone:
+		return m.onRenameDone(msg)
+	case inspected:
+		return m.onInspected(msg)
 	}
 
 	return m, nil
@@ -1361,10 +1389,10 @@ func (m Model) WithCurrentSession(ns, id, name string) Model {
 
 // Key names compared against tea.KeyMsg.String().
 const (
-	keyEsc      = "esc"
-	keyEnter    = "enter"
-	keyCtrlD    = "ctrl+d"
-	keyCtrlV    = "ctrl+v"
+	keyEsc   = "esc"
+	keyEnter = "enter"
+	keyCtrlD = "ctrl+d"
+	keyCtrlV = "ctrl+v"
 	keyTab   = "tab"
 )
 
@@ -1430,9 +1458,9 @@ func (m Model) selectPicked(it pickerItem) (tea.Model, tea.Cmd) {
 		}
 	case pickUseNamespace:
 		return m.selectNamespace(it.payload)
-	case pickDropNamespace:
+	case pickDropNamespace, pickRenameNamespace, pickInspectNamespace:
 		if p, ok := it.payload.(nsPayload); ok {
-			return m.dropNamespace(p)
+			return m.selectNamespaceTarget(p)
 		}
 	case pickShare:
 		if a, ok := it.payload.(shareAction); ok {
@@ -1446,11 +1474,6 @@ func (m Model) selectPicked(it pickerItem) (tea.Model, tea.Cmd) {
 		pickPassTo, pickPassNamespaces, pickForwardWay, pickForwardTarget,
 		pickExportFormat, pickExportDest, pickExportOverwrite, pickUseConnected:
 		return m.selectStep(it.payload)
-	case pickRenameNamespace:
-		if p, ok := it.payload.(nsPayload); ok {
-			m.pendingID, m.pendingName = p.id, p.label
-			m.enterInput(inputRenameNamespace, "Rename namespace to:", m.nsName(p.id))
-		}
 	}
 
 	return m, nil
@@ -1497,12 +1520,28 @@ func (m Model) selectSession(p sessPayload) (tea.Model, tea.Cmd) {
 		return m.viewHistory(p)
 	case pickExportHistory:
 		return m.exportHistory(p)
-	case pickMenu, pickUseNamespace, pickDropNamespace, pickRenameNamespace, pickShare, pickService,
-		pickPassTo, pickPassNamespaces, pickForwardWay, pickForwardTarget,
+	case pickMenu, pickUseNamespace, pickDropNamespace, pickRenameNamespace, pickInspectNamespace,
+		pickShare, pickService, pickPassTo, pickPassNamespaces, pickForwardWay, pickForwardTarget,
 		pickExportFormat, pickExportDest, pickExportOverwrite,
 		pickNewSessionDir, pickCopyWay, pickCopySource, pickCopyDest, pickCopyOverwrite, pickUseConnected:
 		// Not session choosers; selectPicked never routes them here.
 	}
+
+	return m, nil
+}
+
+// selectNamespaceTarget does to the namespace picked what its chooser is for:
+// to drop, rename or inspect it.
+func (m Model) selectNamespaceTarget(p nsPayload) (tea.Model, tea.Cmd) {
+	switch m.pickFor {
+	case pickDropNamespace:
+		return m.dropNamespace(p)
+	case pickInspectNamespace:
+		return m.inspectNamespace(p)
+	}
+
+	m.pendingID, m.pendingName = p.id, p.label
+	m.enterInput(inputRenameNamespace, "Rename namespace to:", m.nsName(p.id))
 
 	return m, nil
 }
@@ -1577,7 +1616,8 @@ func (m Model) selectMenu(p menuPayload) (tea.Model, tea.Cmd) {
 		m.quit = true
 
 		return m, tea.Quit
-	case cmdUseNamespace, cmdDropNamespace, cmdRenameNamespace, cmdShareNamespace, cmdConnect:
+	case cmdUseNamespace, cmdDropNamespace, cmdRenameNamespace, cmdInspectNamespace, cmdShareNamespace,
+		cmdConnect:
 		m.selectNamespaceCmd(p.cmdID)
 	case cmdPassNamespaces:
 		return m.showPass()
@@ -1631,6 +1671,9 @@ func (m *Model) selectNamespaceCmd(id cmdID) {
 		m.showNamespaces(pickDropNamespace)
 	case cmdRenameNamespace:
 		m.showNamespaces(pickRenameNamespace)
+	case cmdInspectNamespace:
+		m.inspecting = ""
+		m.showNamespaces(pickInspectNamespace)
 	case cmdShareNamespace:
 		m.showShare()
 	case cmdConnect:
@@ -1858,7 +1901,8 @@ func (m *Model) pickBack() {
 	case pickUseConnected:
 		m.useConnected(false) // esc stays, as the default does
 	case pickMenu, pickRenameSession, pickKillSession, pickClearHistory, pickHistory, pickExportHistory,
-		pickUseNamespace, pickDropNamespace, pickRenameNamespace, pickShare, pickService, pickNewSessionDir,
+		pickUseNamespace, pickDropNamespace, pickRenameNamespace, pickInspectNamespace, pickShare,
+		pickService, pickNewSessionDir,
 		pickCopyWay, pickForwardWay:
 		m.showMenu()
 	}
@@ -1884,6 +1928,10 @@ func (m *Model) inputBack() {
 		m.showExportDest()
 	case inputConnect:
 		m.showMenu()
+	case inputNameConnected:
+		// The namespace is added by now: esc leaves it as it is, and the menu
+		// where it was.
+		m.useConnected(false)
 	}
 }
 
@@ -1970,7 +2018,7 @@ func (m Model) submitInput(val string) (tea.Model, tea.Cmd) {
 		}
 
 		return m, m.printNotice(attach.RenamedSessionNotice(old, renamed))
-	case inputRenameNamespace:
+	case inputRenameNamespace, inputNameConnected:
 		return m.renameNamespace(val)
 	case inputConnect:
 		return m.connect(val)
@@ -2015,10 +2063,10 @@ func (m Model) connect(addr string) (tea.Model, tea.Cmd) {
 	}
 }
 
-// onConnectDone asks whether to switch to the namespace /connect added. A
-// refused address leaves the prompt open with the reason in the header; either
-// way, a user who left the prompt meanwhile just sees the outcome in the
-// header, in the namespace they were in.
+// onConnectDone asks what to call the namespace /connect added. A refused
+// address leaves the prompt open with the reason in the header; either way, a
+// user who left the prompt meanwhile just sees the outcome in the header, in
+// the namespace they were in.
 func (m Model) onConnectDone(msg connectDone) (tea.Model, tea.Cmd) {
 	m.connecting = false
 
@@ -2033,7 +2081,7 @@ func (m Model) onConnectDone(msg connectDone) (tea.Model, tea.Cmd) {
 	m.status = m.connectedStatus()
 
 	if m.mode == modeInput && m.inputPurpose == inputConnect {
-		m.askUseConnected()
+		m.askNameConnected()
 
 		return m, nil
 	}
@@ -2045,7 +2093,23 @@ func (m Model) onConnectDone(msg connectDone) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// askUseConnected opens /connect's last step: whether to switch to the
+// askNameConnected opens /connect's second step: what to call the namespace it
+// added. The name it has is filled in, selected whole, so enter keeps it.
+func (m *Model) askNameConnected() {
+	m.pendingID, m.pendingName = m.joined.ID, m.nsLabel(m.joined.ID)
+	m.enterInput(inputNameConnected, "Rename namespace to:", m.joined.Name)
+	m.nameSelected = m.joined.Name != ""
+}
+
+// viewNameConnected is the prompt of askNameConnected, over what a new name
+// changes: a namespace has one name, on every machine.
+func (m Model) viewNameConnected() string {
+	return m.headerBox([]string{
+		m.selectableInput() + "\n" + styles().dim.Render("enter keeps the name; a new one changes it on its own machine too"),
+	})
+}
+
+// askUseConnected opens /connect's third and last step: whether to switch to the
 // namespace it added. Staying is on top, so enter takes it, as esc does.
 func (m *Model) askUseConnected() {
 	m.openPicker(pickUseConnected, "Use "+m.nsLabel(m.joined.ID)+"?", []pickerItem{
@@ -2076,12 +2140,80 @@ func (m *Model) connectedStatus() string {
 	return s
 }
 
-// renameNamespace renames the namespace picked in the /rename-namespace chooser.
-// A rejected name keeps the prompt open with the reason in the header, as a
-// session rename does.
+// renameDone carries how renaming namespace id, which lives on another
+// machine, went back from the background.
+type renameDone struct {
+	id  string
+	err error
+}
+
+// renameNamespace renames the namespace picked in the /rename-namespace
+// chooser, or the one /connect added. A rejected name keeps the prompt open
+// with the reason in the header, as a session rename does. One that lives on
+// another machine is renamed there, in the background, with the prompt kept
+// open and saying so: that machine may have to be connected first.
 func (m Model) renameNamespace(val string) (tea.Model, tea.Cmd) {
-	if err := m.api.RenameNamespace(m.pendingID, val); err != nil {
-		m.status = err.Error()
+	if m.renaming {
+		return m, nil
+	}
+
+	if val == "" {
+		m.status = emptyName
+
+		return m, nil
+	}
+
+	id, api := m.pendingID, m.api
+
+	n, known := m.nsByID(id)
+
+	switch {
+	case known && n.Name == val:
+		// The name it has: there is nothing to ask of the machine it is on.
+		return m.renamedNamespace()
+	case known && !n.IsRemote():
+		return m.onRenameDone(renameDone{id: id, err: api.RenameNamespace(id, val)})
+	}
+
+	m.renaming = true
+	m.status = "renaming" + ellipsis
+
+	return m, func() tea.Msg { return renameDone{id: id, err: api.RenameNamespace(id, val)} }
+}
+
+// onRenameDone goes on from the prompt a namespace was renamed in. A user who
+// left it meanwhile just sees the outcome in the header.
+func (m Model) onRenameDone(msg renameDone) (tea.Model, tea.Cmd) {
+	m.renaming = false
+
+	if msg.err != nil {
+		m.status = msg.err.Error()
+
+		return m, nil
+	}
+
+	asking := m.inputPurpose == inputRenameNamespace || m.inputPurpose == inputNameConnected
+	if m.mode == modeInput && asking && m.pendingID == msg.id {
+		return m.renamedNamespace()
+	}
+
+	m.namespaces()
+	m.status = "renamed namespace: " + m.nsLabel(msg.id)
+
+	if m.mode == modePick && m.pickFor == pickMenu {
+		m.pick.refresh(m.menuItems())
+	}
+
+	return m, nil
+}
+
+// renamedNamespace is what follows the prompt a namespace was renamed in, or
+// kept its name in: /connect's next step, or the menu, which says what changed.
+func (m Model) renamedNamespace() (tea.Model, tea.Cmd) {
+	if m.inputPurpose == inputNameConnected {
+		m.namespaces()
+		m.askUseConnected()
+		m.status = m.connectedStatus()
 
 		return m, nil
 	}
@@ -2117,6 +2249,8 @@ func (m Model) View() tea.View {
 			content = m.viewForward()
 		case inputExportName:
 			content = m.viewExportName()
+		case inputNameConnected:
+			content = m.viewNameConnected()
 		case inputRenameSession, inputRenameNamespace, inputConnect:
 		}
 	case modeService:
@@ -2292,6 +2426,8 @@ func helpCommands(switchHint string) [][2]string {
 		{"/use-namespace", "switch namespace, or type a new name to create one (* shows all)"},
 		{"/drop-namespace", "delete a namespace; its sessions move to the default one"},
 		{"/rename-namespace", "rename a namespace"},
+		{"/inspect-namespace", "show how a namespace is doing: the machine it is on and how that is reached, " +
+			"whether it is shared, and its sessions"},
 		{"/share-namespace", "share this namespace with another machine, rotate its address, or stop"},
 		{"/connect", "add a namespace another machine shared, from its address"},
 		{"/pass-namespaces", "have a machine connect namespaces another has, to use them without the machines " +

@@ -86,15 +86,24 @@ func (m Model) showStatus() (Model, tea.Cmd) {
 		remotes:       st.Remotes,
 	}
 
-	sessions := make([]proto.Session, 0, len(st.Rows))
-	for _, r := range st.Rows {
+	s.rows = m.statRows(st.Rows)
+	m.stats = s
+
+	return m.page(m.viewStatus(time.Now()))
+}
+
+// statRows is the sessions in rows as a table shows them.
+func (m *Model) statRows(rows []proto.StatusRow) []statRow {
+	sessions := make([]proto.Session, 0, len(rows))
+	for _, r := range rows {
 		sessions = append(sessions, r.Session)
 	}
 
 	names := client.SessionNames(sessions)
+	out := make([]statRow, 0, len(rows))
 
-	for _, r := range st.Rows {
-		s.rows = append(s.rows, statRow{
+	for _, r := range rows {
+		out = append(out, statRow{
 			name:    names[r.ID],
 			ns:      m.nsLabel(r.Namespace),
 			pid:     r.PID,
@@ -105,9 +114,7 @@ func (m Model) showStatus() (Model, tea.Cmd) {
 		})
 	}
 
-	m.stats = s
-
-	return m.page(m.viewStatus(time.Now()))
+	return out
 }
 
 // StatusPage is the page /status shows, for a command that prints it: tm as
@@ -143,7 +150,6 @@ func (s stats) running() int {
 // viewStatus renders the /status page: an overview of tm as a whole, then a
 // table of the sessions in the active namespace.
 func (m Model) viewStatus(now time.Time) string {
-	th := styles()
 	s := m.stats
 
 	var b strings.Builder
@@ -180,17 +186,27 @@ func (m Model) viewStatus(now time.Time) string {
 		title = "Sessions in all namespaces"
 	}
 
+	m.writeSessions(&b, title, now)
+
+	return m.box("tm - status", []string{b.String()})
+}
+
+// writeSessions writes the table of the sessions under title, or that there
+// are none.
+func (m Model) writeSessions(b *strings.Builder, title string, now time.Time) {
+	th := styles()
+
 	b.WriteString(th.session.Render(title))
 	b.WriteString("\n")
 
-	if len(s.rows) == 0 {
+	if len(m.stats.rows) == 0 {
 		b.WriteString("  ")
 		b.WriteString(th.dim.Render("none"))
-	} else {
-		b.WriteString(m.statusTable(now))
+
+		return
 	}
 
-	return m.box("tm - status", []string{b.String()})
+	b.WriteString(m.statusTable(now))
 }
 
 // statusTable lays the session rows out in aligned columns under a dim header:
@@ -392,20 +408,34 @@ func (m Model) writeNamespaces(b *strings.Builder) {
 }
 
 // remoteSummary is a remote namespace's /status line: where it lives, and how
-// it is reached or why it can't be.
+// it is reached or why it can't be. /inspect-namespace says more.
 func remoteSummary(n proto.StatusNamespace) string {
 	parts := []string{"on " + n.Host}
 
-	switch {
-	case n.State != "":
+	if n.State != "" {
 		parts = append(parts, n.State)
-	case n.RTT > 0:
-		parts = append(parts, n.RTT.Round(100*time.Microsecond).String()+" round trip")
+	}
+
+	if n.RTT > 0 {
+		parts = append(parts, roundTrip(n.RTT)+" round trip")
 	}
 
 	if n.Path != "" {
-		parts = append(parts, n.Path)
+		parts = append(parts, linkPath(n.Link))
 	}
 
 	return strings.Join(parts, ", ")
 }
+
+// linkPath is the path a machine is reached by, and via what: "direct via
+// 203.0.113.7:41641".
+func linkPath(l proto.Link) string {
+	if l.Via == "" {
+		return l.Path
+	}
+
+	return l.Path + " via " + l.Via
+}
+
+// roundTrip is a round trip as the pages write it.
+func roundTrip(d time.Duration) string { return d.Round(100 * time.Microsecond).String() }

@@ -44,6 +44,10 @@ type passWalk struct {
 	// (see client.Reach).
 	*client.Reach
 
+	// labels is what each namespace found is shown as, by its id (see
+	// relabel).
+	labels map[string]string
+
 	gen int
 	// asked counts the machines asked what they have connected, and answered
 	// those that did, or failed to.
@@ -53,6 +57,39 @@ type passWalk struct {
 	dest    client.ReachMachine
 	already int
 	jobs    []passJob
+}
+
+// relabel names what was found, once all of it is, so that no two rows read
+// the same: namespaces that share a name, wherever they were found, carry the
+// start of their ids (see client.DisplayNames), and so do the machines called
+// by them.
+func (w *passWalk) relabel() {
+	list := make([]proto.Namespace, 0, len(w.Sources))
+	for _, src := range w.Sources {
+		list = append(list, src.NS)
+	}
+
+	w.labels = client.DisplayNames(list)
+
+	for i := range w.Machines {
+		mc := &w.Machines[i]
+
+		if len(mc.Via) == 0 {
+			if def, ok := client.DefaultNamespace(list); ok {
+				mc.Label = w.labels[def.ID]
+			}
+
+			continue
+		}
+
+		path := make([]string, 0, len(mc.Via))
+		for _, id := range mc.Via {
+			path = append(path, w.labels[id])
+		}
+
+		last := len(path) - 1
+		mc.Label, mc.Far = path[last], strings.Join(path[:last], " > ")
+	}
 }
 
 // remotes is the namespaces of other machines.
@@ -134,6 +171,7 @@ func (m Model) onPassMachine(msg passMachineMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(cmds...)
 	}
 
+	w.relabel()
 	m.showPassTo()
 
 	return m, nil
@@ -162,18 +200,19 @@ func (m *Model) showPassTo() {
 	for _, i := range order {
 		mc := w.Machines[i]
 
-		hint := "@ " + mc.Host
+		// Its label is what it is called; its hostname is left out (see nsHint).
 		mark := markOnline
+		hint := mark.glyph()
 
 		switch {
 		case i == 0:
 			hint, mark = "this machine", markNone
 		case mc.Far != "":
-			hint += ", through " + mc.Far
+			hint += " through " + mc.Far
 		}
 
 		items = append(items, pickerItem{
-			label: mc.Label, text: mc.Label + " " + mc.Host, hint: hint, mark: mark, markAt: -1, payload: i,
+			label: mc.Label, hint: hint, mark: mark, markAt: -1, payload: i,
 		})
 	}
 
@@ -222,7 +261,7 @@ func (m *Model) showPassNamespaces(dest client.ReachMachine) {
 		}
 
 		n := src.NS
-		name := w.Name(n)
+		name := w.labels[n.ID]
 
 		item := pickerItem{label: name, text: name, payload: i, checked: !src.Local && !src.Offline}
 
@@ -234,7 +273,6 @@ func (m *Model) showPassNamespaces(dest client.ReachMachine) {
 				n.State = proto.StateOffline
 			}
 
-			item.text += " " + n.Remote.Host
 			item.hint, item.mark, item.markAt = nsHint(n), markOf(n), -1
 		}
 

@@ -1,10 +1,12 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"log"
+	"maps"
 	"net"
 	"slices"
 	"time"
@@ -46,6 +48,16 @@ type share struct {
 	until time.Time
 
 	streams map[*proto.Conn]struct{}
+	// peers is the connections being served, each with the machine it is from
+	// (see peerLinks). Guarded by Server.mu.
+	peers map[net.Conn]sharePeer
+}
+
+// sharePeer is the machine a connection to a shared namespace is from, by its
+// public key, and when the connection was made.
+type sharePeer struct {
+	machine string
+	since   time.Time
 }
 
 // state is how the share is doing, for Namespace.State. The caller holds s.mu.
@@ -98,7 +110,10 @@ func (s *Server) startShares() {
 // startShare starts the listener for namespace id with sec's keys, in the
 // background, and records it. The caller holds s.mu.
 func (s *Server) startShare(id string, sec *shareSecret) *share {
-	sh := &share{ns: id, ready: make(chan struct{}), sec: sec, streams: map[*proto.Conn]struct{}{}}
+	sh := &share{
+		ns: id, ready: make(chan struct{}), sec: sec,
+		streams: map[*proto.Conn]struct{}{}, peers: map[net.Conn]sharePeer{},
+	}
 	s.shares[id] = sh
 
 	go s.listenShare(sh)
@@ -225,7 +240,15 @@ func (s *Server) serveShared(sh *share, nc net.Conn) {
 	}
 
 	if s.letIn(sh, machine) {
+		s.mu.Lock()
+		sh.peers[nc] = sharePeer{machine: machine, since: time.Now()}
+		s.mu.Unlock()
+
 		s.serveConn(nc, sh.ns)
+
+		s.mu.Lock()
+		delete(sh.peers, nc)
+		s.mu.Unlock()
 
 		return
 	}
@@ -234,6 +257,57 @@ func (s *Server) serveShared(sh *share, nc net.Conn) {
 	defer func() { _ = c.Close() }()
 
 	_ = proto.Refuse(c, proto.ByeNotLetIn)
+}
+
+// describe fills in what /status says of shared namespace row.ID: the relay
+// its address names, how many machines it let in, and how each of those
+// connected is reached, the one connected longest first.
+func (s *Server) describe(row *proto.StatusNamespace) {
+	s.mu.Lock()
+
+	sh := s.shares[row.ID]
+	if sh != nil {
+		row.LetIn = len(sh.sec.Clients)
+	}
+
+	if sh == nil || sh.t == nil {
+		s.mu.Unlock()
+
+		return // its listener isn't up
+	}
+
+	t := sh.t
+
+	// A machine has several connections, and for a moment two tunnels, when it
+	// had to make a new one: it is reached as its last connection is.
+	last := map[string]net.Conn{}
+	since := map[string]time.Time{}
+
+	for nc, p := range sh.peers {
+		if at, ok := since[p.machine]; !ok || p.since.Before(at) {
+			since[p.machine] = p.since
+		}
+
+		if was, ok := last[p.machine]; !ok || p.since.After(sh.peers[was].since) {
+			last[p.machine] = nc
+		}
+	}
+	s.mu.Unlock()
+
+	machines := slices.SortedFunc(maps.Keys(last), func(a, b string) int {
+		return cmp.Or(since[a].Compare(since[b]), cmp.Compare(a, b))
+	})
+
+	conns := make([]net.Conn, 0, len(machines))
+	for _, m := range machines {
+		conns = append(conns, last[m])
+	}
+
+	row.Relay, row.Peers = t.Relay(), t.Links(conns)
+
+	for i, m := range machines {
+		row.Peers[i].Since = since[m]
+	}
 }
 
 // letIn reports whether the machine with public key peer may use sh's

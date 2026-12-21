@@ -54,7 +54,8 @@ func (e *tmEnv) stateOf(id string) string {
 }
 
 // connect adds the namespace shared at addr with /connect, from the open menu,
-// and switches to it when asked whether to: the second row, under staying.
+// keeps its name, and switches to it when asked whether to: the second row,
+// under staying.
 func (tm *term) connect(addr string) {
 	tm.Helper()
 
@@ -65,10 +66,48 @@ func (tm *term) connect(addr string) {
 	mark = tm.mark()
 	tm.write(addr + keyEnter)
 	tm.mustFromRemote(mark, "connected to")
+	tm.mustScreen("Rename namespace to: ")
+
+	mark = tm.mark()
+	tm.write(keyEnter)
 	tm.mustFrom(mark, "switch to it")
 
 	tm.send(keyDown)
 	tm.write(keyEnter)
+}
+
+// /connect asks what to call the namespace it added, and typing a name over
+// the one it has renames it at once on the machine it lives on, though the
+// connection to it is only coming up.
+func TestConnectRenames(t *testing.T) {
+	a, b, addr := sharedPair(t)
+
+	tm := b.start()
+	tm.must(menuRow)
+
+	mark := tm.mark()
+	tm.write("/connect" + keyEnter)
+	tm.mustFrom(mark, "Connect to address")
+
+	mark = tm.mark()
+	tm.write(addr + keyEnter)
+	tm.mustFromRemote(mark, "connected to")
+	tm.mustScreen("Rename namespace to: ")
+
+	mark = tm.mark()
+	tm.write(lab + keyEnter)
+	tm.mustFromRemote(mark, "switch to it")
+	tm.mustScreen("Use " + lab + "?")
+
+	ns, err := a.st.GetNamespace(a.ns)
+	a.E(err)
+	a.Eq(ns.Name, lab)
+
+	tm.write(keyEnter) // stay
+	tm.mustScreen("connected to " + lab)
+
+	tm.write(keyEsc)
+	tm.waitExit()
 }
 
 // A namespace shared on one machine is added on another with /connect, and

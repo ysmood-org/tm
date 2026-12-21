@@ -178,9 +178,40 @@ func TestPassWalk(t *testing.T) {
 
 	view = ansi.Strip(m.View().Content)
 	g.Has(view, "this machine")
-	g.Has(view, "@ "+devbox)
-	g.Has(view, "@ "+hostY+", through "+nsFar)
-	g.Has(view, "@ "+hostQ+", through "+nsFar+" > "+nsYard)
+	g.Has(view, "@ through "+nsFar)
+	g.Has(view, "@ through "+nsFar+" > "+nsYard)
+
+	// Each machine is called by the namespace's name, never its hostname.
+	for _, host := range []string{devbox, hostY, hostQ} {
+		g.False(strings.Contains(view, host))
+	}
+}
+
+// Namespaces of one name found on different machines, and the machines called
+// by them, are told apart by the start of their ids.
+func TestPassSameNames(t *testing.T) {
+	g := got.T(t)
+	r := fleet()
+
+	// The machine of yard has connected another yard, on qbox.
+	twin := far("beef0000", hostQ, "")
+	twin.Name = nsYard
+
+	y := r.machines[nsFar+"/"+nsYard]
+	y.Connected = []proto.Namespace{twin}
+	r.machines[nsFar+"/"+nsYard] = y
+	r.machines[nsFar+"/"+nsYard+"/"+twin.ID] = proto.Machine{ID: "mt", Host: hostQ}
+
+	next, cmd := typeStr(passMenu(g, t, r), "/pass").Update(keyEnterMsg)
+	m := settle(next.(Model), cmd)
+
+	first, second := nsYard+" (yard)", nsYard+" (beef)"
+	g.Eq(rows(m), []string{nsDefault, nsFar, first, second})
+	g.Has(ansi.Strip(m.View().Content), "@ through "+nsFar+" > "+first)
+
+	m = send(m, keyEnterMsg)
+	g.Eq(m.pick.input.Prompt, "Pass to "+nsDefault+": ")
+	g.Eq(rows(m), []string{on(first), off(nsVault), on(second)})
 }
 
 // The machine of the namespace the menu is in comes first among those to
@@ -259,8 +290,9 @@ func TestPassToThisMachine(t *testing.T) {
 	g.Eq(rows(m), []string{on(nsYard), off(nsVault), on(nsQuay)})
 
 	view := ansi.Strip(m.View().Content)
-	g.Has(view, "@ "+hostY)
-	g.Has(view, "x vbox, offline")
+	g.Has(view, "x offline")
+	g.False(strings.Contains(view, hostY))
+	g.False(strings.Contains(view, hostV))
 
 	next, cmd := m.Update(keyEnterMsg)
 	m = next.(Model)

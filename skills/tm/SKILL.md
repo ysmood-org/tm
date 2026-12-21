@@ -95,7 +95,8 @@ tm session send $id --enter 'make build; echo "exit=$?"' --done
 ## Other machines
 
 A namespace connected from another machine holds that machine's sessions.
-`tm namespace list` shows them.
+`tm namespace list` shows them, and `tm namespace inspect <namespace>` how one
+is doing: how its machine is reached, or why it can't be, and what runs there.
 
 ```sh
 tm session new -n devbox --name build

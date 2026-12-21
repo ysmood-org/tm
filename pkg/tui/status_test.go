@@ -13,6 +13,17 @@ import (
 	"github.com/ysmood/tm/pkg/store"
 )
 
+// farAddr is where the machine of a namespace reached directly answers.
+const farAddr = "203.0.113.7:41641"
+
+// The paths a machine is reached by (see proto.Link), and the relay region of
+// one that is relayed.
+const (
+	pathDirect  = "direct"
+	pathRelayed = "relayed"
+	regionTok   = "tok"
+)
+
 // statusStore holds three sessions: the current one and sessWeb in the default
 // namespace, sessAPI in nsWork. sessWeb's history log is 3 MiB, so its disk
 // usage reads the same whatever its small metadata file adds.
@@ -91,7 +102,7 @@ func TestModelStatusPage(t *testing.T) {
 	g.Has(cur, "1h 30m")
 	g.Has(cur, currentHint)
 
-	g.True(!strings.Contains(v, sessAPI)) // another namespace's session
+	g.True(!strings.Contains(v, sessAPI))         // another namespace's session
 	g.False(strings.Contains(v, "press any key")) // less is quit with q
 }
 
@@ -174,13 +185,17 @@ func TestColumns(t *testing.T) {
 func TestStatusNamespaces(t *testing.T) {
 	g := got.T(t)
 
-	g.Eq(remoteSummary(proto.StatusNamespace{Host: devbox, RTT: 12 * time.Millisecond, Path: "direct"}),
+	g.Eq(remoteSummary(proto.StatusNamespace{Host: devbox, RTT: 12 * time.Millisecond, Path: pathDirect}),
 		"on devbox, 12ms round trip, direct")
 	g.Eq(remoteSummary(proto.StatusNamespace{Host: devbox, State: "offline"}), "on devbox, offline")
+	g.Eq(remoteSummary(proto.StatusNamespace{Host: devbox, Path: pathDirect, Via: farAddr}),
+		"on devbox, direct via "+farAddr)
+	g.Eq(remoteSummary(proto.StatusNamespace{Host: devbox, Path: pathRelayed, Via: regionTok}),
+		"on devbox, relayed via tok")
 
 	m := send(New(newAPI(statusStore(g, t))), wide)
 	m.stats.shared = []proto.StatusNamespace{{ID: nsWork, State: proto.StateStarting}}
-	m.stats.remotes = []proto.StatusNamespace{{ID: nsFar, Host: devbox, Path: "relayed"}}
+	m.stats.remotes = []proto.StatusNamespace{{ID: nsFar, Host: devbox, Path: pathRelayed}}
 	m.stats.serverPID = 4242
 	m.stats.serverStarted = time.Now().Add(-time.Hour)
 

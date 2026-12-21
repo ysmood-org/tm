@@ -319,20 +319,17 @@ func (k remoteMark) style() lipgloss.Style {
 // render is the mark in its color.
 func (k remoteMark) render() string { return k.style().Render(k.glyph()) }
 
-// nsHint is what a namespace's row in the choosers says about it: the host a
-// remote one lives on, after its mark (see remoteMark), or that a local one
-// is shared, and how it is doing.
-func nsHint(n proto.Namespace) string {
-	note := nsNote(n)
-	if !n.IsRemote() {
-		return note
+// nsHint is what a namespace's row in the lists says beside its name: the mark
+// of a remote one (see remoteMark), or that a local one is shared, and how it
+// is doing. It leaves out the hostname of the machine a remote one lives on:
+// the machine is called by the namespace's name, which the user can change,
+// and /status says the hostname. more is what else the row says, last.
+func nsHint(n proto.Namespace, more ...string) string {
+	if note := nsNote(n); note != "" {
+		more = append([]string{note}, more...)
 	}
 
-	if note == "" {
-		return markOf(n).glyph() + " " + n.Remote.Host
-	}
-
-	return markOf(n).glyph() + " " + n.Remote.Host + ", " + note
+	return strings.TrimSpace(markOf(n).glyph() + " " + strings.Join(more, ", "))
 }
 
 // nsNote is what the header says after a namespace's name: that a local one is

@@ -8,7 +8,6 @@ import (
 	"os"
 	"strings"
 	"text/tabwriter"
-	"time"
 
 	"github.com/ysmood/tm/pkg/client"
 	"github.com/ysmood/tm/pkg/proto"
@@ -47,10 +46,6 @@ const ExitTimeout = 124
 func usagef(format string, args ...any) error {
 	return UsageError{fmt.Errorf(format, args...)}
 }
-
-// reachWait bounds how long a command waits for a namespace of another machine
-// to connect before it gives up on it.
-const reachWait = 20 * time.Second
 
 // command runs one command against the server, started first when it isn't
 // running.
@@ -125,36 +120,16 @@ func reach(c *client.Client, ns proto.Namespace) error {
 
 	c.Watch(ns.ID)
 
-	deadline := time.Now().Add(reachWait)
-
-	for {
-		// Asking for its sessions is what has the server connect it.
-		_, _ = c.Sessions(ns.ID)
-
-		list, err := c.Namespaces()
-		if err != nil {
-			return err
-		}
-
-		state, there := "", false
-
-		for _, n := range list {
-			if n.ID == ns.ID {
-				state, there = n.State, true
-			}
-		}
-
-		switch {
-		case !there:
-			return fmt.Errorf("namespace %s is gone", ns.Name)
-		case state == "":
-			return nil
-		case state != proto.StateConnecting && state != proto.StateIdle, time.Now().After(deadline):
-			return fmt.Errorf("namespace %s is %s", ns.Name, state)
-		}
-
-		time.Sleep(50 * time.Millisecond)
+	now, err := client.Settle(c, ns.ID)
+	if err != nil {
+		return fmt.Errorf("namespace %s: %w", ns.Name, err)
 	}
+
+	if now.State != "" {
+		return fmt.Errorf("namespace %s is %s", ns.Name, now.State)
+	}
+
+	return nil
 }
 
 // sessionNamed is the session sel names (see client.ResolveSession): among

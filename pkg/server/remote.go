@@ -328,7 +328,7 @@ func (r *remote) dialWith(opt transport.Options) (net.Conn, error) {
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), remoteDialTimeout)
-	_, perr := tun.Ping(ctx)
+	perr := tun.Ping(ctx)
 
 	cancel()
 

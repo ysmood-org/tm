@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
+	"net/netip"
 	"strings"
 	"sync"
 	"testing"
@@ -126,7 +128,7 @@ func TestTunnelReachesShare(t *testing.T) {
 	g.E(err)
 	g.Eq(string(buf), "meow")
 
-	_, err = tun.Ping(ctx)
+	err = tun.Ping(ctx)
 	g.E(err)
 
 	_, err = transport.CleanAddr("not an address")
@@ -209,6 +211,91 @@ func TestTunnelStreamCompresses(t *testing.T) {
 	}
 }
 
+// Both ends of a tunnel say how they reach each other: through the relay's
+// region until a direct path is found, and then at the address the other
+// answers from; and how much went through. The round trip is the path's.
+func TestLink(t *testing.T) {
+	g, ctx, opt := setup(t)
+
+	share, err := transport.Listen(ctx, transport.NewKeys(), opt)
+	g.E(err)
+	g.Cleanup(func() { _ = share.Close() })
+	g.Eq(share.Relay(), relayRegion)
+
+	accepted := make(chan net.Conn, 1)
+
+	go func() {
+		if nc, err := share.Accept(); err == nil {
+			_, err = share.Identify(nc)
+			g.E(err)
+
+			accepted <- nc
+		}
+	}()
+
+	tun := transport.NewTunnel(share.Addr(), opt)
+
+	g.Cleanup(func() { _ = tun.Close() })
+	g.Eq(tun.Relay(), "") // not up yet
+
+	nc, err := tun.Dial(ctx)
+	g.E(err)
+
+	far := <-accepted
+
+	g.Eq(tun.Relay(), relayRegion)
+
+	const size = 10_000
+
+	_, err = nc.Write(make([]byte, size))
+	g.E(err)
+	_, err = io.ReadFull(far, make([]byte, size))
+	g.E(err)
+	_, err = far.Write([]byte("ok"))
+	g.E(err)
+	_, err = io.ReadFull(nc, make([]byte, 2))
+	g.E(err)
+
+	valid := func(l proto.Link) {
+		g.Helper()
+
+		if l.Path == "relayed" {
+			g.Eq(l.Via, relayRegion)
+
+			return
+		}
+
+		g.Eq(l.Path, "direct")
+
+		addr, err := netip.ParseAddrPort(l.Via)
+		g.E(err)
+		g.True(addr.IsValid())
+	}
+
+	for {
+		l, err := tun.Link(ctx)
+		g.E(err)
+		valid(l)
+		g.Gt(l.RTT, time.Duration(0))
+		g.False(l.Since.IsZero())
+		g.Gt(l.Sent, int64(size)) // with the proof the stream opens with
+		g.Eq(l.Received, int64(2))
+
+		if l.Path == "direct" {
+			break
+		}
+	}
+
+	links := share.Links([]net.Conn{far})
+	g.Len(links, 1)
+	valid(links[0])
+	g.Gt(links[0].Received, int64(size))
+	g.Gt(links[0].Sent, int64(2))
+}
+
+// relayRegion is the region of transporttest.Relay.
+const relayRegion = "test"
+
 // tailcat's diagnostics never carry the address.
 func TestLogsRedactTheAddress(t *testing.T) {
 	g, ctx, opt := setup(t)
@@ -232,7 +319,7 @@ func TestLogsRedactTheAddress(t *testing.T) {
 
 	g.Cleanup(func() { _ = tun.Close() })
 
-	_, _ = tun.Ping(ctx)
+	_ = tun.Ping(ctx)
 
 	mu.Lock()
 	defer mu.Unlock()

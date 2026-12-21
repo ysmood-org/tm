@@ -14,9 +14,11 @@ import (
 	"net"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/tailscale/tailcat"
+	"github.com/ysmood/tm/pkg/proto"
 	"tailscale.com/tailcfg"
 	"tailscale.com/types/key"
 )
@@ -133,6 +135,8 @@ type Share struct {
 	srv  *tailcat.Server
 	ln   net.Listener
 	addr string
+	// relay is the relay region the address names (see regionName).
+	relay string
 }
 
 // Listen brings up the tailcat server for keys and listens on it. When keys
@@ -161,7 +165,7 @@ func Listen(ctx context.Context, keys *Keys, opt Options) (*Share, error) {
 		return nil, err
 	}
 
-	return &Share{srv: srv, ln: ln, addr: addr}, nil
+	return &Share{srv: srv, ln: ln, addr: addr, relay: regionName(region)}, nil
 }
 
 // pickRegion returns the relay region keys names, picking the nearest one
@@ -208,6 +212,32 @@ func Addr(keys *Keys) string {
 // Addr is the namespace's tailcat address, which a machine needs to reach it
 // (and to be let in).
 func (s *Share) Addr() string { return s.addr }
+
+// Relay is the relay region the address names, where machines reach the
+// namespace until a direct path is found.
+func (s *Share) Relay() string { return s.relay }
+
+// Links is how the machine at the other end of each of streams, which Accept
+// returned, is reached: the zero Link for one whose tunnel is gone. The bytes
+// are the tunnel's, whichever stream carried them.
+func (s *Share) Links(streams []net.Conn) []proto.Link {
+	out := make([]proto.Link, len(streams))
+	st := s.srv.Status()
+
+	for i, nc := range streams {
+		node, ok := s.srv.PeerKey(nc.RemoteAddr())
+		if !ok {
+			continue
+		}
+
+		if p := st.Peer[node]; p != nil {
+			out[i] = link(p.CurAddr, p.Relay)
+			out[i].Sent, out[i].Received = p.TxBytes, p.RxBytes
+		}
+	}
+
+	return out
+}
 
 // Accept waits for the next stream from a client.
 func (s *Share) Accept() (net.Conn, error) {
@@ -260,6 +290,10 @@ func (s *Share) Close() error {
 type Tunnel struct {
 	c     *tailcat.Client
 	proof []byte
+
+	// since is when its first stream opened, in UnixNano, and sent and received
+	// the bytes its streams carried (see Link).
+	since, sent, received atomic.Int64
 }
 
 // ErrBadAddress is an address that isn't a tailcat address.
@@ -300,10 +334,14 @@ func NewTunnel(addr string, opt Options) *Tunnel {
 // Dial opens a stream to the remote namespace's server, opening it with the
 // proof of who it is from.
 func (t *Tunnel) Dial(ctx context.Context) (net.Conn, error) {
-	nc, err := t.c.DialTCPPort(ctx, port)
+	tc, err := t.c.DialTCPPort(ctx, port)
 	if err != nil {
 		return nil, err
 	}
+
+	t.since.CompareAndSwap(0, time.Now().UnixNano())
+
+	nc := counted{Conn: tc, t: t}
 
 	if d, ok := ctx.Deadline(); ok {
 		_ = nc.SetWriteDeadline(d)
@@ -321,27 +359,85 @@ func (t *Tunnel) Dial(ctx context.Context) (net.Conn, error) {
 }
 
 // Ping registers with the remote server again — what a client must do once that
-// server restarted, which forgets it — and reports the relay round trip.
-func (t *Tunnel) Ping(ctx context.Context) (time.Duration, error) {
-	r, err := t.c.Ping(ctx)
+// server restarted, which forgets it. How long it took says nothing: tailcat
+// waits for the server's answer the first time only (see Link for the round
+// trip).
+func (t *Tunnel) Ping(ctx context.Context) error {
+	_, err := t.c.Ping(ctx)
 
-	return r.Latency, err
+	return err
 }
 
-// Path reports how the tunnel reaches the remote server: "direct" once NAT
-// traversal found a direct path, otherwise "relayed". Asking also nudges the
-// tunnel towards a direct path.
-func (t *Tunnel) Path(ctx context.Context) (string, error) {
+// Link reports how the tunnel reaches the remote server: directly once NAT
+// traversal found a path, through the relay otherwise. Asking also nudges the
+// tunnel towards a direct path. With an error, the server didn't answer, and
+// the path and its round trip are left out.
+func (t *Tunnel) Link(ctx context.Context) (proto.Link, error) {
+	var l proto.Link
+
 	r, err := t.c.DiscoPing(ctx)
-	if err != nil {
-		return "", err
+	if err == nil {
+		l = link(r.Endpoint, r.DERPRegionCode)
+		l.RTT = time.Duration(r.LatencySeconds * float64(time.Second))
 	}
 
-	if r.Endpoint != "" {
-		return "direct", nil
+	l.Sent, l.Received = t.sent.Load(), t.received.Load()
+
+	if at := t.since.Load(); at != 0 {
+		l.Since = time.Unix(0, at)
 	}
 
-	return "relayed", nil
+	return l, err
+}
+
+// Relay is the relay region the tunnel goes through until it is direct (see
+// regionName); empty until the tunnel is up.
+func (t *Tunnel) Relay() string { return regionName(t.c.DERPRegion()) }
+
+// link is a path to a machine: direct, to endpoint, when there is one, else
+// through the relay region with the given code.
+func link(endpoint, region string) proto.Link {
+	if endpoint != "" {
+		return proto.Link{Path: "direct", Via: endpoint}
+	}
+
+	return proto.Link{Path: "relayed", Via: region}
+}
+
+// regionName is what a relay region is called: its name and code, "Tokyo
+// (tok)", or the one of them the relay list has.
+func regionName(r *tailcfg.DERPRegion) string {
+	switch {
+	case r == nil:
+		return ""
+	case r.RegionName == "" || r.RegionName == r.RegionCode:
+		return r.RegionCode
+	case r.RegionCode == "":
+		return r.RegionName
+	}
+
+	return r.RegionName + " (" + r.RegionCode + ")"
+}
+
+// counted is a tunnel's stream, whose bytes the tunnel counts.
+type counted struct {
+	net.Conn
+
+	t *Tunnel
+}
+
+func (c counted) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	c.t.received.Add(int64(n))
+
+	return n, err
+}
+
+func (c counted) Write(p []byte) (int, error) {
+	n, err := c.Conn.Write(p)
+	c.t.sent.Add(int64(n))
+
+	return n, err
 }
 
 // Close shuts the tunnel down.

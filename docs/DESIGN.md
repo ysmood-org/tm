@@ -226,8 +226,9 @@ what the system has:
   `[tm killed session <name>]`, ... — the same way tm notes attaching, switching and detaching, so
   it stays in your scrollback.
 - The menu renders inline, not on the alternate screen. Output that grows with its content —
-  `/help`, `/status`, `/history` — opens in `less` instead, so a long page scrolls rather than
-  running off the top of a short terminal; quitting it (`q`) returns to the menu.
+  `/help`, `/status`, `/inspect-namespace`, `/history` — opens in `less` instead, so a long page
+  scrolls rather than running off the top of a short terminal; quitting it (`q`) returns to the
+  menu.
 - Pasting works in the filter and in every prompt, with the line breaks a copy picked up dropped:
   your terminal's paste (`Cmd-V` on macOS, `Ctrl-Shift-V` on Linux, `Ctrl-V` in Windows Terminal),
   or `Ctrl-V` where the terminal leaves it to tm, which reads the clipboard of the machine tm runs
@@ -403,12 +404,17 @@ breaks a copy picked up are ignored).
 
 ### The connecting side
 
-A connected namespace is listed in `/use-namespace` with the machine it lives on, e.g.
-`work  @ devbox`, and its address is kept, in a file only you can read, until you drop it. The `@`
-is green while that machine is connected, dim while it isn't — nothing needs it, or the connection
-is coming up — and a dim `x` stands in its place while it can't be reached; a namespace's name in
-the header, and in the `*` view, is marked the same way.
+A connected namespace is listed in `/use-namespace` with an `@` beside its name, and its address is
+kept, in a file only you can read, until you drop it. The `@` is green while the machine it lives on
+is connected, dim while it isn't — nothing needs it, or the connection is coming up — and a dim `x`
+stands in its place while it can't be reached; a namespace's name in the header, and in the `*`
+view, is marked the same way. The menu's lists call that machine by the namespace's name, which
+`/rename-namespace` changes, never by its hostname: `/status` and `/inspect-namespace` say that.
 
+- Once a namespace is added, `/connect` asks what to call it, with the name it has filled in: enter
+  keeps it. A namespace has one name, so a new one is asked of the machine it lives on, as
+  `/rename-namespace` asks it, and every machine that connected it follows. It then asks whether to
+  switch to the namespace. `esc` in either step leaves the name, and the menu, as they are.
 - The server keeps one connection to such a namespace for every `tm` you open, so the menu shows
   its sessions at once and updates as they change. It keeps it only while it is needed: while a
   menu shows the namespace — each menu tells the server which it shows — or a terminal is attached
@@ -444,12 +450,12 @@ another machine is connected.
 - It then asks which machine is to connect: the machine of the namespace the menu is in comes
   first, then this one, then the others as they were found, each called by the namespace it was
   reached by.
-- It lists the namespaces that machine hasn't got, each with the machine it lives on, in a list
-  that selects several (see The menu): all selected, but those out of reach just then — their
-  machine is off, their address was rotated — and this machine's own, which passing shares.
-  Enter passes what is selected, the rows the filter hides too, behind a line with a bar again:
-  what was asked of other machines can't be taken back, so it is waited out. `esc` in the list
-  goes back to the machines, and from there to the main menu.
+- It lists the namespaces that machine hasn't got, those that share a name with the start of their
+  ids, in a list that selects several (see The menu): all selected, but those out of reach just
+  then — their machine is off, their address was rotated — and this machine's own, which passing
+  shares. Enter passes what is selected, the rows the filter hides too, behind a line with a bar
+  again: what was asked of other machines can't be taken back, so it is waited out. `esc` in the
+  list goes back to the machines, and from there to the main menu.
 - No address is typed and no window opened. The machine that is to connect makes a key and says
   its public half (`namespaces.offer`); the machine sharing the namespace lets it in, asked by one
   it let in before (`namespaces.letin`), and answers with its address, which the first is told
@@ -580,9 +586,25 @@ is the sharing machine's, with all of its namespaces — the ones it connected f
 `/status` shows tm as a whole: how many sessions run (in total and in the current namespace), how
 many namespaces there are, how much disk tm's home takes, where it keeps its files and sockets, and
 the server's process id and uptime. It lists the namespaces you share, and the ones you connected,
-with their round-trip time and whether the connection is direct or relayed. Below that, each session
-in the current namespace (every session of this machine, in `*`) with its worker's process id, uptime and disk use —
-mostly its history log, so this is where to look before reaching for `/clear-history`.
+with their round-trip time and whether the connection is direct, and at which address the other
+machine answers, or relayed, and through which of the relay's regions. That address is the one this
+machine sees: on the same network the other machine's own, across the internet usually its
+router's. Below that, each session in the current namespace (every session of this machine, in `*`)
+with its worker's process id, uptime and disk use — mostly its history log, so this is where to look
+before reaching for `/clear-history`.
+
+`/inspect-namespace` shows one namespace, whichever the menu is in: its id, the machine it is on,
+when it was made or connected, and its sessions with what they hold on disk. A namespace of another
+machine is connected first, while the list it was picked from stays open; `esc` gives up. What else
+it says is about the connection:
+
+- For a namespace of another machine, since when it is connected and by which path, the round trip
+  over that path, the relay region its address names, and how much tm sent and received, compressed.
+  Or why it can't be reached.
+- For one of this machine, whether it is shared, its relay region, how many machines it let in, and
+  a table of those connected now: how each is reached, for how long it has been connected, and what
+  went through its tunnel. A machine doesn't say what it is called, so it goes by its address. None
+  of this is told to a machine that came in through the namespace.
 
 ## Upgrading
 
@@ -636,6 +658,7 @@ the menu without.
 | typing in a session, and watching it   | `tm session send`, `key`, `wait`                     |
 | `/use-namespace`                       | `-n`, `TM_NAMESPACE`, `tm namespace new`             |
 | `/rename-namespace`, `/drop-namespace` | `tm namespace rename`, `drop`                        |
+| `/inspect-namespace`                   | `tm namespace inspect`                               |
 | `/share-namespace`                     | `tm namespace share`, `rotate`, `unshare`            |
 | `/connect`                             | `tm namespace connect`                               |
 | `/pass-namespaces`                     | `tm namespace reach`, `pass`                         |
@@ -652,7 +675,7 @@ the menu without.
 - `tm session new` lands where `/new-session` would: in `TM_NAMESPACE`, which a session's shell
   has, else the namespace last switched to. `-n` never makes a namespace, as a typo would.
 - What is wrong with what was asked leaves with status 2: an unknown session, a bad flag.
-- A command that lists takes `--json`.
+- A command that lists takes `--json`, as do `tm status` and `tm namespace inspect`.
 
 ### Typing into a session
 

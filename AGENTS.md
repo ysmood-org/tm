@@ -38,7 +38,7 @@ list's rows, the header, any line of a box, and the notices left in the scrollba
 truncate; wrap. A box has no sides, only the rules above, between and below its sections, so
 the one upright in the list is the dim `|` before each line a row wraps to (`moreGlyph`): it
 tells such a line from the next row. Anything whose length grows with its content or could outgrow a short terminal
-— `/help`, `/status`, `/history` — is paged instead: the menu quits with the rendered text as
+— `/help`, `/status`, `/inspect-namespace`, `/history` — is paged instead: the menu quits with the rendered text as
 its result (`tui.ActionPage`) and `app` shows it in `less` (`page` in `pkg/app/menu.go`), then
 reopens the menu. Cover such a page with a test on a short terminal (set `e.rows` before
 `e.start()`).

@@ -59,6 +59,7 @@ func (s *Server) status(ns, scope string) (proto.Status, error) {
 			row.Host = n.Remote.Host
 			remotes = append(remotes, row)
 		case n.Shared:
+			s.describe(&row)
 			st.Shared = append(st.Shared, row)
 		}
 	}
@@ -74,8 +75,8 @@ func (s *Server) status(ns, scope string) (proto.Status, error) {
 	return st, nil
 }
 
-// measure fills in the round trip and path to a remote namespace whose tunnel
-// is up; one that isn't is left as it is rather than brought up for this.
+// measure fills in how a remote namespace whose tunnel is up is reached; one
+// that isn't is left as it is rather than brought up for this.
 func (s *Server) measure(row *proto.StatusNamespace) {
 	s.mu.Lock()
 	r := s.remotes[row.ID]
@@ -93,14 +94,11 @@ func (s *Server) measure(row *proto.StatusNamespace) {
 		return
 	}
 
+	row.Relay = tun.Relay()
+
 	ctx, cancel := context.WithTimeout(context.Background(), statusTimeout)
 	defer cancel()
 
-	if rtt, err := tun.Ping(ctx); err == nil {
-		row.RTT = rtt
-	}
-
-	if path, err := tun.Path(ctx); err == nil {
-		row.Path = path
-	}
+	// What it couldn't measure in time it leaves out.
+	row.Link, _ = tun.Link(ctx)
 }

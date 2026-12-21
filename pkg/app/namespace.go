@@ -10,6 +10,7 @@ import (
 
 	"github.com/charmbracelet/x/term"
 	"github.com/ysmood/tm/pkg/client"
+	"github.com/ysmood/tm/pkg/config"
 	"github.com/ysmood/tm/pkg/proto"
 	"github.com/ysmood/tm/pkg/tui"
 )
@@ -131,6 +132,32 @@ func NamespaceRename(val, name string) error {
 		}
 
 		return c.RenameNamespace(ns.ID, name)
+	})
+}
+
+// NamespaceInspect is `tm namespace inspect`: what /inspect-namespace pages,
+// drawn or plain as `tm status` is, or with asJSON as JSON. A namespace of
+// another machine is connected first; that it can't be reached is an answer,
+// not an error.
+func NamespaceInspect(val string, asJSON bool) error {
+	return command(func(c *client.Client) error {
+		ns, err := namespaceNamed(c, val)
+		if err != nil {
+			return err
+		}
+
+		n, err := client.Inspect(c, ns.ID)
+		if err != nil {
+			return err
+		}
+
+		if asJSON {
+			return printJSON(stdout, n)
+		}
+
+		return printPage(func(width int) (string, error) {
+			return tui.NamespacePage(c, n, os.Getenv(config.EnvSession), width), nil
+		})
 	})
 }
 

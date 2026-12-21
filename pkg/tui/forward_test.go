@@ -81,6 +81,7 @@ func TestForwardPortSteps(t *testing.T) {
 	g.Eq(rows(m), forwardRows)
 	g.Eq(m.pick.input.Prompt, "Forward a port: ")
 	g.Has(ansi.Strip(m.View().Content), "here <- "+nsFar+"  listens on "+nsFar)
+	g.False(strings.Contains(m.View().Content, devbox))
 
 	// The arrow typed lists one way alone.
 	m = typeStr(m, "<")

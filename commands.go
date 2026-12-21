@@ -191,6 +191,7 @@ func namespaceCommands() *cli.Command {
 					return app.NamespaceRename(args[0], args[1])
 				}),
 			},
+			namespaceInspect(),
 			namespaceShare("share", "share a namespace and show its address, which lets one machine in", false),
 			namespaceShare("rotate", "give a shared namespace a new address, cutting off every machine let in", true),
 			namespaceUnshare(),
@@ -391,6 +392,21 @@ func sessionKey() *cli.Command {
 			o.Keys = args[1:]
 
 			return app.SessionType(o)
+		}),
+	}
+}
+
+// namespaceInspect is `tm namespace inspect`.
+func namespaceInspect() *cli.Command {
+	return &cli.Command{
+		Name:  "inspect",
+		Usage: "show how a namespace is doing: its machine, sharing and sessions",
+		Description: "A namespace of another machine is connected first, to say how that machine is\n" +
+			"reached and what runs there, or why it can't be.",
+		ArgsUsage: argNamespace,
+		Flags:     []cli.Flag{&cli.BoolFlag{Name: flagJSON, Usage: "write it as JSON"}},
+		Action: takes(func(cmd *cli.Command, args []string) error {
+			return app.NamespaceInspect(args[0], cmd.Bool(flagJSON))
 		}),
 	}
 }

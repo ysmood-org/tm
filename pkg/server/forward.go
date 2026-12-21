@@ -27,6 +27,17 @@ func forwardTarget(op string, a proto.Args) string {
 	return ""
 }
 
+// clientFor returns r's rpc client to pass request op on with. A rename waits
+// for a connection that is coming up: it is what /connect asks for next, right
+// after the namespace was added.
+func (r *remote) clientFor(op string) (*client.Client, error) {
+	if op == proto.OpNamespacesRename {
+		return r.await()
+	}
+
+	return r.client()
+}
+
 // forward carries out a local request about a remote namespace by relaying it
 // to that namespace's server, reporting ok=false for a request about a local
 // one. The session list comes from the cache the remote's events keep, so it
@@ -49,7 +60,7 @@ func (s *Server) forward(op string, a proto.Args) (res any, ok bool, err error) 
 		return append(list, s.forwards(r.id)...), true, nil
 	}
 
-	c, err := r.client()
+	c, err := r.clientFor(op)
 	if err != nil {
 		return nil, true, err
 	}

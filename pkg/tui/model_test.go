@@ -59,6 +59,26 @@ type fakeAPI struct {
 	// upgrade, when set, stands in for /remote-upgrade's request to a
 	// machine to upgrade its tm.
 	upgrade func(via []string) (proto.Upgraded, error)
+	// rename, when set, stands in for renaming a namespace.
+	rename func(id, name string) error
+	// status, when set, stands in for what the server says of a namespace.
+	status func(ns string) (proto.Status, error)
+}
+
+func (f fakeAPI) RenameNamespace(id, name string) error {
+	if f.rename != nil {
+		return f.rename(id, name)
+	}
+
+	return f.Core.RenameNamespace(id, name)
+}
+
+func (f fakeAPI) Status(ns string) (proto.Status, error) {
+	if f.status != nil {
+		return f.status(ns)
+	}
+
+	return f.Core.Status(ns)
 }
 
 // farMachine is the directories of another machine, as its server says
@@ -1319,15 +1339,132 @@ func TestModelShareNamespace(t *testing.T) {
 	g.Has(all.status, "pick a namespace")
 }
 
-// /connect takes a pasted address, adds the namespace, then asks whether to
-// switch to it: by default, or on esc, it stays in the namespace in use.
+// farAPI is an API whose store has the namespace /connect adds in these tests,
+// nsFar, and that renames it as the server does: on the machine it is on.
+func farAPI(g got.G, t *testing.T) fakeAPI {
+	st := newStore(g, t)
+	ns := store.Namespace{ID: nsFar, Name: nsFar, Remote: &store.Remote{Host: devbox}}
+	g.E(st.SaveNamespace(ns))
+
+	api := newAPI(st)
+	api.rename = func(id, name string) error {
+		if name == nsWork {
+			return errors.New("namespace name already in use: " + name)
+		}
+
+		ns.Name = name
+		g.Eq(id, ns.ID)
+
+		return st.SaveNamespace(ns)
+	}
+
+	return api
+}
+
+// connected is a menu that has run /connect, at the step after the address:
+// the name of the namespace it added.
+func connected(g got.G, t *testing.T) Model {
+	g.Helper()
+
+	m := send(typeStr(New(farAPI(g, t)), "/connect"), keyEnterMsg)
+	next, cmd := typeStr(m, "addr").Update(keyEnterMsg)
+
+	return send(next.(Model), cmd())
+}
+
+// /connect asks what to call the namespace it added, the name it has filled in
+// and selected whole: typing replaces it, and enter alone keeps it. A new name
+// is asked of the machine the namespace is on, in the background, with the
+// prompt saying so meanwhile and staying open when the name is refused.
+func TestModelConnectName(t *testing.T) {
+	g := got.T(t)
+
+	m := connected(g, t)
+	g.Eq(m.mode, modeInput)
+	g.Eq(m.input.Prompt, "Rename namespace to: ")
+	g.Eq(m.input.Value(), nsFar)
+	g.True(m.nameSelected)
+	g.Has(m.status, "connected to "+nsFar)
+	g.Has(ansi.Strip(m.View().Content), "enter keeps the name")
+
+	next, cmd := m.Update(keyEnterMsg) // kept: nothing is asked of its machine
+	g.Nil(cmd)
+	g.Eq(next.(Model).pick.input.Prompt, "Use "+nsFar+"? ")
+
+	// No name is none.
+	empty := send(send(m, keyBackspaceMsg), keyEnterMsg)
+	g.Eq(empty.mode, modeInput)
+	g.Eq(empty.status, emptyName)
+
+	// One its machine refuses can be edited.
+	next, cmd = typeStr(m, nsWork).Update(keyEnterMsg)
+	refused := next.(Model)
+	g.Eq(refused.status, "renaming...")
+
+	next, again := refused.Update(keyEnterMsg)
+	g.Nil(again) // asked once
+
+	refused = send(next.(Model), cmd())
+	g.Eq(refused.mode, modeInput)
+	g.Eq(refused.input.Value(), nsWork)
+	g.Has(refused.status, "already in use")
+
+	next, cmd = typeStr(m, "lab").Update(keyEnterMsg)
+	named := send(next.(Model), cmd())
+	g.Eq(named.pickFor, pickUseConnected)
+	g.Eq(named.pick.input.Prompt, "Use lab? ")
+	g.Has(named.status, "connected to lab")
+}
+
+// Esc in the step that names the namespace leaves it as it is, and the menu
+// where it was; a rename still under way is said once it is done.
+func TestModelConnectNameLeft(t *testing.T) {
+	g := got.T(t)
+
+	m := send(connected(g, t), keyEscMsg)
+	g.Eq(m.mode, modePick)
+	g.Eq(m.pickFor, pickMenu)
+	g.Eq(m.ns, nsDefault)
+	g.Has(m.status, "connected to "+nsFar)
+
+	next, cmd := typeStr(connected(g, t), "lab").Update(keyEnterMsg)
+	m = send(next.(Model), keyEscMsg)
+	g.Eq(m.pickFor, pickMenu)
+
+	m = send(m, cmd())
+	g.Eq(m.pickFor, pickMenu)
+	g.Eq(m.status, "renamed namespace: lab")
+}
+
+// /rename-namespace renames a namespace of another machine the same way: in
+// the background, as its machine may have to be connected first.
+func TestModelRenameFarNamespace(t *testing.T) {
+	g := got.T(t)
+
+	m := send(typeStr(New(farAPI(g, t)), "rn"), keyEnterMsg)
+	m = send(typeStr(m, nsFar), keyEnterMsg)
+	m.input.SetValue("lab")
+
+	next, cmd := m.Update(keyEnterMsg)
+	m = next.(Model)
+	g.Eq(m.mode, modeInput)
+	g.Eq(m.status, "renaming...")
+
+	m = send(m, cmd())
+	g.Eq(m.pickFor, pickMenu)
+	g.Eq(m.status, "renamed namespace: "+nsFar+" -> lab")
+}
+
+// /connect takes a pasted address, adds the namespace, asks what to call it,
+// then whether to switch to it: by default, or on esc, it stays in the
+// namespace in use.
 func TestModelConnect(t *testing.T) {
 	g := got.T(t)
 
 	connect := func() Model {
 		g.Helper()
 
-		m := send(typeStr(New(newAPI(newStore(g, t))), "/connect"), keyEnterMsg)
+		m := send(typeStr(New(farAPI(g, t)), "/connect"), keyEnterMsg)
 		g.Eq(m.mode, modeInput)
 
 		m = send(m, keyEnterMsg) // nothing pasted: the prompt stays
@@ -1340,7 +1477,7 @@ func TestModelConnect(t *testing.T) {
 		g.Eq(m.status, "connecting...")
 		g.NotNil(cmd)
 
-		m = send(m, cmd())
+		m = send(send(m, cmd()), keyEnterMsg) // the name is kept
 		g.Eq(m.pickFor, pickUseConnected)
 		g.Eq(m.ns, nsDefault)
 		g.Has(m.status, "connected to")
@@ -1550,10 +1687,12 @@ func TestModelRowsMarkRemoteNamespace(t *testing.T) {
 	m.pick.refresh(m.menuItems())
 	g.Has(m.View().Content, th.item.Render("zed  (")+th.dim.Render("x")+th.item.Render(" far)"))
 
-	// The chooser: the mark leads the machine's name, at the row's right.
+	// The chooser: the mark is at the row's right, without the hostname of the
+	// machine, which is called by the namespace's name.
 	m = send(m, ctrlKey('g'))
-	g.Has(ansi.Strip(m.View().Content), "@ "+devbox)
-	g.Has(m.View().Content, th.online.Render("@")+th.key.Render(" "+devbox))
+	g.Regex(`(?m)^  far +@$`, ansi.Strip(m.View().Content))
+	g.Has(m.View().Content, th.online.Render("@"))
+	g.False(strings.Contains(m.View().Content, devbox))
 }
 
 // A query that starts with "/" — what every command does — lists only the
@@ -1629,5 +1768,9 @@ func TestModelWatchesNamespace(t *testing.T) {
 
 	idle := proto.Namespace{ID: nsFar, Name: nsFar, State: proto.StateIdle, Remote: &proto.Remote{Host: devbox}}
 	g.Eq(markOf(idle), markConnecting)
-	g.Eq(nsHint(idle), "@ "+devbox)
+	g.Eq(nsHint(idle), "@")
+	g.Eq(nsHint(idle, currentHint), "@ "+currentHint)
+
+	idle.State = proto.StateOffline
+	g.Eq(nsHint(idle, currentHint), "x offline, "+currentHint)
 }
