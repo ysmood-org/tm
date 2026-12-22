@@ -4,6 +4,7 @@ package app_test
 
 import (
 	"os/exec"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -30,6 +31,20 @@ func (e *tmEnv) tmStdin(input string, args ...string) string {
 	e.Desc("%s", out).E(err)
 
 	return string(out)
+}
+
+// runsChild reports whether the shell of session id comes to run a program
+// called name.
+func (e *tmEnv) runsChild(id, name string) bool {
+	e.Helper()
+
+	sess, err := e.client().Session(e.ns, id)
+	e.E(err)
+	e.Gt(sess.ShellPID, 0)
+
+	return waitLong(func() bool {
+		return exec.Command("pgrep", "-P", strconv.Itoa(sess.ShellPID), "-x", name).Run() == nil
+	})
 }
 
 // `tm session send` types into a session, and `tm session key` presses keys in
@@ -67,6 +82,9 @@ func TestSessionSendAndKey(t *testing.T) {
 
 	e.tmRun(cliSession, cliSend, sessA, cliEnter, "sleep 300; echo NOT$((40+2))RUN")
 	tm.mustFrom(mark, "sleep 300")
+	// Not before sleep runs: the line echoed back says nothing of that, and a
+	// Ctrl-C the shell takes while it starts sleep doesn't end the line.
+	e.Desc("sleep never ran").True(e.runsChild(sessA, "sleep"))
 	e.tmRun(cliSession, cliKey, sessA, "ctrl-c")
 	tm.mustFrom(mark, "^C")
 
