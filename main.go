@@ -77,7 +77,8 @@ func root() *cli.Command {
 		Name:  "tm",
 		Usage: "terminal sessions that keep running, and can be used from other machines",
 		Description: "Run alone, tm opens its menu: the sessions, and every other command.\n" +
-			"The commands here do the same without it, for a script or an agent.",
+			"The commands here do the same without it, for a script or an agent.\n\n" +
+			"Source and docs: https://github.com/ysmood/tm",
 		Version: upgrade.Describe(),
 		Action:  action("", func(*cli.Command) error { return app.Run() }),
 		OnUsageError: func(_ context.Context, cmd *cli.Command, err error, _ bool) error {

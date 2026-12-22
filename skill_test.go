@@ -190,3 +190,10 @@ func TestMenuCommandsHaveTwins(t *testing.T) {
 		g.Desc("tm %s is no command", twin).Len(rest, 0)
 	}
 }
+
+// TestHelpNamesRepo checks that tm -h says where tm's source and docs are.
+func TestHelpNamesRepo(t *testing.T) {
+	g := got.T(t)
+
+	g.Has(root().Description, "https://github.com/ysmood/tm")
+}
