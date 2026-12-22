@@ -9,8 +9,9 @@ import (
 	"github.com/ysmood/tm/pkg/proto"
 )
 
-// This file looks at one namespace: how it is doing, for the menu's
-// /inspect-namespace and `tm namespace inspect`.
+// This file looks at one namespace or one session: how it is doing, for the
+// menu's /inspect-namespace and /inspect-session, and `tm namespace inspect`
+// and `tm session inspect`.
 
 // settleWait bounds how long a namespace of another machine is waited for
 // while it is still connecting.
@@ -132,4 +133,71 @@ func Inspect(api interface {
 	}
 
 	return n, nil
+}
+
+// SessionInspection is how one session is doing, for the menu's
+// /inspect-session and `tm session inspect`.
+type SessionInspection struct {
+	// Session is the session, its Cwd where its shell works now.
+	proto.Session
+
+	// Label is the session's name as the lists show it, and NamespaceName that
+	// of its namespace.
+	Label         string `json:"label"`
+	NamespaceName string `json:"namespaceName"`
+	// Host is the machine the session runs on: empty for this one.
+	Host string `json:"host,omitempty"`
+	// Disk is what the session's directory holds: mostly its history log.
+	Disk int64 `json:"disk"`
+}
+
+// Remote reports whether the session runs on another machine.
+func (s SessionInspection) Remote() bool { return s.Host != "" }
+
+// InspectSession looks at session id of namespace ns.
+func InspectSession(api interface {
+	NamespaceAPI
+	SessionAPI
+}, ns, id string,
+) (SessionInspection, error) {
+	sess, err := api.Session(ns, id)
+	if err != nil {
+		return SessionInspection{}, err
+	}
+
+	space, err := namespaceByID(api, sess.Namespace)
+	if err != nil {
+		return SessionInspection{}, err
+	}
+
+	all, err := api.Namespaces()
+	if err != nil {
+		return SessionInspection{}, err
+	}
+
+	s := SessionInspection{Session: sess, NamespaceName: DisplayNames(all)[sess.Namespace]}
+
+	if space.IsRemote() {
+		s.Host = cmp.Or(space.Remote.Host, "unknown")
+	}
+
+	list, err := api.Sessions(sess.Namespace)
+	if err != nil {
+		return SessionInspection{}, err
+	}
+
+	s.Label = cmp.Or(SessionNames(list)[id], sess.Name)
+
+	st, err := api.Status(sess.Namespace)
+	if err != nil {
+		return SessionInspection{}, err
+	}
+
+	for _, r := range st.Rows {
+		if r.ID == id {
+			s.Disk = r.Disk
+		}
+	}
+
+	return s, nil
 }

@@ -18,7 +18,7 @@ import (
 func inspect(g got.G, m Model, name string) (Model, tea.Cmd) {
 	g.Helper()
 
-	m = send(typeStr(m, "/inspect"), keyEnterMsg)
+	m = send(typeStr(m, "/inspect-namespace"), keyEnterMsg)
 	g.Eq(m.pickFor, pickInspectNamespace)
 	g.Eq(m.pick.input.Prompt, "Inspect namespace: ")
 
@@ -148,7 +148,7 @@ func TestInspectLeft(t *testing.T) {
 	g.Eq(send(m, cmd()).Result().Action, ActionNone)
 
 	// The list opened anew waits for what is picked in it.
-	m = send(typeStr(m, "/inspect"), keyEnterMsg)
+	m = send(typeStr(m, "/inspect-namespace"), keyEnterMsg)
 	g.Eq(send(m, cmd()).Result().Action, ActionNone)
 
 	api := newAPI(statusStore(g, t))
@@ -158,4 +158,64 @@ func TestInspectLeft(t *testing.T) {
 	m = send(m, cmd())
 	g.Eq(m.pickFor, pickInspectNamespace)
 	g.Eq(m.status, "no answer")
+}
+
+// /inspect-session pages one session of the namespace the menu is in: whether
+// it runs, where, its processes, and what it holds on disk.
+func TestInspectSession(t *testing.T) {
+	g := got.T(t)
+
+	m := send(New(newAPI(statusStore(g, t))).WithCurrentSession("", curID, curName), wide)
+
+	m = send(typeStr(m, "/inspect-session"), keyEnterMsg)
+	g.Eq(m.pickFor, pickInspectSession)
+	g.Eq(m.pick.input.Prompt, "Inspect session: ")
+
+	m = send(typeStr(m, sessWeb), keyEnterMsg)
+	g.Eq(m.Result().Action, ActionPage)
+
+	v := ansi.Strip(m.Result().Page)
+	g.Has(v, "tm - session")
+	g.Has(v, "Session "+sessWeb)
+	g.Has(rowOf(g, v, "  id"), "web")
+	g.Has(rowOf(g, v, "  state"), "running")
+	g.Has(rowOf(g, v, "  namespace"), nsDefault)
+	g.Has(rowOf(g, v, "  machine"), "this one")
+	g.Has(rowOf(g, v, "  processes"), "worker pid 222")
+	g.Has(rowOf(g, v, "  started"), "ago")
+	g.Has(rowOf(g, v, "  disk usage"), "3.0 MiB")
+	g.False(strings.Contains(v, "restarted"))
+
+	m = send(typeStr(send(New(newAPI(statusStore(g, t))).WithCurrentSession("", curID, curName), wide),
+		"/inspect-session"), keyEnterMsg)
+	m = send(typeStr(m, curName), keyEnterMsg)
+	g.Has(rowOf(g, ansi.Strip(m.Result().Page), "  state"), "running, the current one")
+}
+
+// What there is to say of a session that is not simply running a shell here:
+// one stopped, restarted, on another machine, or forwarding a port.
+func TestInspectSessionStates(t *testing.T) {
+	g := got.T(t)
+	now := time.Now()
+
+	m := send(New(farAPI(g, t)), wide)
+
+	v := ansi.Strip(m.viewSessionInspection(client.SessionInspection{
+		ID: "r2", Name: "broken", Namespace: nsFar, Stopped: "its worker died",
+		CreatedAt: now.Add(-time.Hour), RestartedAt: now.Add(-time.Minute),
+		Label: "halted", Host: devbox,
+	}, now))
+	g.Has(rowOf(g, v, "  state"), "stopped: its worker died")
+	g.Has(rowOf(g, v, "  machine"), devbox)
+	g.Has(rowOf(g, v, "  restarted"), "1m ago")
+	g.False(strings.Contains(v, "processes"))
+
+	v = ansi.Strip(m.viewSessionInspection(client.SessionInspection{
+		ID: "f1", Name: "db", Namespace: nsFar, PID: 9, ShellPID: 10,
+		Forward: &proto.Forward{Listen: "localhost:8080", Target: "127.0.0.1:80"},
+		Label:   "db", Host: devbox,
+	}, now))
+	g.Has(rowOf(g, v, "  forwards"), "8080")
+	g.Has(rowOf(g, v, "  processes"), "worker pid 9, shell pid 10")
+	g.False(strings.Contains(v, "  shell "))
 }

@@ -4,6 +4,7 @@ package app_test
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -28,7 +29,7 @@ func TestInspectNamespacePage(t *testing.T) {
 	tm.must(menuRow)
 
 	mark := tm.mark()
-	tm.write("/inspect" + keyEnter)
+	tm.write("/inspect-namespace" + keyEnter)
 	tm.mustFrom(mark, "Inspect namespace: ")
 
 	mark = tm.mark()
@@ -111,4 +112,67 @@ func TestNamespaceInspectCommand(t *testing.T) {
 	said, code := b.tmFails(cliNamespace, inspect, "nothing")
 	b.Eq(code, 2)
 	b.Has(said, `no namespace "nothing"`)
+}
+
+// /inspect-session pages how a session is doing, on a terminal shorter than
+// the page too. Quitting less returns to the menu.
+func TestInspectSessionPage(t *testing.T) {
+	e := setupTM(t)
+	e.env = append(e.env, pagerEnv)
+	e.rows = 12
+	pid := strconv.Itoa(e.spawn("alpha"))
+
+	tm := e.start()
+	tm.must("alpha")
+
+	mark := tm.mark()
+	tm.write("/inspect-session" + keyEnter)
+	tm.mustFrom(mark, "Inspect session: ")
+
+	mark = tm.mark()
+	tm.write("alpha" + keyEnter)
+	tm.mustFrom(mark, "tm - session")
+
+	mark = tm.mark()
+	tm.write("G") // less: to the end
+	tm.mustFrom(mark, "worker pid "+pid)
+	tm.mustFrom(mark, "disk usage")
+
+	mark = tm.mark()
+	tm.write("q")
+	tm.mustFrom(mark, menuRow)
+
+	tm.write(keyEsc)
+	tm.waitExit()
+}
+
+// `tm session inspect` prints what /inspect-session pages, or JSON for a
+// script.
+func TestSessionInspectCommand(t *testing.T) {
+	e := setupTM(t)
+	pid := e.spawn("alpha")
+
+	const inspect = "inspect"
+
+	out := e.tmRun(cliSession, inspect, "alpha")
+	e.Has(out, "Session alpha")
+	e.Has(out, "running")
+	e.Has(out, "this one")
+	e.Has(out, "worker pid "+strconv.Itoa(pid))
+	e.Has(out, "disk usage")
+	e.False(strings.Contains(out, "\x1b"))
+
+	var s client.SessionInspection
+
+	e.E(json.Unmarshal([]byte(e.tmRun(cliSession, inspect, "alpha", cliJSON)), &s))
+	e.Eq(s.ID, "alpha")
+	e.Eq(s.Label, "alpha")
+	e.Eq(s.Namespace, e.ns)
+	e.Eq(s.PID, pid)
+	e.Gt(s.ShellPID, 0)
+	e.Eq(s.Host, "")
+
+	said, code := e.tmFails(cliSession, inspect, "nothing")
+	e.Eq(code, 2)
+	e.Has(said, `no session "nothing"`)
 }

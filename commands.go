@@ -84,6 +84,7 @@ func sessionCommands() *cli.Command {
 					return app.SessionRename(cmd.String(flagNamespace), args[0], args[1])
 				}),
 			},
+			sessionInspect(),
 			{
 				Name:      "clear",
 				Usage:     "wipe a session's history; it keeps running",
@@ -132,6 +133,22 @@ func sessionNew() *cli.Command {
 		},
 		Action: action("session new", func(cmd *cli.Command) error {
 			return app.SessionNew(app.NewSession{NS: cmd.String(flagNamespace), Name: cmd.String(name), Cwd: cmd.String(cwd)})
+		}),
+	}
+}
+
+// jsonItFlag is --json for a command that prints one thing.
+func jsonItFlag() cli.Flag { return &cli.BoolFlag{Name: flagJSON, Usage: "write it as JSON"} }
+
+// sessionInspect is `tm session inspect`.
+func sessionInspect() *cli.Command {
+	return &cli.Command{
+		Name:      "inspect",
+		Usage:     "show how a session is doing: its state, shell, directory, processes and disk use",
+		ArgsUsage: argSession,
+		Flags:     []cli.Flag{inNamespace(), jsonItFlag()},
+		Action: takes(func(cmd *cli.Command, args []string) error {
+			return app.SessionInspect(cmd.String(flagNamespace), args[0], cmd.Bool(flagJSON))
 		}),
 	}
 }
@@ -404,7 +421,7 @@ func namespaceInspect() *cli.Command {
 		Description: "A namespace of another machine is connected first, to say how that machine is\n" +
 			"reached and what runs there, or why it can't be.",
 		ArgsUsage: argNamespace,
-		Flags:     []cli.Flag{&cli.BoolFlag{Name: flagJSON, Usage: "write it as JSON"}},
+		Flags:     []cli.Flag{jsonItFlag()},
 		Action: takes(func(cmd *cli.Command, args []string) error {
 			return app.NamespaceInspect(args[0], cmd.Bool(flagJSON))
 		}),
@@ -460,7 +477,7 @@ func statusCommand() *cli.Command {
 		Usage: "show sessions, disk use and the server",
 		Flags: []cli.Flag{
 			namespaceFlag("show the sessions of this `NAMESPACE`: a name, the start of an id, or '*' for every one"),
-			&cli.BoolFlag{Name: flagJSON, Usage: "write it as JSON"},
+			jsonItFlag(),
 		},
 		Action: action("status", func(cmd *cli.Command) error {
 			return app.StatusCommand(cmd.String(flagNamespace), cmd.Bool(flagJSON))

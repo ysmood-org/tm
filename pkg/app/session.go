@@ -12,6 +12,7 @@ import (
 	"github.com/ysmood/tm/pkg/client"
 	"github.com/ysmood/tm/pkg/config"
 	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood/tm/pkg/tui"
 )
 
 // This file is `tm session`: the commands for sessions.
@@ -217,6 +218,30 @@ func SessionRename(nsVal, sel, name string) error {
 		}
 
 		return c.RenameSession(sess.Namespace, sess.ID, name)
+	})
+}
+
+// SessionInspect is `tm session inspect`: what /inspect-session pages, drawn
+// or plain as `tm status` is, or with asJSON as JSON.
+func SessionInspect(nsVal, sel string, asJSON bool) error {
+	return command(func(c *client.Client) error {
+		sess, err := sessionNamed(c, nsVal, sel)
+		if err != nil {
+			return err
+		}
+
+		s, err := client.InspectSession(c, sess.Namespace, sess.ID)
+		if err != nil {
+			return err
+		}
+
+		if asJSON {
+			return printJSON(stdout, s)
+		}
+
+		return printPage(func(width int) (string, error) {
+			return tui.SessionPage(c, s, os.Getenv(config.EnvSession), width), nil
+		})
 	})
 }
 

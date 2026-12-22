@@ -36,6 +36,7 @@ Everything else is a command in the menu: type a few letters to fuzzy match it, 
 | `/history`           | page a session's scrollback                             |
 | `/export-history`    | save a session's scrollback to a file                   |
 | `/clear-history`     | wipe a session's scrollback                             |
+| `/inspect-session`   | show how a session is doing                             |
 | `/detach-session`    | back to the menu, the session keeps running (`Ctrl-\`)  |
 | `/exit`              | leave tm, sessions keep running                         |
 | `/use-namespace`     | switch to a group of sessions, or create one (`Ctrl-G`) |

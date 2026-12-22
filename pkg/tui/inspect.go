@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/ysmood/tm/pkg/client"
+	"github.com/ysmood/tm/pkg/forward"
 	"github.com/ysmood/tm/pkg/proto"
 )
 
@@ -17,6 +18,13 @@ import (
 // open, its header saying so, while the server is asked — in the background,
 // since one of another machine may have to be connected first. Esc leaves the
 // list, and what is learned after that is dropped.
+
+// The rows the pages about a namespace, a session and tm as a whole share.
+const (
+	rowName    = "name"
+	rowMachine = "machine"
+	rowDisk    = "disk usage"
+)
 
 // inspected carries how namespace id is doing back from the background.
 type inspected struct {
@@ -77,16 +85,16 @@ func NamespacePage(api client.API, n client.Inspection, current string, width in
 func (m Model) viewInspection(n client.Inspection, now time.Time) string {
 	m.stats = stats{ns: n.ID, nsLabel: m.nsLabel(n.ID), rows: m.statRows(n.Sessions)}
 
-	rows := [][2]string{{"name", n.Name}, {"id", n.ID}}
+	rows := [][2]string{{rowName, n.Name}, {"id", n.ID}}
 	if n.Default {
 		rows = append(rows, [2]string{"default", "yes, it can't be dropped"})
 	}
 
 	if n.Remote() {
-		rows = append(rows, [2]string{"machine", n.Host}, [2]string{"added", ago(n.CreatedAt, now)})
+		rows = append(rows, [2]string{rowMachine, n.Host}, [2]string{"added", ago(n.CreatedAt, now)})
 		rows = append(rows, linkRows(n, now)...)
 	} else {
-		rows = append(rows, [2]string{"machine", "this one"}, [2]string{"created", ago(n.CreatedAt, now)})
+		rows = append(rows, [2]string{rowMachine, "this one"}, [2]string{"created", ago(n.CreatedAt, now)})
 		rows = append(rows, shareRows(n)...)
 	}
 
@@ -103,7 +111,7 @@ func (m Model) viewInspection(n client.Inspection, now time.Time) string {
 		}
 	}
 
-	rows = append(rows, [2]string{"sessions", sessions}, [2]string{"disk usage", disk})
+	rows = append(rows, [2]string{"sessions", sessions}, [2]string{rowDisk, disk})
 
 	var b strings.Builder
 
@@ -193,4 +201,91 @@ func ago(t, now time.Time) string {
 	}
 
 	return uptime(t, now) + " ago"
+}
+
+// /inspect-session pages how one session is doing, picked from the sessions
+// of the namespace the menu is in, as /history's is.
+
+// inspectSession pages how the session picked is doing.
+func (m Model) inspectSession(p sessPayload) (tea.Model, tea.Cmd) {
+	s, err := client.InspectSession(m.api, p.ns, p.id)
+	if err != nil {
+		m.status = err.Error()
+
+		return m, nil
+	}
+
+	return m.page(m.viewSessionInspection(s, time.Now()))
+}
+
+// SessionPage is the page /inspect-session shows, for a command that prints
+// it (see StatusPage).
+func SessionPage(api client.API, s client.SessionInspection, current string, width int) string {
+	m := New(api)
+	m.setWidth(width)
+	m.curSessionID = current
+
+	return m.viewSessionInspection(s, time.Now())
+}
+
+// viewSessionInspection renders the /inspect-session page: one section, a row
+// for each thing known of the session.
+func (m Model) viewSessionInspection(s client.SessionInspection, now time.Time) string {
+	machine := "this one"
+	if s.Remote() {
+		machine = s.Host
+	}
+
+	rows := [][2]string{
+		{rowName, s.Name}, {"id", s.ID}, {"state", m.sessionState(s.Session)},
+		{"namespace", m.nsLabel(s.Namespace)}, {rowMachine, machine},
+	}
+
+	if s.Forward != nil {
+		rows = append(rows, [2]string{"forwards", forward.Describe(*s.Forward, m.nsLabel(s.Namespace))})
+	} else {
+		rows = append(rows, [2]string{"shell", cmp.Or(s.Shell, "-")}, [2]string{"directory", cmp.Or(s.Cwd, "-")})
+	}
+
+	if s.Stopped == "" {
+		rows = append(rows, [2]string{"processes", processes(s.Session)})
+	}
+
+	rows = append(rows, [2]string{"started", ago(s.CreatedAt, now)})
+
+	if !s.RestartedAt.IsZero() {
+		rows = append(rows, [2]string{"restarted", ago(s.RestartedAt, now) + ", after its worker died"})
+	}
+
+	rows = append(rows, [2]string{rowDisk, humanBytes(s.Disk)})
+
+	var b strings.Builder
+
+	m.writeSection(&b, "Session "+s.Label, rows)
+
+	return m.box("tm - session", []string{strings.TrimRight(b.String(), "\n")})
+}
+
+// sessionState is whether s runs, and what else there is to say of that.
+func (m Model) sessionState(s proto.Session) string {
+	switch {
+	case s.Stopped != "":
+		return "stopped: " + s.Stopped + "; attaching to it tries again"
+	case s.Incompatible:
+		return "running, started by an older tm: it can only be killed"
+	case s.ID == m.curSessionID:
+		return "running, the current one"
+	}
+
+	return "running"
+}
+
+// processes is the session's worker and its shell, as far as they are known.
+func processes(s proto.Session) string {
+	out := "worker pid " + strconv.Itoa(s.PID)
+	if s.ShellPID > 0 {
+		out += ", shell pid " + strconv.Itoa(s.ShellPID)
+	}
+
+	return out
 }

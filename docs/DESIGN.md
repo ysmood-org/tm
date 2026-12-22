@@ -226,7 +226,7 @@ what the system has:
   `[tm killed session <name>]`, ... — the same way tm notes attaching, switching and detaching, so
   it stays in your scrollback.
 - The menu renders inline, not on the alternate screen. Output that grows with its content —
-  `/help`, `/status`, `/inspect-namespace`, `/history` — opens in `less` instead, so a long page
+  `/help`, `/status`, `/inspect-namespace`, `/inspect-session`, `/history` — opens in `less` instead, so a long page
   scrolls rather than running off the top of a short terminal; quitting it (`q`) returns to the
   menu.
 - Pasting works in the filter and in every prompt, with the line breaks a copy picked up dropped:
@@ -606,6 +606,11 @@ it says is about the connection:
   went through its tunnel. A machine doesn't say what it is called, so it goes by its address. None
   of this is told to a machine that came in through the namespace.
 
+`/inspect-session` shows one session of the namespace the menu is in: its id, whether it runs —
+stopped, and why, or started by an older `tm` that can only kill it —, its namespace and the machine
+it is on, its shell and where it works now, or what it forwards, the process ids of its worker and
+shell, when it started and when the server last restarted it, and what it holds on disk.
+
 ## Upgrading
 
 `/self-upgrade` installs the latest release from the
@@ -655,6 +660,7 @@ the menu without.
 | `/rename-session`, `/kill-session`     | `tm session rename`, `kill`                          |
 | `/history`, `/export-history`          | `tm session read`                                    |
 | `/clear-history`                       | `tm session clear`                                   |
+| `/inspect-session`                     | `tm session inspect`                                 |
 | typing in a session, and watching it   | `tm session send`, `key`, `wait`                     |
 | `/use-namespace`                       | `-n`, `TM_NAMESPACE`, `tm namespace new`             |
 | `/rename-namespace`, `/drop-namespace` | `tm namespace rename`, `drop`                        |
@@ -675,7 +681,8 @@ the menu without.
 - `tm session new` lands where `/new-session` would: in `TM_NAMESPACE`, which a session's shell
   has, else the namespace last switched to. `-n` never makes a namespace, as a typo would.
 - What is wrong with what was asked leaves with status 2: an unknown session, a bad flag.
-- A command that lists takes `--json`, as do `tm status` and `tm namespace inspect`.
+- A command that lists takes `--json`, as do `tm status`, `tm namespace inspect` and
+  `tm session inspect`.
 
 ### Typing into a session
 

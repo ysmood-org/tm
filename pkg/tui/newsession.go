@@ -50,7 +50,7 @@ func (m *Model) dirPicking() bool {
 	case pickNewSessionDir, pickCopySource, pickCopyDest, pickExportDest:
 		return true
 	case pickMenu, pickRenameSession, pickKillSession, pickClearHistory, pickHistory, pickExportHistory,
-		pickExportFormat, pickExportOverwrite, pickUseNamespace,
+		pickInspectSession, pickExportFormat, pickExportOverwrite, pickUseNamespace,
 		pickDropNamespace, pickRenameNamespace, pickInspectNamespace, pickShare, pickService, pickCopyWay,
 		pickCopyOverwrite, pickForwardWay, pickForwardTarget, pickUseConnected:
 	}

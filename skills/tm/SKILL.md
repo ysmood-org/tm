@@ -55,7 +55,8 @@ tm session kill $id
   full-screen program.
 - `tm session key <id> <key>...` presses keys: `enter`, `esc`, `tab`, `up`,
   `ctrl-c`, `ctrl-d`, a single character.
-- `tm session list` lists the sessions.
+- `tm session list` lists the sessions, and `tm session inspect <id>` says
+  how one is doing: whether it runs, where it works now, its processes.
 
 Text for `send` can come from stdin, which saves quoting:
 

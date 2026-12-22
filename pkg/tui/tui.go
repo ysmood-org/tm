@@ -85,7 +85,7 @@ const (
 	// (like an attach) the menu quits and app.Run runs less after it has torn down,
 	// then reopens the menu.
 	ActionHistory
-	// ActionPage is /help, /status or /inspect-namespace: page Result.Page — the
+	// ActionPage is /help, /status, /inspect-namespace or /inspect-session: page Result.Page — the
 	// screen, rendered — in less, as /history does. They are pages rather than
 	// menu screens because the menu renders inline, and an inline view taller than
 	// the terminal loses its top rows, out of reach; less scrolls instead. Like
@@ -134,6 +134,7 @@ const (
 	cmdClearHistory
 	cmdHistory
 	cmdExportHistory
+	cmdInspectSession
 	cmdDetachSession
 	cmdExit
 	cmdUseNamespace
@@ -183,6 +184,7 @@ var palette = []paletteCmd{
 	{cmdDropNamespace, "/drop-namespace", "", "", "delete a namespace"},
 	{cmdRenameNamespace, "/rename-namespace", "", "", "rename a namespace"},
 	{cmdInspectNamespace, "/inspect-namespace", "", "", "how a namespace is doing: its machine, sharing and sessions"},
+	{cmdInspectSession, "/inspect-session", "", "", "how a session is doing: its state, directory and disk use"},
 	{cmdShareNamespace, "/share-namespace", "", "", "share this namespace with another machine"},
 	{cmdConnect, "/connect", "", "", "add a namespace another machine shared"},
 	{cmdPassNamespaces, "/pass-namespaces", "", "", "have a machine connect namespaces another has"},
@@ -289,6 +291,7 @@ const (
 	pickClearHistory
 	pickHistory
 	pickExportHistory
+	pickInspectSession
 	pickExportFormat
 	pickExportDest
 	pickExportOverwrite
@@ -954,6 +957,7 @@ var chooserPrompts = map[pickPurpose]string{
 	pickClearHistory:     "Clear history of:",
 	pickHistory:          "Show history of:",
 	pickExportHistory:    "Export history of:",
+	pickInspectSession:   "Inspect session:",
 	pickUseNamespace:     "Use namespace:",
 	pickDropNamespace:    "Drop namespace:",
 	pickRenameNamespace:  "Rename namespace:",
@@ -962,7 +966,7 @@ var chooserPrompts = map[pickPurpose]string{
 
 // showSessions opens one of the session choosers — the pickers that ask which
 // session a command acts on: /rename-session, /kill-session, /clear-history,
-// /history, /export-history. All of them list the same thing (every session in the active
+// /history, /export-history, /inspect-session. All of them list the same thing (every session in the active
 // namespace), so they are one picker parameterized by what the pick is for.
 //
 // Unlike the main attach list they keep the session this tm is running inside,
@@ -1452,7 +1456,7 @@ func (m Model) selectPicked(it pickerItem) (tea.Model, tea.Cmd) {
 		if p, ok := it.payload.(menuPayload); ok {
 			return m.selectMenu(p)
 		}
-	case pickRenameSession, pickKillSession, pickClearHistory, pickHistory, pickExportHistory:
+	case pickRenameSession, pickKillSession, pickClearHistory, pickHistory, pickExportHistory, pickInspectSession:
 		if p, ok := it.payload.(sessPayload); ok {
 			return m.selectSession(p)
 		}
@@ -1520,6 +1524,8 @@ func (m Model) selectSession(p sessPayload) (tea.Model, tea.Cmd) {
 		return m.viewHistory(p)
 	case pickExportHistory:
 		return m.exportHistory(p)
+	case pickInspectSession:
+		return m.inspectSession(p)
 	case pickMenu, pickUseNamespace, pickDropNamespace, pickRenameNamespace, pickInspectNamespace,
 		pickShare, pickService, pickPassTo, pickPassNamespaces, pickForwardWay, pickForwardTarget,
 		pickExportFormat, pickExportDest, pickExportOverwrite,
@@ -1563,7 +1569,7 @@ func (m Model) selectNamespace(payload any) (tea.Model, tea.Cmd) {
 }
 
 // openChooser opens the session-target sub-picker for p (rename, kill, clear,
-// history, export — see showSessions), or sets emptyMsg as the status when the namespace
+// history, export, inspect — see showSessions), or sets emptyMsg as the status when the namespace
 // holds no sessions to act on, so the command says so rather than opening an
 // empty picker.
 func (m *Model) openChooser(p pickPurpose, emptyMsg string) {
@@ -1579,11 +1585,12 @@ var sessionChoosers = map[cmdID]struct {
 	pick  pickPurpose
 	empty string
 }{
-	cmdRenameSession: {pickRenameSession, "no sessions to rename"},
-	cmdKillSession:   {pickKillSession, "no sessions to kill"},
-	cmdClearHistory:  {pickClearHistory, "no sessions to clear"},
-	cmdHistory:       {pickHistory, "no sessions to view"},
-	cmdExportHistory: {pickExportHistory, "no sessions to export"},
+	cmdRenameSession:  {pickRenameSession, "no sessions to rename"},
+	cmdKillSession:    {pickKillSession, "no sessions to kill"},
+	cmdClearHistory:   {pickClearHistory, "no sessions to clear"},
+	cmdHistory:        {pickHistory, "no sessions to view"},
+	cmdExportHistory:  {pickExportHistory, "no sessions to export"},
+	cmdInspectSession: {pickInspectSession, "no sessions to inspect"},
 }
 
 func (m Model) selectMenu(p menuPayload) (tea.Model, tea.Cmd) {
@@ -1594,7 +1601,7 @@ func (m Model) selectMenu(p menuPayload) (tea.Model, tea.Cmd) {
 	switch p.cmdID {
 	case cmdNewSession:
 		m.showNewSessionDir()
-	case cmdRenameSession, cmdKillSession, cmdClearHistory, cmdHistory, cmdExportHistory:
+	case cmdRenameSession, cmdKillSession, cmdClearHistory, cmdHistory, cmdExportHistory, cmdInspectSession:
 		// Each of these opens a chooser to pick the session to act on first, or
 		// notes there is nothing to pick.
 		c := sessionChoosers[p.cmdID]
@@ -1901,7 +1908,7 @@ func (m *Model) pickBack() {
 	case pickUseConnected:
 		m.useConnected(false) // esc stays, as the default does
 	case pickMenu, pickRenameSession, pickKillSession, pickClearHistory, pickHistory, pickExportHistory,
-		pickUseNamespace, pickDropNamespace, pickRenameNamespace, pickInspectNamespace, pickShare,
+		pickInspectSession, pickUseNamespace, pickDropNamespace, pickRenameNamespace, pickInspectNamespace, pickShare,
 		pickService, pickNewSessionDir,
 		pickCopyWay, pickForwardWay:
 		m.showMenu()
@@ -2428,6 +2435,8 @@ func helpCommands(switchHint string) [][2]string {
 		{"/rename-namespace", "rename a namespace"},
 		{"/inspect-namespace", "show how a namespace is doing: the machine it is on and how that is reached, " +
 			"whether it is shared, and its sessions"},
+		{"/inspect-session", "show how a session is doing: whether it runs, the machine and namespace it is in, " +
+			"its shell, where it works now, its processes, when it started and what it holds on disk"},
 		{"/share-namespace", "share this namespace with another machine, rotate its address, or stop"},
 		{"/connect", "add a namespace another machine shared, from its address"},
 		{"/pass-namespaces", "have a machine connect namespaces another has, to use them without the machines " +

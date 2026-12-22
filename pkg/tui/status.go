@@ -162,7 +162,7 @@ func (m Model) viewStatus(now time.Time) string {
 	overview := [][2]string{
 		{"sessions", running},
 		{"namespaces", strconv.Itoa(s.namespaces)},
-		{"disk usage", humanBytes(s.disk)},
+		{rowDisk, humanBytes(s.disk)},
 		{"home", s.home},
 	}
 	if s.sockets != "" {
@@ -220,7 +220,7 @@ func (m Model) statusTable(now time.Time) string {
 	s := m.stats
 	allNS := s.ns == proto.AllNamespaces
 
-	head := []string{"name"}
+	head := []string{rowName}
 	if allNS {
 		head = append(head, "namespace")
 	}

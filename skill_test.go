@@ -145,6 +145,7 @@ var (
 		"/history":           {"session read"},
 		"/export-history":    {"session read"},
 		"/clear-history":     {"session clear"},
+		"/inspect-session":   {"session inspect"},
 		"/use-namespace":     {"namespace new", "session new"},
 		"/drop-namespace":    {"namespace drop"},
 		"/rename-namespace":  {"namespace rename"},
