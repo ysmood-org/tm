@@ -54,11 +54,11 @@ func erase(m Model, n int) Model {
 	return m
 }
 
-// The word that says where a forwarded port listens has a color of its own,
-// underlined, whether the cursor is on its row or not: in what a session that
-// forwards a port says of itself, in the rows of /forward-port's first step,
-// and where what it forwards is said before it starts. The arrows are drawn as
-// the rest, and a session's name as any other's.
+// The arrow between a forwarded port's two ends has a color of its own, and
+// the word that says where it listens is underlined, whether the cursor is on
+// its row or not: in what a session that forwards a port says of itself, in
+// the rows of /forward-port's first step, and where what it forwards is said
+// before it starts. A session's name is drawn as any other's.
 func TestForwardListenStyle(t *testing.T) {
 	g := got.T(t)
 	th := styles()
@@ -76,19 +76,21 @@ func TestForwardListenStyle(t *testing.T) {
 	m := send(New(api).WithNamespace(nsFar), tea.WindowSizeMsg{Width: 200, Height: 40})
 	v := m.View().Content
 	bold := th.desc.Bold(true) // the cursor is on it
-	g.Has(v, th.listen.Inherit(bold).Render("listen")+bold.Render(" 8080 -> "+nsFar+" 3000"))
+	g.Has(v, th.listen.Inherit(bold).Render("listen")+bold.Render(" 8080 ")+
+		th.arrow.Inherit(bold).Render("->")+bold.Render(" "+nsFar+" 3000"))
 	g.Has(v, th.sel.Render("> a -> b"))
 
 	m = enterFar(m, "/forward-port")
 	v = m.View().Content
-	g.Has(v, th.sel.Render("> here -> "+nsFar))
-	g.Has(v, th.item.Render("here <- "+nsFar))
-	g.Has(v, th.listen.Inherit(th.desc.Bold(true)).Render("listens")+th.desc.Bold(true).Render(" here"))
+	g.Has(v, th.sel.Render("> here ")+th.arrow.Inherit(th.sel).Render("->")+th.sel.Render(" "+nsFar))
+	g.Has(v, th.item.Render("here ")+th.arrow.Inherit(th.item).Render("<-")+th.item.Render(" "+nsFar))
+	g.Has(v, th.listen.Inherit(bold).Render("listens")+bold.Render(" here"))
 	g.Has(v, th.listen.Inherit(th.dim).Render("listens")+th.dim.Render(" on "+nsFar))
 
 	m = send(enterFar(enterFar(m, ""), ""), keyEnterMsg)
 	g.Eq(m.inputPurpose, inputForwardName)
-	g.Has(m.View().Content, th.listen.Inherit(th.desc).Render("listen")+th.desc.Render(" 80 -> "+nsFar+" 80"))
+	g.Has(m.View().Content, th.listen.Inherit(th.desc).Render("listen")+th.desc.Render(" 80 ")+
+		th.arrow.Inherit(th.desc).Render("->")+th.desc.Render(" "+nsFar+" 80"))
 }
 
 // /forward-port is between this machine and another: it is listed once a

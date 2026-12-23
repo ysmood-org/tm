@@ -48,8 +48,8 @@ type forwardTarget struct {
 // points from the one that listens — "here -> devbox", "here <- devbox" — as
 // what a session forwards is written (see forward.Describe), so ">" or "<"
 // typed lists one way alone, whatever the machines are called. Which machine
-// listens is what the row says after, its "listens" drawn as in what a session
-// forwards (see listenSpans).
+// listens is what the row says after. Its arrow and its "listens" are drawn as
+// in what a session forwards (see forwardSpans).
 func (m *Model) showForwardWays() {
 	targets := m.copyTargets()
 	items := make([]pickerItem, 0, 2*len(targets))
@@ -62,7 +62,7 @@ func (m *Model) showForwardWays() {
 			}
 
 			items = append(items, pickerItem{
-				label: label, also: hostOf(n), descListen: true, desc: desc, brief: true,
+				label: label, also: hostOf(n), labelForward: true, descForward: true, desc: desc, brief: true,
 				hint: nsHint(n), mark: markOf(n), markAt: -1,
 				payload: forwardWay{ns: n.ID, remote: remote},
 			})
@@ -73,28 +73,44 @@ func (m *Model) showForwardWays() {
 	m.openPicker(pickForwardWay, "Forward a port:", items)
 }
 
-// listenSpans is text in style, with the word that says where a forwarded
-// port listens — "listen", or "listens" — in a color of its own and underlined,
-// on the row the cursor is on too: that is what tells a session that forwards
-// a port from one that runs a shell, and which machine listens.
-func listenSpans(text string, style lipgloss.Style) []span {
-	const word = "listen"
+// forwardSpans is text in style, with what tells a forwarded port's rows
+// apart drawn its own way, on the row the cursor is on too: the arrow between
+// its two ends in a color of its own, since which way it points is what tells
+// one way from the other, and the word that says where it listens — "listen",
+// or "listens" — underlined, since that is what tells a session that forwards
+// a port from one that runs a shell.
+func forwardSpans(text string, style lipgloss.Style) []span {
+	th := styles()
 
-	at := strings.Index(text, word)
-	if at < 0 {
-		return []span{{text: text, style: style}}
+	var spans []span
+
+	for text != "" {
+		at, word, wordStyle := len(text), "", style
+
+		for _, w := range []struct {
+			text  string
+			style lipgloss.Style
+		}{
+			{"->", th.arrow}, {"<-", th.arrow}, {"listens", th.listen}, {"listen", th.listen},
+		} {
+			if i := strings.Index(text, w.text); i >= 0 && i < at {
+				at, word, wordStyle = i, w.text, w.style
+			}
+		}
+
+		if at > 0 {
+			spans = append(spans, span{text: text[:at], style: style})
+		}
+
+		if word == "" {
+			break
+		}
+
+		spans = append(spans, span{text: word, style: wordStyle.Inherit(style)})
+		text = text[at+len(word):]
 	}
 
-	end := at + len(word)
-	if strings.HasPrefix(text[end:], "s") {
-		end++
-	}
-
-	return []span{
-		{text: text[:at], style: style},
-		{text: text[at:end], style: styles().listen.Inherit(style)},
-		{text: text[end:], style: style},
-	}
+	return spans
 }
 
 // selectForward takes the row picked in one of /forward-port's lists and
@@ -369,7 +385,7 @@ func (m Model) viewForward() string {
 		under = th.dim.Render("to ") + th.desc.Render(m.fwd.Target+" "+reaches) + "\n" +
 			th.dim.Render("8080 for that machine alone, :8080 for every address it has; tcp and udp")
 	case inputForwardName:
-		under = renderSpans(listenSpans(forward.Describe(m.fwd.Forward, m.fwd.label), th.desc))
+		under = renderSpans(forwardSpans(forward.Describe(m.fwd.Forward, m.fwd.label), th.desc))
 	case inputNewSession, inputRenameSession, inputRenameNamespace, inputConnect, inputNameConnected,
 		inputExportName:
 	}

@@ -546,8 +546,9 @@ other. It is listed once a namespace of another machine is connected, and asks, 
   to 3000 of `devbox`, and `listen 8080 <- devbox 3000` listens on 8080 of `devbox` and goes to 3000
   here, the arrow pointing from the machine that listens, as in the first step. An address is
   written as it would be typed: a port alone when it is that machine's loopback address or
-  `localhost`, `*:8080` for every address. Its `listen` is underlined and in a color of its own,
-  as each row's `listens` is in the first step: it is what tells a forwarded port from a shell. It is the one session there that runs on this machine: in
+  `localhost`, `*:8080` for every address. Its arrow is drawn in a color of its own, as in the
+  first step, and its `listen` underlined, as each row's `listens` is there: it is what tells a
+  forwarded port from a shell. It is the one session there that runs on this machine: in
   place of a shell it runs tm itself, as the port's proxy (`tm __proxy`, kept in the session's
   `meta.json`). So a forwarded port is renamed, killed and looked at as any session is, and is
   [restarted](#restarting-sessions) with the others after a reboot. The other machine doesn't
