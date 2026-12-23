@@ -188,7 +188,7 @@ var palette = []paletteCmd{
 	{cmdConnect, "/connect", "", "", "add a namespace another machine shared"},
 	{cmdPassNamespaces, "/pass-namespaces", "", "", "have a machine connect namespaces another has"},
 	{cmdCopy, "/copy", "", "", "copy a file or folder to or from another machine"},
-	{cmdForwardPort, "/forward-port", "", "", "forward a port to or from another machine"},
+	{cmdForwardPort, "/forward-port", "", "", "forward a port between machines"},
 	{cmdStatus, "/status", "", "", "sessions, disk use and the server"},
 	{cmdService, "/service", "", "", "start the server at login"},
 	{cmdStopServer, "/stop-server", "", "", "stop tm's server; sessions keep running"},
