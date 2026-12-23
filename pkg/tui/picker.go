@@ -58,7 +58,10 @@ type pickerItem struct {
 	peer bool
 	// mark is set on a row about a namespace on another machine, whose mark
 	// (see remoteMark) is drawn in a color of its own: the character of the
-	// label at markAt, or — markAt negative — the one the hint starts with.
+	// label at markAt, or — markAt negative — the one of the desc at -markAt-1,
+	// from where on the desc is what is said of the namespace (see nsDesc): for
+	// -1, all of it. A namespace of this machine has no mark, and markAt all the
+	// same, for its keywords (see keywordSpans).
 	mark   remoteMark
 	markAt int
 	// labelForward and descForward are set on a row about a forwarded port,
@@ -181,7 +184,13 @@ func (it pickerItem) rowView(selected bool, w int) []string {
 	// otherwise it stays an even dimmer grey (see theme.key), reading as
 	// secondary to the label.
 	textW := w - len(lead)
-	hint := it.marked(it.hint, -it.markAt-1, th.key, selected)
+
+	hintStyle := th.key
+	if selected {
+		hintStyle = th.sel
+	}
+
+	hint := keywordSpans(it.hint, hintStyle)
 
 	beside := it.hint != "" && textW-lipgloss.Width(it.hint)-1 >= minRowText
 	if beside {
@@ -208,12 +217,7 @@ func (it pickerItem) rowView(selected bool, w int) []string {
 
 		pad := max(0, min(it.labelWidth, textW/2)-lipgloss.Width(it.label))
 		spans = append(spans, span{text: strings.Repeat(" ", pad) + descGap})
-
-		if it.descForward {
-			spans = append(spans, forwardSpans(it.desc, descStyle)...)
-		} else {
-			spans = append(spans, span{text: it.desc, style: descStyle})
-		}
+		spans = append(spans, it.descSpans(descStyle, selected)...)
 	}
 
 	if it.hint != "" && !beside {
@@ -235,7 +239,7 @@ func (it pickerItem) rowView(selected bool, w int) []string {
 // other. A row of the range being selected has its label's colors reversed,
 // and the cursor's glyph then stands apart from it.
 func (it pickerItem) labelSpans(style lipgloss.Style, selected bool, lead string) []span {
-	spans := it.marked(it.label, it.markAt, style, selected)
+	spans := marked(it.label, it.markAt, it.mark, style, selected)
 	if it.labelForward {
 		spans = forwardSpans(it.label, style)
 	}
@@ -258,21 +262,74 @@ func (it pickerItem) labelSpans(style lipgloss.Style, selected bool, lead string
 	}
 }
 
-// marked is text as spans in style, the character at — the row's mark, when
-// it has one and at is within text — in the mark's own color. The focused row
-// is not drawn with it: that one is highlighted whole, in the selection color.
-func (it pickerItem) marked(text string, at int, style lipgloss.Style, selected bool) []span {
-	if selected {
-		return []span{{text: text, style: styles().sel}}
+// descSpans is the row's desc in style, with what tells a forwarded port's
+// apart, and a namespace's mark and keywords, drawn their own way.
+func (it pickerItem) descSpans(style lipgloss.Style, selected bool) []span {
+	desc, ns := it.desc, ""
+	if it.markAt < 0 {
+		desc, ns = it.desc[:-it.markAt-1], it.desc[-it.markAt-1:]
 	}
 
-	if it.mark == markNone || at < 0 || at >= len(text) {
+	var spans []span
+
+	switch {
+	case it.descForward:
+		spans = forwardSpans(desc, style)
+	case desc != "":
+		spans = []span{{text: desc, style: style}}
+	}
+
+	// The mark, which the focused row isn't drawn with (see marked).
+	if it.mark != markNone && ns != "" && !selected {
+		spans = append(spans, span{text: ns[:1], style: it.mark.style()})
+		ns = ns[1:]
+	}
+
+	return append(spans, keywordSpans(ns, style)...)
+}
+
+// keywordSpans is text, what a row or the header says of a namespace or of a
+// session, a comma between one thing and the next, in style, with the keywords
+// among them underlined: that it is the current one, and that it is shared. A
+// word of a hostname or of a state is not one of them.
+func keywordSpans(text string, style lipgloss.Style) []span {
+	const comma = ", "
+
+	var spans []span
+
+	at, from := 0, 0 // where what is said now starts, and what is in no span yet
+
+	for said := range strings.SplitSeq(text, comma) {
+		if said == currentHint || said == sharedNote {
+			if from < at {
+				spans = append(spans, span{text: text[from:at], style: style})
+			}
+
+			spans = append(spans, span{text: said, style: style.Underline(true)})
+			from = at + len(said)
+		}
+
+		at += len(said) + len(comma)
+	}
+
+	if from < len(text) {
+		spans = append(spans, span{text: text[from:], style: style})
+	}
+
+	return spans
+}
+
+// marked is text as spans in style, the character at — mark, when there is one
+// and at is within text — in the mark's own color. The focused row is not drawn
+// with it: that one is highlighted whole.
+func marked(text string, at int, mark remoteMark, style lipgloss.Style, selected bool) []span {
+	if selected || mark == markNone || at < 0 || at >= len(text) {
 		return []span{{text: text, style: style}}
 	}
 
 	return []span{
 		{text: text[:at], style: style},
-		{text: text[at : at+1], style: it.mark.style()},
+		{text: text[at : at+1], style: mark.style()},
 		{text: text[at+1:], style: style},
 	}
 }
@@ -448,6 +505,10 @@ func (it pickerItem) boxed() pickerItem {
 	it.text = it.matchText()
 	it.label = box + it.label
 
+	if it.labelWidth > 0 {
+		it.labelWidth += len(box)
+	}
+
 	if it.markAt >= 0 {
 		it.markAt += len(box)
 	}
@@ -522,23 +583,29 @@ func (p *picker) refresh(items []pickerItem) {
 	p.all = p.withRecency(items)
 	p.refilter()
 
-	rows := p.list.Items()
-	if len(rows) == 0 {
-		return
+	if rows := len(p.list.Items()); rows > 0 && !p.point(key) {
+		p.list.Select(min(cur, rows-1))
+	}
+}
+
+// point puts the cursor on the row with key, reporting whether one is listed.
+func (p *picker) point(key string) bool {
+	if key == "" {
+		return false
 	}
 
-	if key != "" {
-		at := slices.IndexFunc(rows, func(r list.Item) bool {
-			it, ok := r.(listAdapter)
+	at := slices.IndexFunc(p.list.Items(), func(r list.Item) bool {
+		it, ok := r.(listAdapter)
 
-			return ok && it.key == key
-		})
-		if at >= 0 {
-			cur = at
-		}
+		return ok && it.key == key
+	})
+	if at < 0 {
+		return false
 	}
 
-	p.list.Select(min(cur, len(rows)-1))
+	p.list.Select(at)
+
+	return true
 }
 
 // withRecency is items with how recently each was used set.

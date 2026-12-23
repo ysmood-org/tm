@@ -84,8 +84,10 @@ func TestForwardListenStyle(t *testing.T) {
 	v = m.View().Content
 	g.Has(v, th.sel.Render("> "+nsDefault+" ")+th.arrow.Inherit(th.sel).Render("->")+th.sel.Render(" "+nsFar))
 	g.Has(v, th.item.Render(nsFar+" ")+th.arrow.Inherit(th.item).Render("->")+th.item.Render(" "+nsDefault))
-	g.Has(v, th.listen.Inherit(bold).Render("listens")+bold.Render(" on "+nsDefault))
-	g.Has(v, th.listen.Inherit(th.dim).Render("listens")+th.dim.Render(" on "+nsFar))
+	g.Has(v, th.listen.Inherit(bold).Render("listens")+bold.Render(" on "+nsDefault+"  "))
+	g.Has(v, th.listen.Inherit(th.dim).Render("listens")+th.dim.Render(" on "+nsFar+"      "))
+	g.Has(v, th.online.Render("@")+th.dim.Render(" "+devbox+", ")+
+		th.dim.Underline(true).Render(currentHint)) // the row the cursor isn't on
 
 	m = send(enterFar(enterFar(m, ""), ""), keyEnterMsg)
 	g.Eq(m.inputPurpose, inputForwardName)
@@ -120,7 +122,7 @@ func TestForwardPortSteps(t *testing.T) {
 	g.Eq(rows(m), forwardRows)
 	g.Eq(m.pick.input.Prompt, "Forward a port: ")
 	g.Has(ansi.Strip(m.View().Content), nsFar+" -> "+nsDefault+"  listens on "+nsFar)
-	g.False(strings.Contains(m.View().Content, devbox))
+	g.Has(ansi.Strip(m.View().Content), "@ "+devbox)
 
 	// Until the other machine has said what listens on it, a row says it is
 	// asked, which is none to pick.

@@ -48,27 +48,32 @@ func (m *Model) showShare() {
 		items = []pickerItem{
 			{
 				label: "show the address of " + label, text: "show address", key: "share:show",
-				hint: "lets in one more machine", payload: shareShow,
+				desc: "lets in one more machine", brief: true, payload: shareShow,
 			},
 			{
 				label: "rotate the address", text: "rotate address",
-				hint: "shuts out every machine let in", payload: shareRotate,
+				desc: "shuts out every machine let in", brief: true, payload: shareRotate,
 			},
-			{label: "stop sharing " + label, text: "stop sharing", hint: "cuts everyone off", payload: shareStop},
+			{
+				label: "stop sharing " + label, text: "stop sharing",
+				desc: "cuts everyone off", brief: true, payload: shareStop,
+			},
 		}
 	} else {
 		items = []pickerItem{{
-			label: "share " + label, text: "share", key: "share:start", hint: "machines you let in can use its shells",
-			payload: shareStart,
+			label: "share " + label, text: "share", key: "share:start",
+			desc: "machines you let in can use its shells", brief: true, payload: shareStart,
 		}}
 	}
 
+	alignDescs(items)
 	m.openPicker(pickShare, "Share namespace:", items)
 }
 
 // selectShare carries out a row of the /share-namespace chooser. Sharing,
 // showing and rotating show the address on a page of its own (see
-// addressPage), then return to the menu; stopping returns to it at once.
+// addressPage), then return to the chooser, which has the rows of a shared
+// namespace by then; stopping returns to the main menu at once.
 func (m Model) selectShare(a shareAction) (tea.Model, tea.Cmd) {
 	var (
 		addr string
@@ -100,7 +105,7 @@ func (m Model) selectShare(a shareAction) (tea.Model, tea.Cmd) {
 	}
 
 	m.address = addr
-	m.namespaces()
+	m.showShare()
 
 	return m, tea.Exec(m.addressPage(addr), func(err error) tea.Msg { return addressDone{err} })
 }
@@ -108,7 +113,7 @@ func (m Model) selectShare(a shareAction) (tea.Model, tea.Cmd) {
 // addressDone is the address page closing; err is why it couldn't show.
 type addressDone struct{ err error }
 
-// onAddressDone is back on the menu from the address page.
+// onAddressDone is back on the chooser from the address page.
 func (m Model) onAddressDone(msg addressDone) (tea.Model, tea.Cmd) {
 	if msg.err != nil {
 		m.status = "show the address: " + msg.err.Error()
@@ -319,21 +324,28 @@ func (k remoteMark) style() lipgloss.Style {
 // render is the mark in its color.
 func (k remoteMark) render() string { return k.style().Render(k.glyph()) }
 
-// nsHint is what a namespace's row in the lists says beside its name: the mark
-// of a remote one (see remoteMark), or that a local one is shared, and how it
-// is doing. It leaves out the hostname of the machine a remote one lives on:
-// the machine is called by the namespace's name, which the user can change,
-// and /status says the hostname. more is what else the row says, last.
-func nsHint(n proto.Namespace, more ...string) string {
+// nsDesc is what a namespace's row says after its name, the same in every
+// list: for a remote one its mark (see remoteMark) and the hostname of the
+// machine it lives on, "@ devbox", which its name, being the user's to change,
+// may not tell; that a local one is shared; how it is doing; and whether the
+// menu is in it.
+func (m *Model) nsDesc(n proto.Namespace) string {
+	parts := hostOf(n)
+
 	if note := nsNote(n); note != "" {
-		more = append([]string{note}, more...)
+		parts = append(parts, note)
 	}
 
-	return strings.TrimSpace(markOf(n).glyph() + " " + strings.Join(more, ", "))
+	if n.ID == m.ns {
+		parts = append(parts, currentHint)
+	}
+
+	return strings.TrimSpace(markOf(n).glyph() + " " + strings.Join(parts, ", "))
 }
 
-// hostOf is the hostname of the machine a remote namespace lives on, for a query
-// to find its row by (see pickerItem.also), or none for a local one.
+// hostOf is the hostname of the machine a remote namespace lives on, for its row
+// to show (see nsDesc) and a query to find it by (see pickerItem.also), or
+// none for a local one.
 func hostOf(n proto.Namespace) []string {
 	if n.Remote == nil || n.Remote.Host == "" {
 		return nil
@@ -342,13 +354,16 @@ func hostOf(n proto.Namespace) []string {
 	return []string{n.Remote.Host}
 }
 
+// sharedNote says that a namespace of this machine is shared.
+const sharedNote = "shared"
+
 // nsNote is what the header says after a namespace's name: that a local one is
 // shared, and how it is doing.
 func nsNote(n proto.Namespace) string {
 	var parts []string
 
 	if n.Shared && !n.IsRemote() {
-		parts = append(parts, "shared")
+		parts = append(parts, sharedNote)
 	}
 
 	// One that isn't connected because nothing needs it has nothing to say:

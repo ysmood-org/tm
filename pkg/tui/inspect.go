@@ -16,7 +16,8 @@ import (
 // shared, and its sessions. The namespace is picked from a list, which stays
 // open, its header saying so, while the server is asked — in the background,
 // since one of another machine may have to be connected first. Esc leaves the
-// list, and what is learned after that is dropped.
+// list, and what is learned after that is dropped. Ctrl-I in /use-namespace's
+// list does the same from there. Leaving the page goes back to the list.
 
 // The rows the pages about a namespace, a session and tm as a whole share.
 const (
@@ -52,7 +53,8 @@ func (m Model) inspectNamespace(p nsPayload) (tea.Model, tea.Cmd) {
 // onInspected pages what was learned of the namespace picked last, while the
 // list it was picked from is still open.
 func (m Model) onInspected(msg inspected) (tea.Model, tea.Cmd) {
-	if m.mode != modePick || m.pickFor != pickInspectNamespace || m.inspecting != msg.id {
+	listed := m.pickFor == pickInspectNamespace || m.pickFor == pickUseNamespace
+	if m.mode != modePick || !listed || m.inspecting != msg.id {
 		return m, nil
 	}
 
@@ -66,7 +68,7 @@ func (m Model) onInspected(msg inspected) (tea.Model, tea.Cmd) {
 
 	m.namespaces() // it may be called something else since the list opened
 
-	return m.page(m.viewInspection(msg.ns, time.Now()))
+	return m.page(m.viewInspection(msg.ns, time.Now()), List{pick: m.pickFor, key: nsKey(msg.id)})
 }
 
 // NamespacePage is the page /inspect-namespace shows, for a command that
@@ -203,7 +205,8 @@ func ago(t, now time.Time) string {
 }
 
 // /inspect-session pages how one session is doing, picked from the sessions
-// of the namespace the menu is in, as /history's is.
+// of the namespace the menu is in, as /history's is, or with Ctrl-I on the main
+// menu. Leaving the page goes back to where it was picked.
 
 // inspectSession pages how the session picked is doing.
 func (m Model) inspectSession(p sessPayload) (tea.Model, tea.Cmd) {
@@ -214,7 +217,7 @@ func (m Model) inspectSession(p sessPayload) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	return m.page(m.viewSessionInspection(s, time.Now()))
+	return m.page(m.viewSessionInspection(s, time.Now()), List{pick: m.pickFor, key: sessionKey(p.id)})
 }
 
 // SessionPage is the page /inspect-session shows, for a command that prints

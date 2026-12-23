@@ -48,12 +48,19 @@ type forwardTarget struct {
 // port to which machine. A row has the two machines, each by its name, around
 // an arrow that points from the one that listens — "laptop -> devbox",
 // "devbox -> laptop" — as what a session forwards is written (see
-// forward.Describe). Which machine listens is what the row says after. Its
-// arrow and its "listens" are drawn as in what a session forwards (see
-// forwardSpans).
+// forward.Describe). Which machine listens is what the row says after, then,
+// in a column of its own, what every list says of the other machine's
+// namespace (see nsDesc). Its arrow and its "listens" are drawn as in what a
+// session forwards (see forwardSpans).
 func (m *Model) showForwardWays() {
 	targets := m.copyTargets()
 	items := make([]pickerItem, 0, 2*len(targets))
+
+	// The widest name of a machine that can listen, which each is padded to.
+	names := lipgloss.Width(m.thisMachine())
+	for _, n := range targets {
+		names = max(names, lipgloss.Width(m.nsLabel(n.ID)))
+	}
 
 	for _, n := range targets {
 		for _, remote := range []bool{false, true} {
@@ -62,11 +69,12 @@ func (m *Model) showForwardWays() {
 				listens, reaches = reaches, listens
 			}
 
-			label, desc := listens+" -> "+reaches, "listens on "+listens
+			label := listens + " -> " + reaches
+			desc := "listens on " + listens + strings.Repeat(" ", names-lipgloss.Width(listens)) + descGap
 
 			items = append(items, pickerItem{
-				label: label, also: hostOf(n), labelForward: true, descForward: true, desc: desc, brief: true,
-				hint: nsHint(n), mark: markOf(n), markAt: -1,
+				label: label, also: hostOf(n), labelForward: true, descForward: true, brief: true,
+				desc: desc + m.nsDesc(n), mark: markOf(n), markAt: -len(desc) - 1,
 				payload: forwardWay{ns: n.ID, remote: remote},
 			})
 		}

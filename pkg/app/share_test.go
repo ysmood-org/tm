@@ -101,7 +101,11 @@ func TestShareNamespace(t *testing.T) {
 	page := tm.since(mark)
 
 	mark = tm.mark()
-	tm.write(keyEnter) // back to the menu
+	tm.write(keyEnter) // back to the list, which has what a shared namespace is offered
+	tm.mustFrom(mark, "rotate the address")
+
+	mark = tm.mark()
+	tm.write(keyEsc)
 	tm.mustFrom(mark, "base")
 
 	addr, err := e.client().ShareNamespace(e.ns) // the same address, shown again

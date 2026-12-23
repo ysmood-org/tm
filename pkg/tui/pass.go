@@ -200,22 +200,23 @@ func (m *Model) showPassTo() {
 	for _, i := range order {
 		mc := w.Machines[i]
 
-		// Its label is what it is called; its hostname is left out (see nsHint).
+		// As a namespace's row has it (see nsDesc).
 		mark := markOnline
-		hint := mark.glyph()
+		desc := mark.glyph() + " " + mc.Host
 
 		switch {
 		case i == 0:
-			hint, mark = "this machine", markNone
+			desc, mark = "this machine", markNone
 		case mc.Far != "":
-			hint += " through " + mc.Far
+			desc += ", through " + mc.Far
 		}
 
 		items = append(items, pickerItem{
-			label: mc.Label, also: []string{mc.Host}, hint: hint, mark: mark, markAt: -1, payload: i,
+			label: mc.Label, also: []string{mc.Host}, desc: desc, mark: mark, markAt: -1, payload: i,
 		})
 	}
 
+	alignDescs(items)
 	m.openPicker(pickPassTo, "Pass namespaces to:", items)
 }
 
@@ -266,14 +267,14 @@ func (m *Model) showPassNamespaces(dest client.ReachMachine) {
 		item := pickerItem{label: name, text: name, also: hostOf(n), payload: i, checked: !src.Local && !src.Offline}
 
 		if src.Local {
-			item.hint = "this machine's, to be shared"
+			item.desc = "this machine's, to be shared"
 		} else {
 			// How the machine that has it reaches it matters only when it can't.
 			if n.State = ""; src.Offline {
 				n.State = proto.StateOffline
 			}
 
-			item.hint, item.mark, item.markAt = nsHint(n), markOf(n), -1
+			item.desc, item.mark, item.markAt = m.nsDesc(n), markOf(n), -1
 		}
 
 		items = append(items, item)
@@ -287,6 +288,7 @@ func (m *Model) showPassNamespaces(dest client.ReachMachine) {
 		return
 	}
 
+	alignDescs(items)
 	m.openPicker(pickPassNamespaces, "Pass to "+dest.Label+":", items)
 	m.pick.setMulti()
 	m.status = m.pick.multiHint()

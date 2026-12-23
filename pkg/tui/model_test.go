@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/ysmood-org/tm/pkg/config"
 	"github.com/ysmood-org/tm/pkg/proto"
@@ -928,7 +929,9 @@ func TestModelHistory(t *testing.T) {
 	// It quits with the pick recorded; app.Run pages h1's log after teardown.
 	g.True(m.quit)
 	g.NotNil(cmd)
-	g.Eq(m.Result(), Result{Action: ActionHistory, NS: nsDefault, ID: "h1"})
+	g.Eq(m.Result(), Result{
+		Action: ActionHistory, NS: nsDefault, ID: "h1", Back: List{pick: pickHistory, key: sessionKey("h1")},
+	})
 }
 
 // The history chooser keeps the session this tm is running inside, marked
@@ -1374,7 +1377,7 @@ func TestModelShareNamespace(t *testing.T) {
 	g.Eq(m.address, "the-address")
 	g.NotNil(cmd) // the address page, run with the terminal to itself
 	g.Eq(m.mode, modePick)
-	g.Eq(m.pickFor, pickMenu) // where it returns to
+	g.Eq(m.pickFor, pickShare) // where it returns to
 
 	// The page shows the address alone on its line, to copy as it is, in the
 	// alternate screen; any key closes it.
@@ -1760,12 +1763,108 @@ func TestModelRowsMarkRemoteNamespace(t *testing.T) {
 	m.pick.refresh(m.menuItems())
 	g.Has(m.View().Content, th.item.Render("zed  (")+th.dim.Render("x")+th.item.Render(" far)"))
 
-	// The chooser: the mark is at the row's right, without the hostname of the
-	// machine, which is called by the namespace's name.
+	// The choosers: the mark is after the name, in a column of its own as the
+	// main menu's descriptions are, and the hostname of the machine after it.
 	m = send(m, ctrlKey('g'))
-	g.Regex(`(?m)^  far +@$`, ansi.Strip(m.View().Content))
+	g.Regex(`(?m)^  far {13}  @ `+devbox+`$`, ansi.Strip(m.View().Content)) // as wide as "* (all sessions)"
 	g.Has(m.View().Content, th.online.Render("@"))
-	g.False(strings.Contains(m.View().Content, devbox))
+}
+
+// Every list says the same of a namespace: the machine it is on, how it is
+// doing, and whether the menu is in it.
+func TestModelNamespaceRowsSayTheSame(t *testing.T) {
+	g := got.T(t)
+
+	m := New(farAPI(g, t)).WithNamespace(nsFar)
+
+	// said is what the rows about nsFar say of it in the list open now.
+	said := func() []string {
+		var out []string
+
+		for _, it := range m.pick.all {
+			if strings.Contains(it.label, nsFar) {
+				out = append(out, it.desc[max(0, -it.markAt-1):])
+			}
+		}
+
+		return out
+	}
+
+	const want = "@ " + devbox + ", " + currentHint
+
+	for _, p := range []pickPurpose{pickUseNamespace, pickDropNamespace, pickRenameNamespace, pickInspectNamespace} {
+		m.showNamespaces(p)
+		g.Desc("%s", chooserPrompts[p]).Eq(said(), []string{want})
+	}
+
+	m.showCopyWays()
+	g.Eq(said(), []string{want, want})
+
+	m.showForwardWays()
+	g.Eq(said(), []string{want, want})
+}
+
+// The words that say a namespace is the current one, or shared, are underlined
+// wherever they are said — in the lists, in the header, and for the current
+// session too — on the row the cursor is on as well. The same word in a hostname
+// or a name is not.
+func TestModelKeywordsUnderlined(t *testing.T) {
+	g := got.T(t)
+	th := styles()
+
+	st := newStore(g, t)
+	g.E(st.SaveNamespace(store.Namespace{ID: nsWork, Name: nsWork, Shared: true}))
+	g.E(st.SaveNamespace(store.Namespace{ID: nsFar, Name: sharedNote, Remote: &store.Remote{Host: currentHint}}))
+	g.E(st.SaveSession(store.Session{ID: curID, Name: curName, Namespace: nsWork}))
+
+	m := send(New(newAPI(st)).WithNamespace(nsWork).WithCurrentSession(nsWork, curID, curName), wide)
+	g.Has(m.View().Content, th.dim.Render(" (")+th.dim.Underline(true).Render(sharedNote)+th.dim.Render(")"))
+
+	said := func(style lipgloss.Style) string {
+		return style.Underline(true).Render(sharedNote) + style.Render(", ") + style.Underline(true).Render(currentHint)
+	}
+
+	m.showNamespaces(pickUseNamespace)
+	v := m.View().Content
+	g.Has(v, said(th.desc))
+	g.Has(v, th.item.Render(sharedNote))
+	g.Has(v, th.online.Render("@")+th.desc.Render(" "+currentHint))
+	g.Has(typeStr(m, nsWork).View().Content, said(th.desc.Bold(true)))
+
+	g.True(m.showSessions(pickHistory))
+	g.Has(m.View().Content, th.sel.Underline(true).Render(currentHint))
+}
+
+// What a list says of the namespaces is in one column, after the widest of what
+// comes before it, as the main menu's descriptions are.
+func TestModelNamespaceRowsAligned(t *testing.T) {
+	g := got.T(t)
+
+	const long = "a-longer-name"
+
+	st := newStore(g, t)
+	for _, name := range []string{nsFar, long} {
+		g.E(st.SaveNamespace(store.Namespace{ID: name, Name: name, Remote: &store.Remote{Host: devbox}}))
+	}
+
+	m := send(New(newAPI(st)), wide)
+
+	for what, show := range map[string]func(){
+		"use": func() { m.showNamespaces(pickUseNamespace) }, "drop": func() { m.showNamespaces(pickDropNamespace) },
+		"copy": m.showCopyWays, "forward": m.showForwardWays,
+	} {
+		show()
+
+		at := map[int]int{} // how many rows have the mark in each column
+
+		for ln := range strings.SplitSeq(ansi.Strip(m.View().Content), "\n") {
+			if i := strings.Index(ln, "@ "+devbox); i >= 0 {
+				at[i]++
+			}
+		}
+
+		g.Desc("%s: %v", what, at).Len(at, 1)
+	}
 }
 
 // A query that starts with "/" — what every command does — lists only the
@@ -1841,9 +1940,13 @@ func TestModelWatchesNamespace(t *testing.T) {
 
 	idle := proto.Namespace{ID: nsFar, Name: nsFar, State: proto.StateIdle, Remote: &proto.Remote{Host: devbox}}
 	g.Eq(markOf(idle), markConnecting)
-	g.Eq(nsHint(idle), "@")
-	g.Eq(nsHint(idle, currentHint), "@ "+currentHint)
+	g.Eq(m.nsDesc(idle), "@ "+devbox)
 
 	idle.State = proto.StateOffline
-	g.Eq(nsHint(idle, currentHint), "x offline, "+currentHint)
+	g.Eq(m.nsDesc(idle), "x "+devbox+", offline")
+
+	m = m.WithNamespace(nsFar)
+	g.Eq(m.nsDesc(idle), "x "+devbox+", offline, "+currentHint)
+	g.Eq(m.nsDesc(proto.Namespace{ID: nsWork}), "")
+	g.Eq(m.nsDesc(proto.Namespace{ID: nsWork, Shared: true}), "shared")
 }

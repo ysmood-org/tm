@@ -70,12 +70,13 @@ func (m *Model) showCopyWays() {
 			}
 
 			items = append(items, pickerItem{
-				label: label, also: hostOf(n), hint: nsHint(n), mark: markOf(n), markAt: -1,
+				label: label, also: hostOf(n), desc: m.nsDesc(n), mark: markOf(n), markAt: -1,
 				payload: copyWay{ns: n.ID, upload: upload},
 			})
 		}
 	}
 
+	alignDescs(items)
 	m.openPicker(pickCopyWay, "Copy:", items)
 }
 

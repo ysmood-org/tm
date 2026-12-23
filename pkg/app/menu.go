@@ -162,6 +162,7 @@ func menuLoop(api client.API, host menuState, firstNS, firstID string) error {
 
 		res := menu.Result()
 		ns = menu.Namespace()
+		cur.back = tui.List{}
 
 		// Bubble Tea leaves the cursor where its picker began, under the notices.
 		notices := menu.Notices()
@@ -247,38 +248,44 @@ func menuAction(api client.API, res tui.Result, cur menuState) (next menuState, 
 		}
 
 		return cur, true, true
-	case tui.ActionHistory:
-		// /history pages a session's log in less, then reopens the menu with the
-		// same framing (the session this menu sits over is untouched).
-		cur.status = viewSessionHistory(api, res.NS, res.ID)
+	}
 
-		return cur, true, false
+	next, handled = borrowTerminal(api, res, cur, cur.curID)
+
+	return next, handled, false
+}
+
+// borrowTerminal carries out the menu results that take the terminal from the
+// menu for a while and then give it back, reporting whether res is one. It
+// returns the framing the menu reopens with: cur, in the list it left off in.
+// over is the session whose screen is up around the menu, if any.
+func borrowTerminal(api client.API, res tui.Result, cur menuState, over string) (next menuState, handled bool) {
+	switch res.Action {
+	case tui.ActionHistory:
+		// /history pages a session's log in less.
+		cur.status = viewSessionHistory(api, res.NS, res.ID)
 	case tui.ActionPage:
-		// /help and /status page what they show in less the same way.
+		// /help, /status and the inspections page what they show the same way.
 		if err := page(strings.NewReader(res.Page)); err != nil {
 			cur.status = "failed to open the pager: " + err.Error()
 		}
-
-		return cur, true, false
 	case tui.ActionCopy:
-		// /copy copies with the menu out of the way, then reopens it with the
-		// same framing; what came of it stays in the scrollback.
-		copyItem(api, res.Copy, cur.curID)
-
-		return cur, true, false
+		// /copy copies with the menu out of the way; what came of it stays in
+		// the scrollback.
+		copyItem(api, res.Copy, over)
 	case tui.ActionExport:
 		// /export-history writes its file the same way.
-		exportHistory(api, res.Export, cur.curID)
-
-		return cur, true, false
+		exportHistory(api, res.Export, over)
 	case tui.ActionServiceInstall:
-		// /service install asks on the terminal, then reopens the menu.
-		cur.status = installService(cur.curID)
-
-		return cur, true, false
+		// /service install asks on the terminal.
+		cur.status = installService(over)
+	default:
+		return cur, false
 	}
 
-	return cur, false, false
+	cur.back = res.Back
+
+	return cur, true
 }
 
 // relayTo runs the relay on session targetNS/targetID, moving to it from cur
@@ -323,13 +330,15 @@ func backToHost(cur, host menuState) {
 }
 
 // menuState is the framing the menu loop reopens with after a relay run: the
-// session the menu sits over (empty at the top level) and a status note.
+// session the menu sits over (empty at the top level), a status note, and the
+// list it opens in (see tui.Result.Back).
 type menuState struct {
 	curNS   string
 	curID   string
 	curName string
 	curAlt  bool
 	status  string
+	back    tui.List
 }
 
 // afterRelay folds a relay run's outcome into the menu's next framing; done
@@ -742,12 +751,10 @@ func runInSession(api *client.Client, host string) error {
 	// is framed in anyway; it matters only when the session is gone.
 	ns, status := startNamespace(api)
 
-	menu, err := showMenu(api, status, ns, cur)
+	res, err := inSessionMenu(api, status, ns, cur)
 	if err != nil {
 		return err
 	}
-
-	res := menu.Result()
 
 	if res.Action == tui.ActionSwitch {
 		// Hand the relay to the target. Non-fatal — if the current session's worker
@@ -775,36 +782,34 @@ func runInSession(api *client.Client, host string) error {
 	}
 
 	if res.Action == tui.ActionUpgraded {
-		// This inner tm runs once and returns: the next one is the new version.
+		// This inner tm returns to the shell: the next one is the new version.
 		_, _ = os.Stdout.Write(attach.UpgradedNotice(res.Version))
 	}
-
-	inSessionAction(api, res)
 
 	return nil
 }
 
-// inSessionAction carries out, for runInSession, what takes the terminal from
-// the menu, then drops back to the shell this inner tm was launched from (its
-// menu runs once and returns). This tm is a command run in the session's shell:
-// what it says is some of its output, as at the top level.
-func inSessionAction(api *client.Client, res tui.Result) {
-	switch res.Action {
-	case tui.ActionHistory:
-		// Page the chosen session's log in less.
-		if herr := viewHistory(api, res.NS, res.ID); herr != nil {
-			fmt.Fprintln(os.Stderr, "tm: view history:", herr)
+// inSessionMenu runs runInSession's menu until it resolves to something that
+// ends this inner tm, which it returns. What only takes the terminal for a while
+// is carried out here, and the menu reopened, as at the top level. This tm is a
+// command run in the session's shell: what it says is some of its output, so
+// there is no session's screen to spare around the menu.
+func inSessionMenu(api client.API, status, ns string, cur menuState) (tui.Result, error) {
+	for {
+		menu, err := showMenu(api, status, ns, cur)
+		if err != nil {
+			return tui.Result{}, err
 		}
-	case tui.ActionPage:
-		if perr := page(strings.NewReader(res.Page)); perr != nil {
-			fmt.Fprintln(os.Stderr, "tm: open the pager:", perr)
+
+		res := menu.Result()
+
+		next, reopen := borrowTerminal(api, res, cur, "")
+		if !reopen {
+			return res, nil
 		}
-	case tui.ActionCopy:
-		copyItem(api, res.Copy, "")
-	case tui.ActionExport:
-		exportHistory(api, res.Export, "")
-	case tui.ActionServiceInstall:
-		installService("")
+
+		cur, ns = next, menu.Namespace()
+		status, cur.status = cur.status, ""
 	}
 }
 
@@ -856,6 +861,8 @@ func showMenu(api client.API, status, ns string, cur menuState) (tui.Model, erro
 	if cur.curID != "" {
 		m = m.WithCurrentSession(cur.curNS, cur.curID, cur.curName)
 	}
+
+	m = m.WithList(cur.back)
 
 	if status != "" {
 		m = m.WithStatus(status)

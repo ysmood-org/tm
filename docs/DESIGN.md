@@ -172,7 +172,7 @@ what the system has:
   ask on, it says to run it instead; `tm service` says when lingering is off. The menu's
   `/service` install asks the same: it steps aside for the install to ask on the terminal, as
   `tm service install` does — over a session, on the alternate screen, which leaves the session's
-  screen as it was — then reopens. Ctrl-C at the question stops the install.
+  screen as it was — then reopens in `/service`'s list. Ctrl-C at the question stops the install.
 - A shell `su` or `sudo` started as another user is no login session: that user may have no
   systemd running at all, and the shell keeps `$XDG_RUNTIME_DIR` from the user who ran `su`, whose
   systemd refuses anyone else. `tm` reaches the user's own systemd in `/run/user/<uid>` whatever
@@ -195,11 +195,18 @@ what the system has:
   command that asks a step at a time that is the step before, opened as the command first opened
   it — `/rename-session`'s name goes back to its sessions, `/copy`'s destination to what is
   copied; from a command's first step it is the main menu.
+- Leaving what a row of a list showed — a page in `less`, the address `/share-namespace` shows, the
+  screen that says what a `/service` action did — goes back to that list too: `/inspect-session`'s
+  page to its sessions, Ctrl-I's to the list it was pressed in, with the cursor on the session or
+  the namespace the page was about. A command that did what it was run for, such as a rename or a
+  copy, goes on to the main menu. It is the same in a `tm` run inside a session, which returns to its
+  shell only once its menu is left.
 - Two keys on the main menu act on the session the cursor is on: Ctrl-R renames it, going straight
   to the name, with esc from there back to the main menu, and Ctrl-I pages how it is doing. On a
   command they do nothing. Most terminals send Ctrl-I as Tab, so Tab does the same there. The
   session the menu is open over isn't listed, so `/rename-session` and `/inspect-session` are what
-  act on that one.
+  act on that one. In the list of `/use-namespace`, Ctrl-I, or Tab, pages how the namespace the
+  cursor is on is doing, as `/inspect-namespace` does.
 - `tm` run inside a session opens its menu inline there, framed in that session. While it runs,
   `Ctrl-\` is its: the key goes to the innermost tm, so it closes that menu rather than opening the
   outer one.
@@ -213,8 +220,8 @@ what the system has:
   never come first: `/exit`, `/detach-session`, `/stop-server`, rotating or no longer sharing an
   address, and uninstalling the service.
 - What is typed is matched with a row's name first; after those come the rows it matches by
-  something else: a session's directory, as its row shows it, and the hostname of the machine a
-  namespace is on, though its row doesn't show it. In the `*` view a session is found by its
+  something else: a session's directory, and the hostname of the machine a namespace is on, both as
+  the row shows them. In the `*` view a session is found by its
   namespace's name and host too.
 - A list that selects several rows rather than one draws each after a box, `[x]` or `[ ]`. Space
   selects or deselects the row the cursor is on, instead of going into the filter; typing filters
@@ -237,8 +244,8 @@ what the system has:
   it stays in your scrollback.
 - The menu renders inline, not on the alternate screen. Output that grows with its content —
   `/help`, `/status`, `/inspect-namespace`, `/inspect-session`, `/history` — opens in `less` instead, so a long page
-  scrolls rather than running off the top of a short terminal; quitting it (`q`) returns to the
-  menu.
+  scrolls rather than running off the top of a short terminal; quitting it (`q`) goes back to the
+  list it was opened from.
 - Pasting works in the filter and in every prompt, with the line breaks a copy picked up dropped:
   your terminal's paste (`Cmd-V` on macOS, `Ctrl-Shift-V` on Linux, `Ctrl-V` in Windows Terminal),
   or `Ctrl-V` where the terminal leaves it to tm, which reads the clipboard of the machine tm runs
@@ -419,12 +426,15 @@ breaks a copy picked up are ignored).
 
 ### The connecting side
 
-A connected namespace is listed in `/use-namespace` with an `@` beside its name, and its address is
-kept, in a file only you can read, until you drop it. The `@` is green while the machine it lives on
-is connected, dim while it isn't — nothing needs it, or the connection is coming up — and a dim `x`
-stands in its place while it can't be reached; a namespace's name in the header, and in the `*`
-view, is marked the same way. The menu's lists call that machine by the namespace's name, which
-`/rename-namespace` changes, never by its hostname: `/status` and `/inspect-namespace` say that.
+A connected namespace is listed with an `@` and the hostname of the machine it lives on beside its
+name — `@ devbox` — and its address is kept, in a file only you can read, until you drop it. The `@`
+is green while that machine is connected, dim while it isn't — nothing needs it, or the connection
+is coming up — and a dim `x` stands in its place while it can't be reached; a namespace's name in
+the header, and in the `*` view, is marked the same way. Every list says the same of a namespace,
+that of `/use-namespace` as those of `/copy` or `/pass-namespaces`: its name, which
+`/rename-namespace` changes and which may not tell the machine, then the hostname, how it is doing,
+and whether the menu is in it, in a column after the names, where the main menu has its descriptions.
+The words `current` and `shared` are underlined there, as in the header and the lists of sessions.
 
 - Once a namespace is added, `/connect` asks what to call it, with the name it has filled in: enter
   keeps it. A namespace has one name, so a new one is asked of the machine it lives on, as

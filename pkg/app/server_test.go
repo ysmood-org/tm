@@ -266,7 +266,11 @@ func TestMenuServiceStatus(t *testing.T) {
 	e.Has(screen.visible(), "server   running, started by tm")
 
 	mark = tm.mark()
-	tm.write(keyEnter) // any key goes back
+	tm.write(keyEnter) // any key goes back to the list
+	tm.mustFrom(mark, "uninstall")
+
+	mark = tm.mark()
+	tm.write(keyEsc)
 	tm.mustFrom(mark, menuRow)
 
 	tm.write(keyCtrlC)

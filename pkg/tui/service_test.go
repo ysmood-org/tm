@@ -83,7 +83,8 @@ func TestModelService(t *testing.T) {
 
 	m = send(m, keyEnterMsg) // any key goes back
 	g.Eq(m.mode, modePick)
-	g.Eq(m.pickFor, pickMenu)
+	g.Eq(m.pickFor, pickService)
+	g.Eq(send(m, keyEscMsg).pickFor, pickMenu)
 
 	m = openService(t, svc)
 	m = pickedService(g, send(m, keyDownMsg)) // install
@@ -151,6 +152,7 @@ func TestModelServiceInstallAsks(t *testing.T) {
 
 	g.True(m.quit)
 	g.Eq(m.Result().Action, ActionServiceInstall)
+	g.Eq(openService(t, svc).WithList(m.Result().Back).pickFor, pickService)
 	g.Len(svc.ran, 1)
 	g.NotNil(cmd)
 }

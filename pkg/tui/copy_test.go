@@ -64,7 +64,7 @@ func TestCopyUpload(t *testing.T) {
 	m = enterFar(m, "/copy")
 	g.Eq(rows(m), []string{"to " + nsFar, "from " + nsFar})
 	g.Eq(m.pick.input.Prompt, "Copy: ")
-	g.False(strings.Contains(m.View().Content, devbox))
+	g.Has(ansi.Strip(m.View().Content), "@ "+devbox)
 
 	m = sendFar(m, keyEnterMsg)
 	g.Eq(m.pick.input.Prompt, "Copy from here: ")

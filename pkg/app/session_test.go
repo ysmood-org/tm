@@ -174,9 +174,7 @@ func TestHistoryShowsScreen(t *testing.T) {
 	tm.write(keyEnter) // pick the session -> less opens on its history
 	tm.mustFrom(pager, "ON-SCREEN-2")
 
-	menu := tm.mark()
-	tm.write("q") // quit less, back to the menu
-	tm.mustFrom(menu, renameRow)
+	tm.quitPage("Show history of: ") // back to the list of sessions, then to the menu
 	tm.write(keyEsc)
 	tm.waitExit()
 }

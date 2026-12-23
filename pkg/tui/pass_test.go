@@ -178,13 +178,9 @@ func TestPassWalk(t *testing.T) {
 
 	view = ansi.Strip(m.View().Content)
 	g.Has(view, "this machine")
-	g.Has(view, "@ through "+nsFar)
-	g.Has(view, "@ through "+nsFar+" > "+nsYard)
-
-	// Each machine is called by the namespace's name, never its hostname.
-	for _, host := range []string{devbox, hostY, hostQ} {
-		g.False(strings.Contains(view, host))
-	}
+	g.Has(view, "@ "+devbox)
+	g.Has(view, "@ "+hostY+", through "+nsFar)
+	g.Has(view, "@ "+hostQ+", through "+nsFar+" > "+nsYard)
 }
 
 // Namespaces of one name found on different machines, and the machines called
@@ -207,7 +203,7 @@ func TestPassSameNames(t *testing.T) {
 
 	first, second := nsYard+" (yard)", nsYard+" (beef)"
 	g.Eq(rows(m), []string{nsDefault, nsFar, first, second})
-	g.Has(ansi.Strip(m.View().Content), "@ through "+nsFar+" > "+first)
+	g.Has(ansi.Strip(m.View().Content), "@ "+hostQ+", through "+nsFar+" > "+first)
 
 	m = send(m, keyEnterMsg)
 	g.Eq(m.pick.input.Prompt, "Pass to "+nsDefault+": ")
@@ -290,9 +286,8 @@ func TestPassToThisMachine(t *testing.T) {
 	g.Eq(rows(m), []string{on(nsYard), off(nsVault), on(nsQuay)})
 
 	view := ansi.Strip(m.View().Content)
-	g.Has(view, "x offline")
-	g.False(strings.Contains(view, hostY))
-	g.False(strings.Contains(view, hostV))
+	g.Has(view, "@ "+hostY)
+	g.Has(view, "x "+hostV+", offline")
 
 	next, cmd := m.Update(keyEnterMsg)
 	m = next.(Model)

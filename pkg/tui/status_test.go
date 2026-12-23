@@ -7,6 +7,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/ysmood-org/tm/pkg/proto"
 	"github.com/ysmood-org/tm/pkg/store"
@@ -100,7 +101,7 @@ func TestModelStatusPage(t *testing.T) {
 	cur := rowOf(g, v, curName)
 	g.Has(cur, "111")
 	g.Has(cur, "1h 30m")
-	g.Has(cur, currentHint)
+	g.Has(cur, lipgloss.NewStyle().Underline(true).Render(currentHint))
 
 	g.True(!strings.Contains(v, sessAPI))         // another namespace's session
 	g.False(strings.Contains(v, "press any key")) // less is quit with q

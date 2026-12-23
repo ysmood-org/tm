@@ -14,7 +14,8 @@ import (
 
 // /inspect-namespace pages how a namespace of another machine is doing, which
 // is connected for it, and its session there. On a terminal shorter than the
-// page the rest is a scroll away. Quitting less returns to the menu.
+// page the rest is a scroll away. Quitting less returns to the list the
+// namespace was picked from.
 func TestInspectNamespacePage(t *testing.T) {
 	a, b, addr := sharedPair(t)
 	a.E(a.client().RenameNamespace(a.ns, lab))
@@ -41,12 +42,62 @@ func TestInspectNamespacePage(t *testing.T) {
 	tm.write("G") // less: to the end
 	tm.mustFrom(mark, "aaa")
 
-	mark = tm.mark()
-	tm.write("q")
-	tm.mustFrom(mark, menuRow)
-
+	tm.quitPage("Inspect namespace: ")
 	tm.write(keyEsc)
 	tm.waitExit()
+}
+
+// Ctrl-I, the byte of Tab, in /use-namespace's list pages how the namespace the
+// cursor is on is doing, and quitting less goes back to that list: from a tm
+// run in a plain shell, and from one run inside a session.
+func TestInspectHighlightedNamespaceKey(t *testing.T) {
+	e := setupTM(t)
+	e.env = append(e.env, pagerEnv)
+	e.spawn("aaa")
+
+	_, err := e.client().CreateNamespace(lab)
+	e.E(err)
+
+	const list = "Use namespace: "
+
+	inspect := func(tm *term) {
+		tm.Helper()
+
+		mark := tm.mark()
+		tm.write(keyCtrlG)
+		tm.mustFrom(mark, list)
+
+		mark = tm.mark()
+		tm.write(lab + "\t")
+		tm.mustFrom(mark, "tm - namespace")
+		tm.mustFrom(mark, "disk usage")
+
+		tm.quitPage(list)
+	}
+
+	tm := e.start()
+	tm.must(menuRow)
+	inspect(tm)
+
+	tm.enter("aaa")
+	tm.innerTM()
+	inspect(tm)
+}
+
+// quitPage quits less, which goes back to the list that asks prompt, then goes
+// back from there to the main menu.
+func (tm *term) quitPage(prompt string) {
+	tm.Helper()
+
+	mark := tm.mark()
+	tm.write("q")
+	tm.mustFrom(mark, prompt)
+	tm.quiet()
+
+	mark = tm.mark()
+	tm.write(keyEsc)
+	tm.mustFrom(mark, menuRow)
+	tm.quiet()
 }
 
 // `tm namespace inspect` prints what /inspect-namespace pages, or JSON for a
@@ -142,7 +193,7 @@ func TestHighlightedSessionKeys(t *testing.T) {
 }
 
 // /inspect-session pages how a session is doing, on a terminal shorter than
-// the page too. Quitting less returns to the menu.
+// the page too. Quitting less returns to the list the session was picked from.
 func TestInspectSessionPage(t *testing.T) {
 	e := setupTM(t)
 	e.env = append(e.env, pagerEnv)
@@ -165,10 +216,7 @@ func TestInspectSessionPage(t *testing.T) {
 	tm.mustFrom(mark, "worker pid "+pid)
 	tm.mustFrom(mark, "disk usage")
 
-	mark = tm.mark()
-	tm.write("q")
-	tm.mustFrom(mark, menuRow)
-
+	tm.quitPage("Inspect session: ")
 	tm.write(keyEsc)
 	tm.waitExit()
 }

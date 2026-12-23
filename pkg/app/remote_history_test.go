@@ -62,9 +62,7 @@ func TestRemoteHistoryOpensOnTheRecentEnd(t *testing.T) {
 	tm.mustFrom(whole, "all history")
 	b.Has(tm.since(whole), "FIRST-2")
 
-	menu := tm.mark()
-	tm.write("q")
-	tm.mustFrom(menu, renameRow)
+	tm.quitPage("Show history of: ")
 	tm.write(keyEsc)
 	tm.waitExit()
 }

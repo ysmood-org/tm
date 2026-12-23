@@ -121,6 +121,17 @@ type Result struct {
 	Page    string
 	Copy    Copy
 	Export  Export
+	// Back is the list the menu reopens in once an action that only borrows
+	// the terminal is over.
+	Back List
+}
+
+// List is one of the menu's lists, and the row of it the cursor was on: where
+// the menu left off (see Result.Back and Model.WithList). The zero List is the
+// main menu.
+type List struct {
+	pick pickPurpose
+	key  string // see pickerItem.key; "" for the first row
 }
 
 type cmdID int
@@ -465,7 +476,8 @@ type Model struct {
 	// there (see renameNamespace).
 	renaming bool
 
-	// inspecting is the namespace /inspect-namespace is asking about.
+	// inspecting is the namespace /inspect-namespace, or Ctrl-I in
+	// /use-namespace's list, is asking about.
 	inspecting string
 
 	// upgrader is what /self-upgrade installs the latest release with, nil when this
@@ -992,7 +1004,12 @@ func (m *Model) showSessions(p pickPurpose) bool {
 	return true
 }
 
+// showNamespaces opens one of the namespace choosers: /use-namespace,
+// /drop-namespace, /rename-namespace or /inspect-namespace. What was still being
+// asked for a list opened before (see inspectNamespace) is dropped.
 func (m *Model) showNamespaces(p pickPurpose) {
+	m.inspecting = ""
+
 	list := m.namespaces()
 	names := make([]string, 0, len(list))
 
@@ -1013,18 +1030,13 @@ func (m *Model) showNamespaces(p pickPurpose) {
 		}
 
 		label := m.nsLabel(n.ID)
-		item := pickerItem{
+		items = append(items, pickerItem{
 			label: label, also: hostOf(n), key: nsKey(n.ID), payload: nsPayload{id: n.ID, label: label},
-			hint: nsHint(n), mark: markOf(n), markAt: -1,
-		}
-
-		if n.ID == m.ns {
-			item.hint = nsHint(n, currentHint)
-		}
-
-		items = append(items, item)
+			desc: m.nsDesc(n), mark: markOf(n), markAt: -1,
+		})
 	}
 
+	alignDescs(items)
 	m.openPicker(p, chooserPrompts[p], items)
 
 	// /use-namespace also creates: typing a name no namespace has yet surfaces a
@@ -1151,8 +1163,14 @@ func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case modeInput:
 		return m.updateInput(msg)
 	case modeService:
-		// Any key dismisses the service screen back to the main menu.
+		// Any key goes back to /service's list, or to the main menu while the
+		// action runs: only one does at a time.
+		busy := m.serviceBusy
 		m.showMenu()
+
+		if !busy {
+			m.showService()
+		}
 	case modeUpgrade:
 		// The upgrade ends by restarting tm, so it is waited out.
 		if !m.upgradeBusy {
@@ -1320,6 +1338,28 @@ func (m Model) WithNamespace(ns string) Model {
 	return m
 }
 
+// WithList opens the menu in list l, as its command opens it, with the cursor
+// on the row it was on: leaving what a row showed — a page, a history — goes
+// back to the list the row was picked from (see Result.Back), and esc goes on
+// from there. A list that has nothing left to show is the main menu instead.
+func (m Model) WithList(l List) Model {
+	switch l.pick {
+	case pickUseNamespace, pickInspectNamespace:
+		m.showNamespaces(l.pick)
+	case pickInspectSession, pickHistory:
+		if !m.showSessions(l.pick) {
+			return m
+		}
+	case pickService:
+		m.showService()
+	default:
+	}
+
+	m.pick.point(l.key)
+
+	return m
+}
+
 // WithSaveNamespace gives the menu what remembers the namespace the user
 // switches to — by picking or creating one, connecting to one, or dropping the
 // one the menu is in — so the next tm opens in it.
@@ -1400,10 +1440,10 @@ func (m Model) updatePick(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 			return m.selectMenu(menuPayload{isCmd: true, cmdID: id})
 		}
+	}
 
-		if next, cmd, ok := m.highlightedKey(msg); ok {
-			return next, cmd
-		}
+	if next, cmd, ok := m.highlightedKey(msg); ok {
+		return next, cmd
 	}
 
 	if m.dirPicking() && m.dirPickKey(msg) {
@@ -1433,26 +1473,39 @@ func (m Model) updatePick(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-// highlightedKey handles the keys that act on the session the cursor is on, on
-// the main menu, reporting whether msg is one: Ctrl-R asks for its new name and
-// Ctrl-I pages how it is doing, as picking it from the chooser of
-// /rename-session or /inspect-session does. On a command they do nothing. Most
-// terminals send Ctrl-I as Tab, which does nothing else on the main menu, so
-// Tab is taken as it.
+// highlightedKey handles the keys that act on what the cursor is on, reporting
+// whether msg is one: Ctrl-R and Ctrl-I on the main menu (see
+// highlightedSessionKey), and Ctrl-I in /use-namespace's list.
 func (m Model) highlightedKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	key := msg.String()
-	if key != keyCtrlR && key != keyCtrlI && key != keyTab {
-		return m, nil, false
+
+	switch {
+	case m.pickFor == pickMenu && (key == keyCtrlR || inspectKey(key)):
+		next, cmd := m.highlightedSessionKey(key)
+
+		return next, cmd, true
+	case m.pickFor == pickUseNamespace && inspectKey(key):
+		next, cmd := m.inspectHighlightedNamespace()
+
+		return next, cmd, true
 	}
 
+	return m, nil, false
+}
+
+// highlightedSessionKey acts on the session the cursor is on, on the main menu:
+// Ctrl-R asks for its new name and Ctrl-I pages how it is doing, as picking it
+// from the chooser of /rename-session or /inspect-session does. On a command
+// they do nothing.
+func (m Model) highlightedSessionKey(key string) (tea.Model, tea.Cmd) {
 	it, ok := m.pick.selected()
 	if !ok {
-		return m, nil, true
+		return m, nil
 	}
 
 	row, ok := it.payload.(menuPayload)
 	if !ok || row.isCmd {
-		return m, nil, true
+		return m, nil
 	}
 
 	m.use(it.key)
@@ -1464,12 +1517,35 @@ func (m Model) highlightedKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		m.askSessionName(p)
 		m.renameDirect = true
 
-		return m, nil, true
+		return m, nil
 	}
 
-	next, cmd := m.inspectSession(p)
+	return m.inspectSession(p)
+}
 
-	return next, cmd, true
+// inspectKey reports whether key is Ctrl-I, which inspects what the cursor is
+// on, on the main menu and in /use-namespace's list. Most terminals send it as
+// Tab, which does nothing else in either, so Tab is taken as it.
+func inspectKey(key string) bool { return key == keyCtrlI || key == keyTab }
+
+// inspectHighlightedNamespace is Ctrl-I in /use-namespace's list: it pages how
+// the namespace the cursor is on is doing, as picking it from
+// /inspect-namespace's list does. On the rows that are no namespace — "*", and
+// the one that creates one — it does nothing.
+func (m Model) inspectHighlightedNamespace() (tea.Model, tea.Cmd) {
+	it, ok := m.pick.selected()
+	if !ok {
+		return m, nil
+	}
+
+	p, ok := it.payload.(nsPayload)
+	if !ok || p.id == proto.AllNamespaces {
+		return m, nil
+	}
+
+	m.use(it.key)
+
+	return m.inspectNamespace(p)
 }
 
 // askSessionName asks for the new name of session p, the one it has filled in.
@@ -1674,16 +1750,16 @@ func (m Model) selectMenu(p menuPayload) (tea.Model, tea.Cmd) {
 	case cmdStatus, cmdService, cmdStopServer, cmdUpgrade, cmdRemoteUpgrade:
 		return m.selectServerCmd(p.cmdID)
 	case cmdHelp:
-		return m.page(m.viewHelp())
+		return m.page(m.viewHelp(), List{})
 	}
 
 	return m, nil
 }
 
 // page records text as the page to show and quits, so app.Run pages it in less
-// once the menu has torn down (see ActionPage).
-func (m Model) page(text string) (Model, tea.Cmd) {
-	m.result = Result{Action: ActionPage, Page: text}
+// once the menu has torn down (see ActionPage), and reopens the menu in back.
+func (m Model) page(text string, back List) (Model, tea.Cmd) {
+	m.result = Result{Action: ActionPage, Page: text, Back: back}
 	m.quit = true
 
 	return m, tea.Quit
@@ -1718,7 +1794,6 @@ func (m *Model) selectNamespaceCmd(id cmdID) {
 	case cmdRenameNamespace:
 		m.showNamespaces(pickRenameNamespace)
 	case cmdInspectNamespace:
-		m.inspecting = ""
 		m.showNamespaces(pickInspectNamespace)
 	case cmdShareNamespace:
 		m.showShare()
@@ -1781,7 +1856,7 @@ func (m Model) clearHistory(p sessPayload) (tea.Model, tea.Cmd) {
 // Like attach it does no work here: the pager takes over the whole terminal, so
 // it can only run after Bubble Tea has released it (see ActionHistory).
 func (m Model) viewHistory(p sessPayload) (tea.Model, tea.Cmd) {
-	m.result = Result{Action: ActionHistory, NS: p.ns, ID: p.id}
+	m.result = Result{Action: ActionHistory, NS: p.ns, ID: p.id, Back: List{pick: m.pickFor, key: sessionKey(p.id)}}
 	m.quit = true
 
 	return m, tea.Quit
@@ -2383,7 +2458,7 @@ func (m Model) headerParts() (title, status string) {
 
 	title = th.dim.Render("namespace: ") + mark + th.item.Render(name)
 	if note != "" {
-		title += th.dim.Render(" (" + note + ")")
+		title += th.dim.Render(" (") + renderSpans(keywordSpans(note, th.dim)) + th.dim.Render(")")
 	}
 
 	if m.curSession != "" {
@@ -2517,7 +2592,7 @@ func (m Model) viewHelp() string {
 		{"down/up", "picking a directory: to the next or previous one, filled in " +
 			"(also Ctrl-N/P, Ctrl-J/K)"},
 		{"Ctrl-R", "rename the highlighted session (from the main menu)"},
-		{"Ctrl-I", "inspect the highlighted session (from the main menu; also tab)"},
+		{"Ctrl-I", "inspect the highlighted session (from the main menu) or namespace (from /use-namespace); also tab"},
 		{"Ctrl-G", "use namespace (from the main menu)"},
 		{"Ctrl-D", "like esc when the filter is empty (EOF)"},
 		{"Ctrl-V", "paste the clipboard; the terminal's own paste works too"},

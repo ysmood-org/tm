@@ -161,6 +161,102 @@ func TestInspectLeft(t *testing.T) {
 	g.Eq(m.status, "no answer")
 }
 
+// Ctrl-I in /use-namespace's list, or Tab, which most terminals send for it,
+// pages how the namespace the cursor is on is doing, without switching to it,
+// and has the menu reopen in that list, with the cursor on that namespace. Esc
+// goes on to the main menu.
+func TestInspectHighlightedNamespace(t *testing.T) {
+	g := got.T(t)
+
+	for _, key := range []tea.KeyPressMsg{ctrlKey('i'), keyTabMsg} {
+		api := newAPI(statusStore(g, t))
+
+		m, cmd := step(typeStr(send(send(New(api), wide), ctrlKey('g')), nsWork), key)
+		g.Eq(m.pickFor, pickUseNamespace) // the list stays while the server is asked
+		g.Eq(m.status, "asking about "+nsWork+"...")
+
+		m = send(m, cmd())
+		g.Eq(m.Result().Action, ActionPage)
+		g.Eq(m.Namespace(), nsDefault)
+		g.Has(ansi.Strip(m.Result().Page), "Namespace "+nsWork)
+
+		m = New(api).WithList(m.Result().Back)
+		g.Eq(m.pickFor, pickUseNamespace)
+		g.Eq(cursorRow(m), nsWork)
+		g.Eq(send(m, keyEscMsg).pickFor, pickMenu)
+	}
+}
+
+// cursorRow is the label of the row the cursor is on.
+func cursorRow(m Model) string {
+	it, _ := m.pick.selected()
+
+	return it.label
+}
+
+// Leaving a page goes back to the list it was opened from, with the cursor on
+// the row it is about: a command's own list, or the main menu, for Ctrl-I there
+// and for the pages that are about no row.
+func TestPageGoesBackToItsList(t *testing.T) {
+	g := got.T(t)
+	api := newAPI(statusStore(g, t))
+
+	open := func() Model { return send(New(api), wide) }
+	reopened := func(m Model) Model { return New(api).WithList(m.Result().Back) }
+
+	for command, list := range map[string]pickPurpose{
+		"/inspect-session": pickInspectSession, "/history": pickHistory,
+	} {
+		m := send(typeStr(send(typeStr(open(), command), keyEnterMsg), sessWeb), keyEnterMsg)
+		g.True(m.quit)
+
+		m = reopened(m)
+		g.Desc("%s", command).Eq(m.pickFor, list)
+		g.Eq(cursorRow(m), sessWeb)
+		g.Eq(m.pick.input.Prompt, chooserPrompts[list]+" ")
+	}
+
+	m, cmd := inspect(g, open(), nsWork)
+	m = reopened(send(m, cmd()))
+	g.Eq(m.pickFor, pickInspectNamespace)
+	g.Eq(cursorRow(m), nsWork)
+
+	m = reopened(send(typeStr(open(), sessWeb), ctrlKey('i')))
+	g.Eq(m.pickFor, pickMenu)
+	g.Eq(cursorRow(m), sessWeb)
+
+	for _, command := range []string{"/help", "/status"} {
+		m = send(typeStr(open(), command), keyEnterMsg)
+		g.Eq(m.Result().Action, ActionPage)
+		g.Eq(m.Result().Back, List{})
+	}
+
+	// The sessions may all have ended while the page was up.
+	m = New(newAPI(newStore(g, t))).WithList(List{pick: pickInspectSession, key: sessionKey("web")})
+	g.Eq(m.pickFor, pickMenu)
+}
+
+// Ctrl-I in /use-namespace's list does nothing on a row that is no namespace,
+// or with no row at all, and what it asked is dropped once the list is left.
+func TestInspectHighlightedNamespaceNone(t *testing.T) {
+	g := got.T(t)
+
+	open := func() Model { return send(send(New(newAPI(statusStore(g, t))), wide), ctrlKey('g')) }
+
+	for _, query := range []string{"*", "elsewhere"} { // every session, and the row that creates one
+		m, cmd := step(typeStr(open(), query), ctrlKey('i'))
+		g.Nil(cmd)
+		g.Eq(m.pickFor, pickUseNamespace)
+		g.Eq(m.status, "")
+		g.Eq(m.pick.input.Value(), query)
+	}
+
+	m, cmd := step(typeStr(open(), nsWork), ctrlKey('i'))
+	m = send(m, keyEscMsg)
+	g.Eq(send(m, cmd()).Result().Action, ActionNone)
+	g.Eq(send(send(m, ctrlKey('g')), cmd()).Result().Action, ActionNone) // the list opened anew
+}
+
 // /inspect-session pages one session of the namespace the menu is in: whether
 // it runs, where, its processes, and what it holds on disk.
 func TestInspectSession(t *testing.T) {
@@ -277,4 +373,11 @@ func TestPeerForwardRow(t *testing.T) {
 	g.Has(rowOf(g, v, "  machine"), "notebook")
 	g.Has(rowOf(g, v, "  forwards"), "proxy notebook 9000 -> "+nsDefault+" 3000")
 	g.False(strings.Contains(v, "disk usage"))
+
+	// Its row isn't the first one, however recently it was looked at: the menu
+	// reopens with the cursor on it all the same.
+	api.extra = append(api.extra, proto.Session{ID: "h1", Name: sessWeb, Namespace: nsDefault})
+	back := New(api).WithRecent(m.pick.recent, nil).WithList(m.Result().Back)
+	g.Eq(rows(back)[:2], []string{sessWeb, peerForward().Name})
+	g.Eq(cursorRow(back), peerForward().Name)
 }

@@ -89,7 +89,7 @@ func (m Model) showStatus() (Model, tea.Cmd) {
 	s.rows = m.statRows(st.Rows)
 	m.stats = s
 
-	return m.page(m.viewStatus(time.Now()))
+	return m.page(m.viewStatus(time.Now()), List{})
 }
 
 // statRows is the sessions in rows as a table shows them.
@@ -240,7 +240,7 @@ func (m Model) statusTable(now time.Time) string {
 
 		switch {
 		case r.current:
-			mark = currentHint
+			mark = renderSpans(keywordSpans(currentHint, lipgloss.NewStyle()))
 		case r.stopped:
 			pid, up, mark = "-", "-", stoppedHint
 		}

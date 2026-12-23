@@ -103,7 +103,7 @@ func (m *Model) showService() {
 // install on the terminal (see ActionServiceInstall).
 func (m Model) selectService(a service.Action) (tea.Model, tea.Cmd) {
 	if a == service.ActionInstall && m.svc.InstallAsks() {
-		m.result = Result{Action: ActionServiceInstall}
+		m.result = Result{Action: ActionServiceInstall, Back: List{pick: pickService}}
 		m.quit = true
 
 		return m, tea.Quit
