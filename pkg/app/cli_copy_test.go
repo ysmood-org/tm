@@ -150,6 +150,28 @@ func TestCopyNames(t *testing.T) {
 	a.E(err)
 	a.Len(entries, 0)
 
+	// A link is what it leads to, either way: the other machine may not have that.
+	b.E(os.Symlink("two words.txt", filepath.Join(src, "latest")))
+	b.E(os.Symlink(".", filepath.Join(src, "none in it", "loop")))
+	b.E(os.Symlink("none in it", filepath.Join(src, "folder")))
+	copyIn(src, "latest", lab+":")
+	a.Eq(a.read(filepath.Join(home, "latest")), "words")
+
+	info, err = os.Lstat(filepath.Join(home, "latest"))
+	a.E(err)
+	a.True(info.Mode().IsRegular())
+
+	a.E(os.Symlink(filepath.Join(home, "in box"), filepath.Join(home, "box")))
+	copyIn(back, lab+":box", ".")
+	b.Eq(b.read(filepath.Join(back, "box", "two words.txt")), "words")
+
+	// One that leads to a folder it is in is left out, which is said.
+	cmd := exec.Command(b.bin, cliCopy, filepath.Join(src, "folder"), lab+":")
+	cmd.Env = b.env
+	out, err := cmd.CombinedOutput()
+	b.Desc("%s", out).E(err)
+	b.Has(string(out), "copied folder (0 files, 0 B) to "+lab+":~, left out: loop")
+
 	// What has no name of its own — the home directory, for one — needs one: it
 	// would be a folder called "~" here.
 	for _, from := range []string{"", "~", "~/", ".", "..", "in box/.."} {

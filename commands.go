@@ -247,7 +247,8 @@ func copyCommand() *cli.Command {
 		Description: "One of <from> and <to-directory> is on the machine of a namespace connected from it,\n" +
 			"written <namespace>:<path> as scp writes it; a path that doesn't start at the root\n" +
 			"starts at the home directory there. The item goes into the directory under its own\n" +
-			"name. How far the copy is shows on stderr, and Ctrl-C stops it.\n\n" +
+			"name, and a link is copied as what it leads to, as scp copies it. How far the copy is\n" +
+			"shows on stderr, and Ctrl-C stops it.\n\n" +
 			"   tm copy notes.txt devbox:work\n" +
 			"   tm copy devbox:/var/log/app . --as app-logs",
 		ArgsUsage: "<from> <to-directory>",

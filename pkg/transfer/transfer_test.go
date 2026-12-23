@@ -95,7 +95,7 @@ func names(g got.G, dir string) []string {
 }
 
 // A folder arrives as it was: its files with what they hold, their modes and
-// times, its empty folders, and its links as links.
+// times, and its empty folders.
 func TestCopyFolder(t *testing.T) {
 	g := got.T(t)
 	src, dst := filepath.Join(t.TempDir(), "proj"), t.TempDir()
@@ -109,8 +109,6 @@ func TestCopyFolder(t *testing.T) {
 	write(g, filepath.Join(src, "data", "empty"), nil, 0o644)
 	g.E(os.Mkdir(filepath.Join(src, "void"), 0o755))
 	g.E(os.Mkdir(filepath.Join(src, "locked"), 0o555))
-	g.E(os.Symlink("../README", filepath.Join(src, "bin", "doc")))
-	g.E(os.Symlink("/nowhere/at/all", filepath.Join(src, "dangling")))
 
 	old := time.Date(2020, 2, 3, 4, 5, 6, 0, time.UTC)
 	g.E(os.Chtimes(filepath.Join(src, "README"), old, old))
@@ -145,14 +143,6 @@ func TestCopyFolder(t *testing.T) {
 		g.E(err)
 		g.Desc("time of %s", path).True(info.ModTime().Equal(old))
 	}
-
-	link, err := os.Readlink(filepath.Join(at, "bin", "doc"))
-	g.E(err)
-	g.Eq(link, "../README")
-
-	link, err = os.Readlink(filepath.Join(at, "dangling"))
-	g.E(err)
-	g.Eq(link, "/nowhere/at/all")
 
 	g.Eq(names(g, filepath.Join(at, "data")), []string{"big", "empty"})
 	g.Len(names(g, filepath.Join(at, "void")), 0)
@@ -401,4 +391,178 @@ func TestCopySkipsSpecialFiles(t *testing.T) {
 	out = copyTo(g, filepath.Join(src, "pipe"), dst, "pipe", false)
 	g.Has(out.sendErr.Error(), "not a file or a folder")
 	g.Eq(names(g, dst), []string{proj})
+}
+
+// isLink reports whether what is at path is a link, or whatever else.
+func isLink(g got.G, path string) bool {
+	g.Helper()
+
+	info, err := os.Lstat(path)
+	g.E(err)
+
+	return info.Mode()&os.ModeSymlink != 0
+}
+
+// A link is copied as what it leads to, whether it is the item or in it, in the
+// folder or out of it: the file, with its mode and time, or the folder and all it
+// holds. What is received has no link.
+func TestCopyFollowsLinks(t *testing.T) {
+	g := got.T(t)
+	root, dst := t.TempDir(), t.TempDir()
+
+	old := time.Date(2020, 2, 3, 4, 5, 6, 0, time.UTC)
+	run := filepath.Join(root, "real", "run")
+	write(g, run, []byte("#!/bin/sh\n"), 0o755)
+	write(g, filepath.Join(root, "real", "sub", "deep"), []byte("deep"), 0o600)
+	g.E(os.Chtimes(run, old, old))
+
+	link := func(to, at string) {
+		g.Helper()
+		g.E(os.MkdirAll(filepath.Join(root, filepath.Dir(at)), 0o755))
+		g.E(os.Symlink(to, filepath.Join(root, at)))
+	}
+
+	link("real/run", "tofile")
+	link("tofile", "tolink")
+	link("real", "todir")
+	link("../real/run", "proj/file")
+	link(filepath.Join(root, "real"), "proj/dir")
+	link("dir/sub", "proj/within")
+
+	copied := func(name string, files int) string {
+		g.Helper()
+
+		src := filepath.Join(root, name)
+
+		out := copyTo(g, src, dst, name, false)
+		g.E(out.sendErr)
+		g.E(out.err)
+		g.Desc("%s", name).Eq(out.received.Files, files)
+		g.Desc("%s", name).Len(out.received.Skipped, 0)
+
+		// What was said to come, for the progress shown, is what came.
+		stat, err := transfer.Scan(src)
+		g.E(err)
+		g.Desc("%s", name).Eq([]int64{int64(stat.Files), stat.Bytes}, []int64{int64(files), out.received.Bytes})
+
+		return filepath.Join(dst, name)
+	}
+
+	isRun := func(path string) {
+		g.Helper()
+		g.Desc("%s", path).False(isLink(g, path))
+
+		info, err := os.Stat(path)
+		g.E(err)
+		g.Desc("%s", path).Eq(info.Mode().Perm(), os.FileMode(0o755))
+		g.Desc("%s", path).True(info.ModTime().Equal(old))
+	}
+
+	isRun(copied("tofile", 1))
+	isRun(copied("tolink", 1))
+
+	dir := copied("todir", 2)
+	g.False(isLink(g, dir))
+	isRun(filepath.Join(dir, "run"))
+
+	proj := copied("proj", 4)
+	isRun(filepath.Join(proj, "file"))
+	isRun(filepath.Join(proj, "dir", "run"))
+	g.False(isLink(g, filepath.Join(proj, "dir")))
+	g.False(isLink(g, filepath.Join(proj, "within")))
+	g.Eq(names(g, filepath.Join(proj, "within")), []string{"deep"})
+	g.Eq(names(g, filepath.Join(proj, "dir", "sub")), []string{"deep"})
+}
+
+// A link in a folder that leads nowhere, or back to a folder it is in, is left
+// out and named, and the rest arrives. One that leads nowhere is nothing to copy
+// by itself, and one to what may not be read ends the copy, as that itself does.
+func TestCopyLinksToNowhere(t *testing.T) {
+	const ring = "ring" // a link to itself
+
+	g := got.T(t)
+	src, dst := filepath.Join(t.TempDir(), proj), t.TempDir()
+
+	write(g, filepath.Join(src, "a"), []byte("a"), 0o644)
+	write(g, filepath.Join(src, "sub", "b"), []byte("b"), 0o644)
+
+	for at, to := range map[string]string{
+		"broken": "/nowhere/at/all", ring: ring, "sub/here": ".", "sub/up": "..", "sub/whole": src,
+	} {
+		g.E(os.Symlink(to, filepath.Join(src, filepath.FromSlash(at))))
+	}
+
+	left := []string{"broken", ring, "sub/here", "sub/up", "sub/whole"}
+
+	out := copyTo(g, src, dst, proj, false)
+	g.E(out.sendErr)
+	g.E(out.err)
+	g.Eq(out.received.Files, 2)
+	g.Eq(out.sent.Skipped, left)
+	g.Eq(out.received.Skipped, left)
+	g.Eq(names(g, filepath.Join(dst, proj)), []string{"a", "sub"})
+	g.Eq(names(g, filepath.Join(dst, proj, "sub")), []string{"b"})
+
+	_, err := transfer.Scan(filepath.Join(src, "broken"))
+	g.Is(err, os.ErrNotExist)
+
+	res := copyTo(g, filepath.Join(src, "broken"), dst, "broken", false)
+	g.Is(res.sendErr, os.ErrNotExist)
+	g.Eq(names(g, dst), []string{proj})
+
+	if os.Getuid() == 0 {
+		return // root reads everything
+	}
+
+	locked := filepath.Join(t.TempDir(), "locked")
+	write(g, filepath.Join(locked, "secret"), []byte("secret"), 0o644)
+	g.E(os.Chmod(locked, 0))
+	g.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+	g.E(os.Symlink(filepath.Join(locked, "secret"), filepath.Join(src, "sub", "secret")))
+
+	res = copyTo(g, src, dst, "again", false)
+	g.Is(res.sendErr, os.ErrPermission)
+	g.Eq(names(g, dst), []string{proj})
+}
+
+// A tm from before links were followed sends them as links, which are made as
+// they are: the item itself, or in it.
+func TestReceiveLinksOfOlder(t *testing.T) {
+	g := got.T(t)
+	dst := t.TempDir()
+
+	receive := func(name string, entries ...proto.CopyEntry) string {
+		g.Helper()
+
+		rcv, err := transfer.Prepare(dst, name, false)
+		g.E(err)
+
+		a, b := pipe(g)
+
+		go func() {
+			for _, e := range entries {
+				send(a, e)
+			}
+
+			_ = a.Write(proto.MsgDone, encode(proto.CopyStat{}))
+			_, _ = proto.ReadReply(a)
+		}()
+
+		_, err = rcv.Run(b, nil)
+		g.E(err)
+
+		return filepath.Join(dst, name)
+	}
+
+	const to = "/nowhere/at/all"
+
+	link, err := os.Readlink(receive("link", proto.CopyEntry{Type: proto.EntryLink, Link: to}))
+	g.E(err)
+	g.Eq(link, to)
+
+	dir := receive(proj, proto.CopyEntry{Type: proto.EntryDir, Mode: 0o755},
+		proto.CopyEntry{Path: out, Type: proto.EntryLink, Link: to})
+	link, err = os.Readlink(filepath.Join(dir, out))
+	g.E(err)
+	g.Eq(link, to)
 }

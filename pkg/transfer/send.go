@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/ysmood-org/tm/pkg/proto"
@@ -32,27 +33,82 @@ const (
 func Scan(path string) (proto.CopyStat, error) {
 	stat := proto.CopyStat{Name: filepath.Base(path)}
 
-	err := filepath.WalkDir(path, func(_ string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
+	w := walk{
+		visit: func(_, _ string, info fs.FileInfo) error {
+			if info.Mode().IsRegular() {
+				stat.Files++
+				stat.Bytes += info.Size()
+			}
 
-		if !d.Type().IsRegular() {
+			return nil
+		},
+		skip: func(string) {},
+	}
+
+	return stat, w.from(path, "", nil)
+}
+
+// walk goes through an item to copy: the item itself, then, of a folder, all it
+// holds, in lexical order. A link is what it leads to, wherever it is, as scp has
+// it: the other machine doesn't have what a link points to.
+type walk struct {
+	// visit is given each file and folder, and whatever else there is: where it
+	// is, and its path within the item, "" for the item itself.
+	visit func(path, rel string, info fs.FileInfo) error
+	// skip is given the path within the item of each link that leads nowhere, or
+	// to a folder it is in, which would never end.
+	skip func(rel string)
+}
+
+// from goes through what is at path, rel within the item. within is the folders
+// it is in, the item's own first.
+func (w walk) from(path, rel string, within []fs.FileInfo) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		// What may not be read ends the copy, behind a link as anywhere.
+		if link, lerr := os.Lstat(path); rel != "" && lerr == nil && link.Mode()&fs.ModeSymlink != 0 &&
+			!errors.Is(err, fs.ErrPermission) {
+			w.skip(rel)
+
 			return nil
 		}
 
-		info, err := d.Info()
-		if err != nil {
-			return err
-		}
+		return err
+	}
 
-		stat.Files++
-		stat.Bytes += info.Size()
+	if !info.IsDir() {
+		return w.visit(path, rel, info)
+	}
+
+	if slices.ContainsFunc(within, func(dir fs.FileInfo) bool { return os.SameFile(dir, info) }) {
+		w.skip(rel)
 
 		return nil
-	})
+	}
 
-	return stat, err
+	if err := w.visit(path, rel, info); err != nil {
+		return err
+	}
+
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		return err
+	}
+
+	within = append(slices.Clip(within), info)
+
+	for _, e := range entries {
+		sub := e.Name()
+		if rel != "" {
+			sub = rel + "/" + sub
+		}
+
+		if err := w.from(filepath.Join(path, e.Name()), sub, within); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // connError is a failure of the stream itself, rather than of reading what
@@ -63,7 +119,8 @@ type connError struct{ error }
 // and returns once that end says it has all of it in place. It tells progress
 // how many bytes of files it has sent so far, as it goes. A file or folder it
 // can't read ends the copy, which the other end then discards; the devices,
-// sockets and pipes a copy can't carry are left out and named in the result.
+// sockets and pipes a copy can't carry, and the links that can't be followed (see
+// walk), are left out and named in the result.
 func Send(c *proto.Conn, path string, progress func(sent int64)) (proto.CopyStat, error) {
 	// The other end keeps the stream alive while it only listens, and so must
 	// this one: it reads nothing but that end's verdict.
@@ -76,9 +133,9 @@ func Send(c *proto.Conn, path string, progress func(sent int64)) (proto.CopyStat
 		reply <- err
 	}()
 
-	s := &sender{c: c, root: path, progress: progress, buf: make([]byte, chunk)}
+	s := &sender{c: c, progress: progress, buf: make([]byte, chunk)}
 
-	err := filepath.WalkDir(path, s.visit)
+	err := walk{visit: s.visit, skip: s.skip}.from(path, "", nil)
 	if err == nil {
 		err = s.write(proto.MsgDone, s.stat)
 	}
@@ -108,7 +165,6 @@ func Send(c *proto.Conn, path string, progress func(sent int64)) (proto.CopyStat
 // sender is one Send under way.
 type sender struct {
 	c        *proto.Conn
-	root     string
 	progress func(int64)
 	buf      []byte
 	stat     proto.CopyStat
@@ -129,27 +185,9 @@ func (s *sender) write(t proto.MsgType, v any) error {
 }
 
 // visit sends one entry of the walk.
-func (s *sender) visit(path string, d fs.DirEntry, err error) error {
-	if err != nil {
-		return err
-	}
-
-	rel, err := filepath.Rel(s.root, path)
-	if err != nil {
-		return err
-	}
-
-	if rel == "." {
-		rel = ""
-	}
-
-	info, err := d.Info()
-	if err != nil {
-		return err
-	}
-
+func (s *sender) visit(path, rel string, info fs.FileInfo) error {
 	e := proto.CopyEntry{
-		Path:  filepath.ToSlash(rel),
+		Path:  rel,
 		Mode:  uint32(info.Mode().Perm()),
 		MTime: info.ModTime().UnixNano(),
 	}
@@ -159,12 +197,6 @@ func (s *sender) visit(path string, d fs.DirEntry, err error) error {
 		return s.file(path, e)
 	case mode.IsDir():
 		e.Type = proto.EntryDir
-	case mode&fs.ModeSymlink != 0:
-		e.Type = proto.EntryLink
-
-		if e.Link, err = os.Readlink(path); err != nil {
-			return err
-		}
 	default:
 		if rel == "" {
 			return errors.New("not a file or a folder: " + path)

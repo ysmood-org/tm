@@ -42,14 +42,16 @@ type CopyStat struct {
 	Files int   `json:"files"`
 	Bytes int64 `json:"bytes"`
 	// Skipped is what was left out, as paths within the item: the devices,
-	// sockets and pipes a copy can't carry. Only the first few are named, and
-	// SkippedMore counts the rest.
+	// sockets and pipes a copy can't carry, and the links that lead nowhere, or to
+	// a folder they are in. Only the first few are named, and SkippedMore counts
+	// the rest.
 	Skipped     []string `json:"skipped,omitempty"`
 	SkippedMore int      `json:"skippedMore,omitempty"`
 }
 
-// CopyEntry is the payload of a MsgEntry frame, in JSON: one file, folder or
-// link of the item copied.
+// CopyEntry is the payload of a MsgEntry frame, in JSON: one file or folder of
+// the item copied. A link is sent as what it leads to; one is only received as a
+// link from a tm that is older than that.
 type CopyEntry struct {
 	// Path is where the entry is within the item, its elements separated by
 	// "/": "" for the item itself, which comes first. A folder comes before
@@ -64,6 +66,6 @@ type CopyEntry struct {
 	// Size is how much a file held when it was opened, for the progress shown:
 	// what counts is the data that follows.
 	Size int64 `json:"size,omitempty"`
-	// Link is what a link points to, as it is: a link is copied, never followed.
+	// Link is what an EntryLink points to, as it is.
 	Link string `json:"link,omitempty"`
 }

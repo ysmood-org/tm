@@ -543,9 +543,14 @@ is copied from, listing files beside the directories — and where to, a directo
 The menu then gives way to one line that says how far the copy is, and comes back when it is done;
 what was copied, or why it wasn't, stays in the scrollback. `Ctrl-C` stops a copy.
 
-- A folder arrives as it was: its files with their modes and times, its empty folders, and its
-  links as links, never followed. Who owns a file, and its extended attributes, are not kept, and
-  what a copy can't carry — a device, a socket, a pipe — is left out and named.
+- A folder arrives as it was: its files with their modes and times, and its empty folders. Who owns
+  a file, and its extended attributes, are not kept, and what a copy can't carry — a device, a
+  socket, a pipe — is left out and named.
+- A link is followed, as `scp` follows it, whether it is what is copied or in a folder that is: what
+  arrives is the file or folder it leads to, under the link's name, since the other machine may not
+  have what the link points to. A link in a folder that leads nowhere, or to a folder it is in, which
+  would never end, is left out and named. A tm from before that sends links as links, which are made
+  as they are.
 - The copy is written under a temporary name beside where it goes, and moved into place once all
   of it has arrived: one that fails, is stopped or is cut off leaves nothing behind. A file that
   can't be read ends the copy. There is no resuming: a copy that failed starts over.
