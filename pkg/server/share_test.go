@@ -15,12 +15,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ysmood-org/tm/pkg/client"
+	"github.com/ysmood-org/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/store"
+	"github.com/ysmood-org/tm/pkg/transport"
+	"github.com/ysmood-org/tm/pkg/transport/transporttest"
 	"github.com/ysmood/got"
-	"github.com/ysmood/tm/pkg/client"
-	"github.com/ysmood/tm/pkg/proto"
-	"github.com/ysmood/tm/pkg/store"
-	"github.com/ysmood/tm/pkg/transport"
-	"github.com/ysmood/tm/pkg/transport/transporttest"
 )
 
 // shareEnv is a server in this process that can share namespaces through a

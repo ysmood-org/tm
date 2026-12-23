@@ -10,8 +10,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/ysmood/tm/pkg/proto"
-	"github.com/ysmood/tm/pkg/store"
+	"github.com/ysmood-org/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/store"
 )
 
 // forward opens a forward stream on this server, as the session of a

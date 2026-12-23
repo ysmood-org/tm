@@ -4,9 +4,9 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/ysmood-org/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/store"
 	"github.com/ysmood/got"
-	"github.com/ysmood/tm/pkg/proto"
-	"github.com/ysmood/tm/pkg/store"
 )
 
 func paletteItems() []pickerItem {

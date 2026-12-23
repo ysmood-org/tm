@@ -6,9 +6,9 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/ysmood/tm/pkg/attach"
-	"github.com/ysmood/tm/pkg/client"
-	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/attach"
+	"github.com/ysmood-org/tm/pkg/client"
+	"github.com/ysmood-org/tm/pkg/proto"
 )
 
 // /pass-namespaces has a machine connect namespaces another machine has, so

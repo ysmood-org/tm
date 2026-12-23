@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ysmood-org/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/transfer"
 	"github.com/ysmood/got"
-	"github.com/ysmood/tm/pkg/proto"
-	"github.com/ysmood/tm/pkg/transfer"
 )
 
 // What these tests copy is called proj, and a link in it out.

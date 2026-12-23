@@ -14,7 +14,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/proto"
 )
 
 const (

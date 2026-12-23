@@ -6,8 +6,8 @@ import (
 	"log"
 	"time"
 
-	"github.com/ysmood/tm/pkg/proto"
-	"github.com/ysmood/tm/pkg/upgrade"
+	"github.com/ysmood-org/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/upgrade"
 )
 
 // Upgrading from another machine: /remote-upgrade there has this machine

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/proto"
 )
 
 // TestNamespaceSticks picks a namespace with /use-namespace in the real binary:

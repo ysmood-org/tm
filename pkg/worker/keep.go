@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/ysmood/tm/pkg/proc"
+	"github.com/ysmood-org/tm/pkg/proc"
 )
 
 // keepEvery is how often a worker saves what its session would need to be

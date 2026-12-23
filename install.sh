@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs tm from its GitHub releases.
 #
-#   curl -fsSL https://raw.githubusercontent.com/ysmood/tm/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/ysmood-org/tm/main/install.sh | sh
 #
 # Environment:
 #   TM_VERSION      release tag to install, e.g. v0.2.0 (default: the latest)
@@ -9,7 +9,7 @@
 #                   writable, else ~/.local/bin)
 set -eu
 
-repo="ysmood/tm"
+repo="ysmood-org/tm"
 
 fail() {
 	echo "install.sh: $*" >&2

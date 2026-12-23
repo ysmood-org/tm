@@ -5,7 +5,7 @@ import (
 
 	"golang.org/x/sys/windows/registry"
 
-	"github.com/ysmood/tm/pkg/launch"
+	"github.com/ysmood-org/tm/pkg/launch"
 )
 
 // runKey is the registry key whose entries Windows runs at the user's login.

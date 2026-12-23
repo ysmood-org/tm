@@ -11,14 +11,14 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/ysmood/tm/pkg/client"
-	"github.com/ysmood/tm/pkg/config"
-	"github.com/ysmood/tm/pkg/forward"
-	"github.com/ysmood/tm/pkg/lock"
-	"github.com/ysmood/tm/pkg/proto"
-	"github.com/ysmood/tm/pkg/store"
-	"github.com/ysmood/tm/pkg/transport"
-	"github.com/ysmood/tm/pkg/upgrade"
+	"github.com/ysmood-org/tm/pkg/client"
+	"github.com/ysmood-org/tm/pkg/config"
+	"github.com/ysmood-org/tm/pkg/forward"
+	"github.com/ysmood-org/tm/pkg/lock"
+	"github.com/ysmood-org/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/store"
+	"github.com/ysmood-org/tm/pkg/transport"
+	"github.com/ysmood-org/tm/pkg/upgrade"
 )
 
 // Server is the `tm server` process: one per home, owning every session's

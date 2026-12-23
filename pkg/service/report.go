@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/proto"
 )
 
 // Action is what `tm service` and the menu's /service do.

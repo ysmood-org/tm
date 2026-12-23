@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ysmood/tm/pkg/config"
-	"github.com/ysmood/tm/pkg/proto"
-	"github.com/ysmood/tm/pkg/transport"
+	"github.com/ysmood-org/tm/pkg/config"
+	"github.com/ysmood-org/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/transport"
 )
 
 // useRelay points this installation at the relay another one runs, as two

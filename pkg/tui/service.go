@@ -5,7 +5,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/ysmood/tm/pkg/service"
+	"github.com/ysmood-org/tm/pkg/service"
 )
 
 // Service is this machine's login service for the tm server (see package

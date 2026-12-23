@@ -9,7 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/proto"
 )
 
 // Timing of a forwarded port. Vars, so tests needn't wait them out.

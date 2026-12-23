@@ -3,9 +3,9 @@ package client_test
 import (
 	"testing"
 
+	"github.com/ysmood-org/tm/pkg/client"
+	"github.com/ysmood-org/tm/pkg/proto"
 	"github.com/ysmood/got"
-	"github.com/ysmood/tm/pkg/client"
-	"github.com/ysmood/tm/pkg/proto"
 )
 
 const (

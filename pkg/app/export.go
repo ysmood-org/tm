@@ -10,9 +10,9 @@ import (
 	"sync/atomic"
 
 	"github.com/charmbracelet/x/ansi"
-	"github.com/ysmood/tm/pkg/attach"
-	"github.com/ysmood/tm/pkg/client"
-	"github.com/ysmood/tm/pkg/tui"
+	"github.com/ysmood-org/tm/pkg/attach"
+	"github.com/ysmood-org/tm/pkg/client"
+	"github.com/ysmood-org/tm/pkg/tui"
 )
 
 // exportHistory carries out a /export-history (see tui.ActionExport): it

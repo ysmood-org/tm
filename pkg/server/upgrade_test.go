@@ -9,8 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/ysmood/tm/pkg/proto"
-	"github.com/ysmood/tm/pkg/upgrade"
+	"github.com/ysmood-org/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/upgrade"
 )
 
 // The releases the fake upgrades go between.

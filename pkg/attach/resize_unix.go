@@ -7,7 +7,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/proto"
 )
 
 // watchResize forwards terminal size changes to the worker on SIGWINCH and

@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ysmood/tm/pkg/config"
-	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/config"
+	"github.com/ysmood-org/tm/pkg/proto"
 )
 
 // Words of the command line the tests type again and again.

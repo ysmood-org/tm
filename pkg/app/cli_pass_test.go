@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/proto"
 )
 
 // The machines of these tests, by the names of their namespaces.

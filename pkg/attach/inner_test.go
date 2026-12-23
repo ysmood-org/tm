@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ysmood-org/tm/pkg/proto"
 	"github.com/ysmood/got"
-	"github.com/ysmood/tm/pkg/proto"
 )
 
 // innerServer accepts one connection, consumes the Attach, says a tm runs

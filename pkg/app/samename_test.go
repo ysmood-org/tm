@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/proto"
 )
 
 // TestSameNameSessions drives the real binary: two sessions of a namespace that

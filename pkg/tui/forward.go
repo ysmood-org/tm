@@ -9,8 +9,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/ysmood/tm/pkg/forward"
-	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/forward"
+	"github.com/ysmood-org/tm/pkg/proto"
 )
 
 // /forward-port forwards a port, TCP and UDP, between this machine and the

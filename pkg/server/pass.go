@@ -7,9 +7,9 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/ysmood/tm/pkg/client"
-	"github.com/ysmood/tm/pkg/proto"
-	"github.com/ysmood/tm/pkg/transport"
+	"github.com/ysmood-org/tm/pkg/client"
+	"github.com/ysmood-org/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/transport"
 )
 
 // Passing namespaces: a machine has another connect a namespace that a third

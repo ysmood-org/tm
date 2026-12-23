@@ -7,9 +7,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/ysmood/tm/pkg/attach"
-	"github.com/ysmood/tm/pkg/client"
-	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/attach"
+	"github.com/ysmood-org/tm/pkg/client"
+	"github.com/ysmood-org/tm/pkg/proto"
 )
 
 // /remote-upgrade has the machine of every connected namespace upgrade

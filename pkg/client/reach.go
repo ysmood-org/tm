@@ -5,7 +5,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/proto"
 )
 
 // This file finds the machines in reach of this one, and what each has

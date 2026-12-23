@@ -6,7 +6,7 @@ import (
 	"os"
 	"syscall"
 
-	"github.com/ysmood/tm/pkg/pty"
+	"github.com/ysmood-org/tm/pkg/pty"
 )
 
 // killShell forcibly ends the session's shell for a kill (SIGKILL, which cannot

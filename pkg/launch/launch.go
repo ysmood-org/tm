@@ -6,7 +6,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/ysmood/tm/pkg/config"
+	"github.com/ysmood-org/tm/pkg/config"
 )
 
 // Env is the environment a background process runs with: base (this process's

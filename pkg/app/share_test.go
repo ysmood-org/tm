@@ -12,11 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ysmood/tm/pkg/client"
-	"github.com/ysmood/tm/pkg/config"
-	"github.com/ysmood/tm/pkg/proto"
-	"github.com/ysmood/tm/pkg/transport"
-	"github.com/ysmood/tm/pkg/transport/transporttest"
+	"github.com/ysmood-org/tm/pkg/client"
+	"github.com/ysmood-org/tm/pkg/config"
+	"github.com/ysmood-org/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/transport"
+	"github.com/ysmood-org/tm/pkg/transport/transporttest"
 )
 
 // withRelay points this installation's tm at a local relay, so sharing works

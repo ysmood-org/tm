@@ -7,8 +7,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/ysmood-org/tm/pkg/store"
 	"github.com/ysmood/got"
-	"github.com/ysmood/tm/pkg/store"
 )
 
 // /export-history asks which session, whether its history keeps its colors

@@ -14,10 +14,10 @@ import (
 	"time"
 
 	"github.com/tailscale/tailcat"
+	"github.com/ysmood-org/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/transport"
+	"github.com/ysmood-org/tm/pkg/transport/transporttest"
 	"github.com/ysmood/got"
-	"github.com/ysmood/tm/pkg/proto"
-	"github.com/ysmood/tm/pkg/transport"
-	"github.com/ysmood/tm/pkg/transport/transporttest"
 )
 
 func setup(t *testing.T) (got.G, context.Context, transport.Options) {
@@ -199,7 +199,7 @@ func TestTunnelStreamCompresses(t *testing.T) {
 	g.Eq(w.Host, "devbox")
 	g.True(<-accepted)
 
-	line := []byte("\x1b[32mok\x1b[0m  \tgithub.com/ysmood/tm/pkg/worker\t0.41s\r\n")
+	line := []byte("\x1b[32mok\x1b[0m  \tgithub.com/ysmood-org/tm/pkg/worker\t0.41s\r\n")
 
 	for _, payload := range [][]byte{[]byte("a"), line, bytes.Repeat(line, 8000), nil} {
 		g.E(c.Write(proto.MsgOutput, payload))

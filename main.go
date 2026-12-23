@@ -23,11 +23,11 @@ import (
 	"strings"
 
 	"github.com/urfave/cli/v3"
-	"github.com/ysmood/tm/pkg/app"
-	"github.com/ysmood/tm/pkg/server"
-	"github.com/ysmood/tm/pkg/service"
-	"github.com/ysmood/tm/pkg/upgrade"
-	"github.com/ysmood/tm/pkg/worker"
+	"github.com/ysmood-org/tm/pkg/app"
+	"github.com/ysmood-org/tm/pkg/server"
+	"github.com/ysmood-org/tm/pkg/service"
+	"github.com/ysmood-org/tm/pkg/upgrade"
+	"github.com/ysmood-org/tm/pkg/worker"
 )
 
 // skill is the instructions that teach an agent to use tm's commands (see `tm skill`):
@@ -78,7 +78,7 @@ func root() *cli.Command {
 		Usage: "terminal sessions that keep running, and can be used from other machines",
 		Description: "Run alone, tm opens its menu: the sessions, and every other command.\n" +
 			"The commands here do the same without it, for a script or an agent.\n\n" +
-			"Source and docs: https://github.com/ysmood/tm",
+			"Source and docs: https://github.com/ysmood-org/tm",
 		Version: upgrade.Describe(),
 		Action:  action("", func(*cli.Command) error { return app.Run() }),
 		OnUsageError: func(_ context.Context, cmd *cli.Command, err error, _ bool) error {

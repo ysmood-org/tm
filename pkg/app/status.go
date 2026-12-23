@@ -11,11 +11,11 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/term"
-	"github.com/ysmood/tm/pkg/client"
-	"github.com/ysmood/tm/pkg/config"
-	"github.com/ysmood/tm/pkg/lock"
-	"github.com/ysmood/tm/pkg/proto"
-	"github.com/ysmood/tm/pkg/tui"
+	"github.com/ysmood-org/tm/pkg/client"
+	"github.com/ysmood-org/tm/pkg/config"
+	"github.com/ysmood-org/tm/pkg/lock"
+	"github.com/ysmood-org/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/tui"
 )
 
 // This file is `tm status` and `tm upgrade`: what the menu's /status,

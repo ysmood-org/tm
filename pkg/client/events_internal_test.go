@@ -6,7 +6,7 @@ import (
 
 	"github.com/ysmood/got"
 
-	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/proto"
 )
 
 // Change events coalesce — one pending is all a refetch needs — but a Bye is

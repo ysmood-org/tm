@@ -6,7 +6,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/proto"
 )
 
 // This file looks at one namespace or one session: how it is doing, for the

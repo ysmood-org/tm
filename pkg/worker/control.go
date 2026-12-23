@@ -1,7 +1,7 @@
 package worker
 
 import (
-	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/proto"
 )
 
 // control is the server's long-lived connection to this worker, opened with a

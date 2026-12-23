@@ -9,12 +9,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ysmood-org/tm/pkg/client"
+	"github.com/ysmood-org/tm/pkg/config"
+	"github.com/ysmood-org/tm/pkg/lock"
+	"github.com/ysmood-org/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/store"
 	"github.com/ysmood/got"
-	"github.com/ysmood/tm/pkg/client"
-	"github.com/ysmood/tm/pkg/config"
-	"github.com/ysmood/tm/pkg/lock"
-	"github.com/ysmood/tm/pkg/proto"
-	"github.com/ysmood/tm/pkg/store"
 )
 
 // testServer is a server run in this process over an isolated home, with a

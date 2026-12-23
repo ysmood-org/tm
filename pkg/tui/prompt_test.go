@@ -7,7 +7,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/ysmood/got"
 
-	"github.com/ysmood/tm/pkg/store"
+	"github.com/ysmood-org/tm/pkg/store"
 )
 
 // Once a command is picked its list no longer shows which it was, so the prompt

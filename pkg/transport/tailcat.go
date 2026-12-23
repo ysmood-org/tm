@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/tailscale/tailcat"
-	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/proto"
 	"tailscale.com/tailcfg"
 	"tailscale.com/types/key"
 )

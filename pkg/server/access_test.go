@@ -9,7 +9,7 @@ import (
 
 	"github.com/ysmood/got"
 
-	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/proto"
 )
 
 // Whether the server may open what macOS guards is told by the first guarded

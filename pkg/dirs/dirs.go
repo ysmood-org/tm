@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/proto"
 )
 
 // MaxRows caps how many directories are taken from a source that can be long

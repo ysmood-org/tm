@@ -12,7 +12,7 @@ import (
 
 	"github.com/ysmood/got"
 
-	"github.com/ysmood/tm/pkg/config"
+	"github.com/ysmood-org/tm/pkg/config"
 )
 
 // testPATH is the PATH the tests' services are installed from.

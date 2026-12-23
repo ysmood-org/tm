@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ysmood/tm/pkg/forward"
-	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/forward"
+	"github.com/ysmood-org/tm/pkg/proto"
 )
 
 // A forwarded port (/forward-port) is a session of this machine that runs

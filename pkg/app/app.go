@@ -12,15 +12,15 @@ import (
 	"os/exec"
 	"time"
 
-	"github.com/ysmood/tm/pkg/client"
-	"github.com/ysmood/tm/pkg/config"
-	"github.com/ysmood/tm/pkg/launch"
-	"github.com/ysmood/tm/pkg/lock"
-	"github.com/ysmood/tm/pkg/proto"
-	"github.com/ysmood/tm/pkg/server"
-	"github.com/ysmood/tm/pkg/service"
-	"github.com/ysmood/tm/pkg/store"
-	"github.com/ysmood/tm/pkg/worker"
+	"github.com/ysmood-org/tm/pkg/client"
+	"github.com/ysmood-org/tm/pkg/config"
+	"github.com/ysmood-org/tm/pkg/launch"
+	"github.com/ysmood-org/tm/pkg/lock"
+	"github.com/ysmood-org/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/server"
+	"github.com/ysmood-org/tm/pkg/service"
+	"github.com/ysmood-org/tm/pkg/store"
+	"github.com/ysmood-org/tm/pkg/worker"
 )
 
 // serverStartTimeout bounds how long a client waits for a server it started to

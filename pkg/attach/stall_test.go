@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ysmood-org/tm/pkg/proto"
 	"github.com/ysmood/got"
-	"github.com/ysmood/tm/pkg/proto"
 )
 
 // quickStall is a stall's timing shortened for tests: any typing probes, and a

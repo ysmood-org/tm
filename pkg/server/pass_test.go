@@ -6,10 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ysmood/tm/pkg/client"
-	"github.com/ysmood/tm/pkg/proto"
-	"github.com/ysmood/tm/pkg/store"
-	"github.com/ysmood/tm/pkg/transport"
+	"github.com/ysmood-org/tm/pkg/client"
+	"github.com/ysmood-org/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/store"
+	"github.com/ysmood-org/tm/pkg/transport"
 )
 
 // shares has e share a new namespace called name, with one session in it,

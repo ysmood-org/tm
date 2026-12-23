@@ -30,12 +30,12 @@ import (
 	"time"
 
 	gopty "github.com/aymanbagabas/go-pty"
+	"github.com/ysmood-org/tm/pkg/app"
+	"github.com/ysmood-org/tm/pkg/client"
+	"github.com/ysmood-org/tm/pkg/config"
+	"github.com/ysmood-org/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/store"
 	"github.com/ysmood/got"
-	"github.com/ysmood/tm/pkg/app"
-	"github.com/ysmood/tm/pkg/client"
-	"github.com/ysmood/tm/pkg/config"
-	"github.com/ysmood/tm/pkg/proto"
-	"github.com/ysmood/tm/pkg/store"
 )
 
 const (
@@ -134,7 +134,7 @@ var tmBin = sync.OnceValues(func() (string, error) {
 	// builds a tm that takes itself for that release: /self-upgrade and /remote-upgrade
 	// then ask GitHub for the latest, where the tests expect a build left alone.
 	out, err := exec.Command("go", "build", "-buildvcs=false", "-tags", "urfave_cli_no_template", "-o", bin,
-		"github.com/ysmood/tm").CombinedOutput()
+		"github.com/ysmood-org/tm").CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("build tm: %w: %s", err, out)
 	}

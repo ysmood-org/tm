@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ysmood-org/tm/pkg/proto"
 	"github.com/ysmood/got"
-	"github.com/ysmood/tm/pkg/proto"
 )
 
 // queuedClient is a client with no writer: what is queued for it stays queued.

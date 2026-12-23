@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ysmood-org/tm/pkg/config"
+	"github.com/ysmood-org/tm/pkg/store"
 	"github.com/ysmood/got"
-	"github.com/ysmood/tm/pkg/config"
-	"github.com/ysmood/tm/pkg/store"
 )
 
 // sessionEnv sets TM_SESSION and TM_NAMESPACE to the session's own identity,

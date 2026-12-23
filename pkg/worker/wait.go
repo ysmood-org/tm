@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ysmood/tm/pkg/proc"
-	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/proc"
+	"github.com/ysmood-org/tm/pkg/proto"
 )
 
 // This file is the waiting a drive does once it has typed (see proto.Drive):

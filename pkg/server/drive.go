@@ -6,7 +6,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/proto"
 )
 
 // This file is the server's part in driving a session (see proto.Drive): it

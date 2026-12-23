@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ysmood-org/tm/pkg/config"
+	"github.com/ysmood-org/tm/pkg/store"
 	"github.com/ysmood/got"
-	"github.com/ysmood/tm/pkg/config"
-	"github.com/ysmood/tm/pkg/store"
 )
 
 // nsDef stands in for a namespace id where which namespace a session is in

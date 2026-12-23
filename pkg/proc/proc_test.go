@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ysmood-org/tm/pkg/proc"
+	"github.com/ysmood-org/tm/pkg/pty"
 	"github.com/ysmood/got"
-	"github.com/ysmood/tm/pkg/proc"
-	"github.com/ysmood/tm/pkg/pty"
 )
 
 // realDir is a fresh directory by the physical path the kernel reports for it

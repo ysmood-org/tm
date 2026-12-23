@@ -8,7 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/ysmood/got"
 
-	"github.com/ysmood/tm/pkg/service"
+	"github.com/ysmood-org/tm/pkg/service"
 )
 
 // fakeService stands in for the login service, recording what /service ran.

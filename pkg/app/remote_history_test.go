@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ysmood/tm/pkg/config"
+	"github.com/ysmood-org/tm/pkg/config"
 )
 
 // connect has b connect to the namespace a shares at addr, and waits for the

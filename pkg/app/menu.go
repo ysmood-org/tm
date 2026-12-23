@@ -10,14 +10,14 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/term"
-	"github.com/ysmood/tm/pkg/attach"
-	"github.com/ysmood/tm/pkg/client"
-	"github.com/ysmood/tm/pkg/config"
-	"github.com/ysmood/tm/pkg/launch"
-	"github.com/ysmood/tm/pkg/proc"
-	"github.com/ysmood/tm/pkg/proto"
-	"github.com/ysmood/tm/pkg/store"
-	"github.com/ysmood/tm/pkg/tui"
+	"github.com/ysmood-org/tm/pkg/attach"
+	"github.com/ysmood-org/tm/pkg/client"
+	"github.com/ysmood-org/tm/pkg/config"
+	"github.com/ysmood-org/tm/pkg/launch"
+	"github.com/ysmood-org/tm/pkg/proc"
+	"github.com/ysmood-org/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/store"
+	"github.com/ysmood-org/tm/pkg/tui"
 )
 
 // Run is the entrypoint for tm with no arguments. Launched from a plain shell it

@@ -12,12 +12,12 @@ import (
 	"strings"
 
 	"github.com/muesli/cancelreader"
-	"github.com/ysmood/tm/pkg/client"
-	"github.com/ysmood/tm/pkg/config"
-	"github.com/ysmood/tm/pkg/launch"
-	"github.com/ysmood/tm/pkg/service"
-	"github.com/ysmood/tm/pkg/tui"
-	"github.com/ysmood/tm/pkg/upgrade"
+	"github.com/ysmood-org/tm/pkg/client"
+	"github.com/ysmood-org/tm/pkg/config"
+	"github.com/ysmood-org/tm/pkg/launch"
+	"github.com/ysmood-org/tm/pkg/service"
+	"github.com/ysmood-org/tm/pkg/tui"
+	"github.com/ysmood-org/tm/pkg/upgrade"
 	"golang.org/x/term"
 )
 

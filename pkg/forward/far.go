@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/proto"
 )
 
 // Far is the end of forwarded ports a machine's server holds for the

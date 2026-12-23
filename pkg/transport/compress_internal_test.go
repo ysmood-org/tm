@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ysmood-org/tm/pkg/proto"
 	"github.com/ysmood/got"
-	"github.com/ysmood/tm/pkg/proto"
 )
 
 // wire is the connection under a stream, recording what the stream sends on it.
@@ -106,7 +106,7 @@ func TestHandshakeTurnsCompressionOn(t *testing.T) {
 	_, sent := w.seen()
 	g.Eq(sent, append([]byte{byte(proto.MsgHello), 0, 0, 0, byte(len(hello.Encode()))}, hello.Encode()...))
 
-	screen := bytes.Repeat([]byte("\x1b[32mok\x1b[0m  \tgithub.com/ysmood/tm/pkg/worker\t0.41s\r\n"), 100)
+	screen := bytes.Repeat([]byte("\x1b[32mok\x1b[0m  \tgithub.com/ysmood-org/tm/pkg/worker\t0.41s\r\n"), 100)
 
 	for range 20 {
 		g.E(client.Write(proto.MsgOutput, screen))

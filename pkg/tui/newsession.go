@@ -8,9 +8,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/sahilm/fuzzy"
-	"github.com/ysmood/tm/pkg/client"
-	"github.com/ysmood/tm/pkg/dirs"
-	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/client"
+	"github.com/ysmood-org/tm/pkg/dirs"
+	"github.com/ysmood-org/tm/pkg/proto"
 )
 
 // A new session is made in two steps: /new-session (Ctrl-T) first asks where

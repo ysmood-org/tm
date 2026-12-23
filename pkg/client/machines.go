@@ -1,6 +1,6 @@
 package client
 
-import "github.com/ysmood/tm/pkg/proto"
+import "github.com/ysmood-org/tm/pkg/proto"
 
 // This file tells the machines the connected namespaces live on apart, for
 // what is done once to each machine however many of its namespaces are

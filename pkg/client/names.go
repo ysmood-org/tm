@@ -4,7 +4,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/proto"
 )
 
 // ResolveNamespace finds the namespace s names among list: s may be a

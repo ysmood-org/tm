@@ -15,14 +15,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ysmood/tm/pkg/config"
-	"github.com/ysmood/tm/pkg/launch"
-	"github.com/ysmood/tm/pkg/lock"
-	"github.com/ysmood/tm/pkg/proc"
-	"github.com/ysmood/tm/pkg/proto"
-	"github.com/ysmood/tm/pkg/pty"
-	"github.com/ysmood/tm/pkg/store"
-	"github.com/ysmood/tm/pkg/upgrade"
+	"github.com/ysmood-org/tm/pkg/config"
+	"github.com/ysmood-org/tm/pkg/launch"
+	"github.com/ysmood-org/tm/pkg/lock"
+	"github.com/ysmood-org/tm/pkg/proc"
+	"github.com/ysmood-org/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/pty"
+	"github.com/ysmood-org/tm/pkg/store"
+	"github.com/ysmood-org/tm/pkg/upgrade"
 )
 
 const (

@@ -19,11 +19,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ysmood-org/tm/pkg/config"
+	"github.com/ysmood-org/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/store"
+	"github.com/ysmood-org/tm/pkg/worker"
 	"github.com/ysmood/got"
-	"github.com/ysmood/tm/pkg/config"
-	"github.com/ysmood/tm/pkg/proto"
-	"github.com/ysmood/tm/pkg/store"
-	"github.com/ysmood/tm/pkg/worker"
 )
 
 // deadPID is above the typical process-id maximum, so nothing has it (see

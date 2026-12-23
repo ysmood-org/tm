@@ -12,11 +12,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ysmood-org/tm/pkg/config"
+	"github.com/ysmood-org/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/store"
+	"github.com/ysmood-org/tm/pkg/worker"
 	"github.com/ysmood/got"
-	"github.com/ysmood/tm/pkg/config"
-	"github.com/ysmood/tm/pkg/proto"
-	"github.com/ysmood/tm/pkg/store"
-	"github.com/ysmood/tm/pkg/worker"
 )
 
 // sockDialer opens attach streams the way the server does for a local session:

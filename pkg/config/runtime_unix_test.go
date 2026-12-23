@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/ysmood-org/tm/pkg/config"
 	"github.com/ysmood/got"
-	"github.com/ysmood/tm/pkg/config"
 )
 
 // The runtime directory must be a real directory, private to the user: anything

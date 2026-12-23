@@ -13,7 +13,7 @@ import (
 
 	"github.com/ysmood/got"
 
-	"github.com/ysmood/tm/pkg/lock"
+	"github.com/ysmood-org/tm/pkg/lock"
 )
 
 // The systemctl calls these tests expect more than once: after a unit file

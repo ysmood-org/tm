@@ -26,8 +26,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ysmood/tm/pkg/config"
-	"github.com/ysmood/tm/pkg/lock"
+	"github.com/ysmood-org/tm/pkg/config"
+	"github.com/ysmood-org/tm/pkg/lock"
 )
 
 // ErrUnsupported is an operating system tm has no service manager for.

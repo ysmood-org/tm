@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/proto"
 )
 
 // statusTimeout bounds how long /status waits on a remote namespace's

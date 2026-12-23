@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/muesli/cancelreader"
-	"github.com/ysmood/tm/pkg/client"
-	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/client"
+	"github.com/ysmood-org/tm/pkg/proto"
 	"golang.org/x/term"
 )
 

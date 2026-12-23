@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ysmood-org/tm/pkg/transport/transporttest"
 	"github.com/ysmood/got"
-	"github.com/ysmood/tm/pkg/transport/transporttest"
 	"tailscale.com/types/key"
 )
 

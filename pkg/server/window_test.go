@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/proto"
 )
 
 // relayed is a terminal and a worker with ts's relay between them, each end a

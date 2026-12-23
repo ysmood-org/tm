@@ -4,7 +4,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/proto"
 )
 
 // maxQueued bounds the output waiting to be written to one client, in bytes.

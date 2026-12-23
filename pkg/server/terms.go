@@ -3,7 +3,7 @@ package server
 import (
 	"time"
 
-	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/proto"
 )
 
 // innerTMWait bounds how long telling a session's terminals that a tm runs

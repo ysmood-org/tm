@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ysmood/tm/pkg/config"
-	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/config"
+	"github.com/ysmood-org/tm/pkg/proto"
 )
 
 // The commands that type into a session.

@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/proto"
 )
 
 // Receiver writes the item a copy stream carries into a directory, under a

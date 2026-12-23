@@ -5,9 +5,9 @@ import (
 	"log"
 	"time"
 
-	"github.com/ysmood/tm/pkg/dirs"
-	"github.com/ysmood/tm/pkg/proto"
-	"github.com/ysmood/tm/pkg/transfer"
+	"github.com/ysmood-org/tm/pkg/dirs"
+	"github.com/ysmood-org/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/transfer"
 )
 
 // serveCopy serves a copy stream (see proto.KindCopy). One about a namespace

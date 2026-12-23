@@ -6,7 +6,7 @@ import (
 	"net"
 	"os"
 
-	"github.com/ysmood/tm/pkg/config"
+	"github.com/ysmood-org/tm/pkg/config"
 )
 
 // SockAddr returns the unix-domain socket path for a session id.

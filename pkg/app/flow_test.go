@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ysmood/tm/pkg/client"
-	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/client"
+	"github.com/ysmood-org/tm/pkg/proto"
 )
 
 // A terminal that doesn't show what it is sent — a slow link — is sent a

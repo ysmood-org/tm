@@ -9,9 +9,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/ysmood/tm/pkg/dirs"
-	"github.com/ysmood/tm/pkg/proto"
-	"github.com/ysmood/tm/pkg/transfer"
+	"github.com/ysmood-org/tm/pkg/dirs"
+	"github.com/ysmood-org/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/transfer"
 )
 
 // tree makes a folder with a file, a hidden file and a subfolder holding a

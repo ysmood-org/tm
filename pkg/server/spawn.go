@@ -5,9 +5,9 @@ import (
 	"os"
 	"time"
 
-	"github.com/ysmood/tm/pkg/config"
-	"github.com/ysmood/tm/pkg/launch"
-	"github.com/ysmood/tm/pkg/store"
+	"github.com/ysmood-org/tm/pkg/config"
+	"github.com/ysmood-org/tm/pkg/launch"
+	"github.com/ysmood-org/tm/pkg/store"
 )
 
 // readyTimeout bounds how long a spawner waits for a worker to start serving. A

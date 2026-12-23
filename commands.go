@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/urfave/cli/v3"
-	"github.com/ysmood/tm/pkg/app"
+	"github.com/ysmood-org/tm/pkg/app"
 )
 
 // This file declares the commands that do, without the menu, what a person does in it:

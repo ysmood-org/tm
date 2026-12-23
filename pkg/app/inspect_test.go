@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ysmood/tm/pkg/client"
-	"github.com/ysmood/tm/pkg/store"
+	"github.com/ysmood-org/tm/pkg/client"
+	"github.com/ysmood-org/tm/pkg/store"
 )
 
 // /inspect-namespace pages how a namespace of another machine is doing, which

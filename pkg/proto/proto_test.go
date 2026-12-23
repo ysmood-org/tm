@@ -3,8 +3,8 @@ package proto_test
 import (
 	"testing"
 
+	"github.com/ysmood-org/tm/pkg/proto"
 	"github.com/ysmood/got"
-	"github.com/ysmood/tm/pkg/proto"
 )
 
 func TestAttachRoundTrip(t *testing.T) {

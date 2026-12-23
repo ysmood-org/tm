@@ -1,6 +1,6 @@
 package store
 
-import "github.com/ysmood/tm/pkg/proto"
+import "github.com/ysmood-org/tm/pkg/proto"
 
 // AllNamespaces is the virtual namespace id that matches every local session.
 const AllNamespaces = proto.AllNamespaces

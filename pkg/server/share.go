@@ -13,8 +13,8 @@ import (
 
 	"tailscale.com/tailcfg"
 
-	"github.com/ysmood/tm/pkg/proto"
-	"github.com/ysmood/tm/pkg/transport"
+	"github.com/ysmood-org/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/transport"
 )
 
 const (

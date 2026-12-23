@@ -9,9 +9,9 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/ysmood-org/tm/pkg/proc"
+	"github.com/ysmood-org/tm/pkg/proto"
 	"github.com/ysmood/got"
-	"github.com/ysmood/tm/pkg/proc"
-	"github.com/ysmood/tm/pkg/proto"
 )
 
 // The sockets that listen are listed a port at a time: once for each host it

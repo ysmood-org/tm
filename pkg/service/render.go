@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/ysmood/tm/pkg/config"
+	"github.com/ysmood-org/tm/pkg/config"
 )
 
 // The files each service manager is given are rendered here, whatever the OS
@@ -130,7 +130,7 @@ func (s *Service) systemdUnit() string {
 
 	w("[Unit]")
 	w("Description=tm server for %s", systemdEscape(s.Paths.Home))
-	w("Documentation=https://github.com/ysmood/tm")
+	w("Documentation=https://github.com/ysmood-org/tm")
 	w("")
 	w("[Service]")
 	w("ExecStart=%s server", systemdQuote(s.Exe, true))

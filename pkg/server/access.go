@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ysmood/tm/pkg/config"
-	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/config"
+	"github.com/ysmood-org/tm/pkg/proto"
 )
 
 // guarded is folders of the home directory that macOS lets a program open

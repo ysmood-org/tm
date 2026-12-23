@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/ysmood-org/tm/pkg/config"
 	"github.com/ysmood/got"
-	"github.com/ysmood/tm/pkg/config"
 )
 
 // Each home gets its own server socket, even when homes share a runtime

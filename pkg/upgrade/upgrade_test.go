@@ -15,8 +15,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/ysmood-org/tm/pkg/upgrade"
 	"github.com/ysmood/got"
-	"github.com/ysmood/tm/pkg/upgrade"
 )
 
 // latest is the fake releases page's latest release.

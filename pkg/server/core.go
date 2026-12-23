@@ -16,13 +16,13 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/ysmood/tm/pkg/config"
-	"github.com/ysmood/tm/pkg/dirs"
-	"github.com/ysmood/tm/pkg/lock"
-	"github.com/ysmood/tm/pkg/naming"
-	"github.com/ysmood/tm/pkg/proc"
-	"github.com/ysmood/tm/pkg/proto"
-	"github.com/ysmood/tm/pkg/store"
+	"github.com/ysmood-org/tm/pkg/config"
+	"github.com/ysmood-org/tm/pkg/dirs"
+	"github.com/ysmood-org/tm/pkg/lock"
+	"github.com/ysmood-org/tm/pkg/naming"
+	"github.com/ysmood-org/tm/pkg/proc"
+	"github.com/ysmood-org/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/store"
 )
 
 // Core carries out every client request over a store and its session workers.

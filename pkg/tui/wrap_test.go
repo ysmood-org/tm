@@ -7,9 +7,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/ysmood-org/tm/pkg/attach"
+	"github.com/ysmood-org/tm/pkg/store"
 	"github.com/ysmood/got"
-	"github.com/ysmood/tm/pkg/attach"
-	"github.com/ysmood/tm/pkg/store"
 )
 
 // A line with colors in it is wrapped into rows that are each drawn as they

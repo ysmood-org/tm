@@ -5,7 +5,7 @@ package attach
 import (
 	"time"
 
-	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/proto"
 )
 
 // resizePollInterval is how often the relay checks for a console size change on

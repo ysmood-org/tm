@@ -8,10 +8,10 @@ import (
 	"time"
 
 	"github.com/charmbracelet/x/term"
-	"github.com/ysmood/tm/pkg/client"
-	"github.com/ysmood/tm/pkg/config"
-	"github.com/ysmood/tm/pkg/proto"
-	"github.com/ysmood/tm/pkg/worker"
+	"github.com/ysmood-org/tm/pkg/client"
+	"github.com/ysmood-org/tm/pkg/config"
+	"github.com/ysmood-org/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/worker"
 )
 
 // This file is `tm session send`, `tm session key` and `tm session wait`:

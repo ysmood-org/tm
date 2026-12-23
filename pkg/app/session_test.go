@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/proto"
 )
 
 // TestSpawnDetachedWorker spawns a detached session worker through the real

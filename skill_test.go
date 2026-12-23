@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	"github.com/urfave/cli/v3"
+	"github.com/ysmood-org/tm/pkg/tui"
 	"github.com/ysmood/got"
-	"github.com/ysmood/tm/pkg/tui"
 )
 
 // find is the command the words name, from tm down, and the words left over:
@@ -196,5 +196,5 @@ func TestMenuCommandsHaveTwins(t *testing.T) {
 func TestHelpNamesRepo(t *testing.T) {
 	g := got.T(t)
 
-	g.Has(root().Description, "https://github.com/ysmood/tm")
+	g.Has(root().Description, "https://github.com/ysmood-org/tm")
 }

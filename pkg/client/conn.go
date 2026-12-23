@@ -7,7 +7,7 @@ import (
 	"net"
 	"sync"
 
-	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/proto"
 )
 
 // Dialer opens a new stream to a server. The caller decides what that takes: a

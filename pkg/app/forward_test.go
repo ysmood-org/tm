@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/proto"
 )
 
 // theirs is the session the other machine has in the namespace it shares

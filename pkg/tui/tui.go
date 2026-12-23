@@ -23,11 +23,11 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/atotto/clipboard"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/ysmood/tm/pkg/attach"
-	"github.com/ysmood/tm/pkg/client"
-	"github.com/ysmood/tm/pkg/dirs"
-	"github.com/ysmood/tm/pkg/proto"
-	"github.com/ysmood/tm/pkg/service"
+	"github.com/ysmood-org/tm/pkg/attach"
+	"github.com/ysmood-org/tm/pkg/client"
+	"github.com/ysmood-org/tm/pkg/dirs"
+	"github.com/ysmood-org/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/service"
 )
 
 // Origin is where the client running the menu was started: the directory,
@@ -2543,7 +2543,7 @@ func (m Model) viewHelp() string {
 // VCS tag for `go install`ed builds; a plain `go build` from a checkout reports
 // "(devel)". The repo URL is derived from the main module path.
 func buildInfo() (version, repo string) {
-	version, repo = "unknown", "https://github.com/ysmood/tm"
+	version, repo = "unknown", "https://github.com/ysmood-org/tm"
 
 	info, ok := debug.ReadBuildInfo()
 	if !ok {

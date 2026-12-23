@@ -9,14 +9,14 @@ or windows.
 ## Install
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ysmood/tm/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/ysmood-org/tm/main/install.sh | sh
 ```
 
 For Linux, macOS, and Android in [Termux](https://termux.dev). Windows builds are on the
-[releases page](https://github.com/ysmood/tm/releases). Or build from source:
+[releases page](https://github.com/ysmood-org/tm/releases). Or build from source:
 
 ```bash
-go install github.com/ysmood/tm@latest
+go install github.com/ysmood-org/tm@latest
 ```
 
 ## Usage

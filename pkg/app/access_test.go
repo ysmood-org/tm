@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ysmood/tm/pkg/config"
+	"github.com/ysmood-org/tm/pkg/config"
 )
 
 // askAccess is the question tm puts to the user of a Mac whose server lacks

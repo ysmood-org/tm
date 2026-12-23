@@ -3,7 +3,7 @@ package server
 import (
 	"sync"
 
-	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/proto"
 )
 
 // maxQueuedInput bounds the input waiting for a worker, in bytes: past it the

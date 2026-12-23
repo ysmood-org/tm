@@ -8,7 +8,7 @@ import (
 
 	winio "github.com/Microsoft/go-winio"
 
-	"github.com/ysmood/tm/pkg/config"
+	"github.com/ysmood-org/tm/pkg/config"
 )
 
 // dialTimeout bounds how long Dial waits for the pipe to accept a connection.

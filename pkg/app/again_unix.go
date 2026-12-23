@@ -6,7 +6,7 @@ import (
 	"os"
 	"syscall"
 
-	"github.com/ysmood/tm/pkg/launch"
+	"github.com/ysmood-org/tm/pkg/launch"
 )
 
 // startAgain runs tm again in this process, as it was run, from the binary at

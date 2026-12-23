@@ -6,7 +6,7 @@ import (
 	"os"
 
 	gopty "github.com/aymanbagabas/go-pty"
-	"github.com/ysmood/tm/pkg/launch"
+	"github.com/ysmood-org/tm/pkg/launch"
 )
 
 // PTY is a running command attached to a pseudo-terminal.

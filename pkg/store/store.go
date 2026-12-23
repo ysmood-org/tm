@@ -15,8 +15,8 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/ysmood/tm/pkg/config"
-	"github.com/ysmood/tm/pkg/naming"
+	"github.com/ysmood-org/tm/pkg/config"
+	"github.com/ysmood-org/tm/pkg/naming"
 )
 
 // errNotFound is returned when a session id has no metadata file. Unexported: no

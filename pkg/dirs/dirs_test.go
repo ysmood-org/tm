@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/ysmood-org/tm/pkg/dirs"
+	"github.com/ysmood-org/tm/pkg/proto"
 	"github.com/ysmood/got"
-	"github.com/ysmood/tm/pkg/dirs"
-	"github.com/ysmood/tm/pkg/proto"
 )
 
 // A directory's subdirectories are listed apart from everything else in it,

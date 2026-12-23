@@ -6,9 +6,9 @@ import (
 	"os"
 	"syscall"
 
-	"github.com/ysmood/tm/pkg/config"
-	"github.com/ysmood/tm/pkg/launch"
-	"github.com/ysmood/tm/pkg/lock"
+	"github.com/ysmood-org/tm/pkg/config"
+	"github.com/ysmood-org/tm/pkg/launch"
+	"github.com/ysmood-org/tm/pkg/lock"
 )
 
 // restart runs exe as the server again, in this process, keeping lk — the

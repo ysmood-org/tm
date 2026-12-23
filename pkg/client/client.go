@@ -10,7 +10,7 @@ package client
 import (
 	"io"
 
-	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/proto"
 )
 
 // API is everything a client can ask of tm.

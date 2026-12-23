@@ -3,8 +3,8 @@ package app
 import (
 	"testing"
 
+	"github.com/ysmood-org/tm/pkg/proto"
 	"github.com/ysmood/got"
-	"github.com/ysmood/tm/pkg/proto"
 )
 
 // peer is what these tests call the other machine's namespace.

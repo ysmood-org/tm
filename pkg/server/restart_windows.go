@@ -5,8 +5,8 @@ package server
 import (
 	"os"
 
-	"github.com/ysmood/tm/pkg/config"
-	"github.com/ysmood/tm/pkg/launch"
+	"github.com/ysmood-org/tm/pkg/config"
+	"github.com/ysmood-org/tm/pkg/launch"
 )
 
 // restart starts exe as the server again, once this one has let go of its

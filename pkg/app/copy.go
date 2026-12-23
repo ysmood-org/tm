@@ -15,11 +15,11 @@ import (
 	"time"
 
 	"github.com/charmbracelet/x/term"
-	"github.com/ysmood/tm/pkg/attach"
-	"github.com/ysmood/tm/pkg/client"
-	"github.com/ysmood/tm/pkg/proto"
-	"github.com/ysmood/tm/pkg/transfer"
-	"github.com/ysmood/tm/pkg/tui"
+	"github.com/ysmood-org/tm/pkg/attach"
+	"github.com/ysmood-org/tm/pkg/client"
+	"github.com/ysmood-org/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/transfer"
+	"github.com/ysmood-org/tm/pkg/tui"
 )
 
 // copyItem carries out a /copy (see tui.ActionCopy): it copies plan's file or

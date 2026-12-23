@@ -3,7 +3,7 @@ package attach
 import (
 	"sync/atomic"
 
-	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/proto"
 )
 
 // acker tells the session's server how much output this terminal has shown

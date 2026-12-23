@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/proto"
 )
 
 // UDP crosses between the machines on a stream, which is ordered and loses

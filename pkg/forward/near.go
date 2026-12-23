@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/proto"
 )
 
 // Opener opens a forward stream to the other machine with req, returning it

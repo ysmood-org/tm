@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ysmood-org/tm/pkg/naming"
 	"github.com/ysmood/got"
-	"github.com/ysmood/tm/pkg/naming"
 )
 
 // Inside a git repository the name is still the directory's own, not the

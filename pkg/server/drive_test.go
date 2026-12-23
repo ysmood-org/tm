@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ysmood/tm/pkg/proto"
-	"github.com/ysmood/tm/pkg/store"
+	"github.com/ysmood-org/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/store"
 )
 
 // A drive is typed by the session's worker, which says what it can't type.

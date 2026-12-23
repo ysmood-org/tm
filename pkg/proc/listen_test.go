@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/ysmood-org/tm/pkg/proc"
 	"github.com/ysmood/got"
-	"github.com/ysmood/tm/pkg/proc"
 )
 
 // A port this process listens on is among the machine's, TCP and UDP, with

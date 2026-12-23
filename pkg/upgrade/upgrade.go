@@ -25,7 +25,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ysmood/tm/pkg/launch"
+	"github.com/ysmood-org/tm/pkg/launch"
 	"golang.org/x/mod/semver"
 )
 
@@ -72,7 +72,7 @@ func isRelease(v string) bool {
 }
 
 // DefaultURL is where tm's releases are published.
-const DefaultURL = "https://github.com/ysmood/tm/releases"
+const DefaultURL = "https://github.com/ysmood-org/tm/releases"
 
 // maxDownload bounds what a release archive may weigh.
 const maxDownload = 256 << 20
