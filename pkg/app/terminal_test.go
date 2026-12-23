@@ -3,6 +3,8 @@
 package app_test
 
 import (
+	"fmt"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
@@ -268,4 +270,111 @@ func TestTerminatedKeepsSession(t *testing.T) {
 	again.must("BEFORE-42")
 	again.detach()
 	again.waitExit()
+}
+
+// The menu works on a terminal too small to show all of it: a session is found
+// by typing, attached, and the menu opened over it leads back out.
+func TestMenuOnSmallTerminals(t *testing.T) {
+	// A menu coming up hides the cursor. The rows it has at its top, the one typed
+	// on among them, are not drawn when all of them don't fit.
+	const menuUp = "\x1b[?25l"
+
+	small := func(cols, rows int) {
+		t.Run(fmt.Sprintf("%dx%d", cols, rows), func(t *testing.T) {
+			e := setupTM(t)
+			e.spawn(sessA, sessB)
+
+			tm := e.start()
+			tm.resize(cols, rows)
+			tm.must(menuUp)
+			tm.quiet()
+
+			mark := tm.mark()
+			tm.write(sessB)
+			tm.quiet()
+			tm.write(keyEnter)
+			tm.mustFrom(mark, testPrompt)
+			tm.size("SMALL", fmt.Sprintf("%dx%d", rows, cols))
+
+			mark = tm.mark()
+			tm.write(keyMenu)
+			tm.mustFrom(mark, menuUp)
+			tm.quiet()
+
+			mark = tm.mark()
+			tm.write("detach" + keyEnter)
+			tm.mustFrom(mark, detachedMsg)
+			tm.mustFrom(mark, menuUp)
+			tm.quiet()
+			tm.write(keyEsc)
+			tm.waitExit()
+
+			_, err := e.client().Session(e.ns, sessB)
+			e.E(err)
+		})
+	}
+
+	small(120, 5)
+	small(40, 12)
+	small(20, 8)
+}
+
+// A binary file printed by mistake breaks neither the session nor what is read
+// of it: the shell still runs what is typed, there and on another terminal.
+func TestBinaryOutput(t *testing.T) {
+	e := setupTM(t)
+	e.spawn(sessA)
+
+	// Every byte there is, in an order that makes sequences of some of them, and
+	// the same each time: "\033", "\233", "\220" and "\016" are among them.
+	data := make([]byte, 100_000)
+	for i := range data {
+		data[i] = byte(i * i / 7)
+	}
+
+	file := filepath.Join(e.shortDir(), "data")
+	e.put(file, string(data))
+
+	tm := e.attachRelay(sessA)
+	tm.write("cat " + file + "; printf '\\033\\\\\\033c'; echo SHOWN$((40+2))" + keyEnter)
+	tm.must("SHOWN42")
+	tm.run("AFTER")
+	tm.detach()
+	tm.waitExit()
+
+	e.Has(e.tmRun(cliSession, cliSend, sessA, cliEnter, "echo SENT$((40+2))", cliDone), "SENT42\n")
+	e.Has(e.tmRun(cliSession, "read", sessA, "--lines", "0"), "SHOWN42\n")
+
+	again := e.start()
+	again.enter(sessA)
+	again.must("SENT42")
+	again.run("AGAIN")
+	again.detach()
+	again.waitExit()
+}
+
+// Much text pasted into an attached session arrives whole, in order.
+func TestPasteLargeText(t *testing.T) {
+	e := setupTM(t)
+	e.spawn(sessA)
+
+	file := filepath.Join(e.shortDir(), "pasted")
+
+	tm := e.attachRelay(sessA)
+	tm.write("cat > " + file + "; echo SAVED$((40+2))" + keyEnter)
+	e.Desc("cat never ran").True(e.runsChild(sessA, "cat"))
+
+	var text strings.Builder
+	for i := range 4000 {
+		fmt.Fprintf(&text, "%05d %s\n", i, strings.Repeat("x", 57))
+	}
+
+	// A terminal pastes a line end as Enter sends it.
+	tm.write(strings.ReplaceAll(text.String(), "\n", "\r") + "\x04")
+	tm.must("SAVED42")
+	e.Desc("what was pasted is not what arrived").True(e.read(file) == text.String())
+
+	tm.run("AFTER")
+	tm.detach()
+	tm.waitExit()
 }

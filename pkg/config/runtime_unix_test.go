@@ -65,7 +65,8 @@ func TestCheckRuntimeTooLong(t *testing.T) {
 
 	err := at(100).CheckRuntime()
 	g.Has(err.Error(), "too long for sockets: set TM_RUNTIME to one of ")
-	_, err = fmt.Sscanf(err.Error()[strings.Index(err.Error(), "one of "):], "one of %d", &most)
+	_, allowed, _ := strings.Cut(err.Error(), "to one of ")
+	_, err = fmt.Sscanf(allowed, "%d characters", &most)
 	g.E(err)
 
 	g.Err(at(most + 1).CheckRuntime())

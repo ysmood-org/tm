@@ -244,7 +244,9 @@ func TestRelativeHome(t *testing.T) {
 	e.Desc("%s", out).E(err)
 
 	e.Has(e.tmRun(cliSession, cliList), site)
-	e.Has(e.tmRun(cliSession, cliSend, site, cliEnter, "echo HOME=$TM_HOME", cliDone), "/"+filepath.Base(e.paths.Home)+"\n")
+
+	out = []byte(e.tmRun(cliSession, cliSend, site, cliEnter, "echo HOME=$TM_HOME", cliDone))
+	e.Has(string(out), "/"+filepath.Base(e.paths.Home)+"\n")
 	e.tmRun(cliSession, "kill", site)
 }
 

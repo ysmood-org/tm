@@ -274,6 +274,34 @@ func (failingAPI) CreateSession(proto.CreateSession) (proto.Session, error) {
 	return proto.Session{}, errors.New("no shell")
 }
 
+// A path typed from "~" browses the home directory of this machine, and what is
+// in it is shown so; the session starts in the directory it is.
+func TestNewSessionDirHome(t *testing.T) {
+	g := got.T(t)
+	home := dirTree(t)
+	g.Setenv("HOME", home)
+
+	if got, err := os.UserHomeDir(); err != nil || got != home {
+		g.Skip("the home directory isn't HOME's here")
+	}
+
+	m, created := newSessionMenu(newStore(g, t), filepath.Dir(home))
+	m = send(m, ctrlKey('t'))
+
+	m = typeStr(m, "~/")
+	g.Eq(rows(m), []string{"~", "~/app", "~/lib"})
+
+	m = send(typeStr(m, "li"), keyEnterMsg)
+	g.Eq(m.mode, modeInput)
+	g.Has(ansi.Strip(m.View().Content), "in ~/lib")
+
+	// Back at the directories, "~" alone is the home directory itself.
+	m = send(typeStr(send(m, tea.KeyPressMsg{Code: tea.KeyEscape}), "~"), keyEnterMsg)
+	send(m, keyEnterMsg)
+	g.Len(*created, 1)
+	g.Eq((*created)[0].Cwd, home)
+}
+
 // A path typed that names nothing lists nothing, and Enter on it starts no
 // session anywhere else; what is typed can be put right.
 func TestNewSessionDirMissing(t *testing.T) {

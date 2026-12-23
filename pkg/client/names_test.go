@@ -1,6 +1,7 @@
 package client_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/ysmood-org/tm/pkg/client"
@@ -84,7 +85,7 @@ func TestResolveNamespaceNamedLikeAnID(t *testing.T) {
 	const idA, idAB, named = "a1b2c3d4", "a1ffffff", "77770000"
 
 	list := []proto.Namespace{
-		{ID: idA, Name: nsWork}, {ID: idAB, Name: "play"}, {ID: named, Name: "a"}, {ID: "88880000", Name: idA},
+		{ID: idA, Name: nsWork}, {ID: idAB, Name: "music"}, {ID: named, Name: "a"}, {ID: "88880000", Name: idA},
 	}
 
 	for val, id := range map[string]string{"a": named, "a1b": idA, "a1f": idAB, "7": named, idA: idA} {
@@ -95,11 +96,12 @@ func TestResolveNamespaceNamedLikeAnID(t *testing.T) {
 	}
 
 	_, _, err := client.ResolveNamespace(list, "a1")
-	g.Eq(err.Error(), "namespace a1 is ambiguous: work (a1b2), play (a1ff)")
+	g.Eq(err.Error(), "namespace a1 is ambiguous: work (a1b2), music (a1ff)")
 
 	// Two of one name are told apart by more of the id, never by a third's.
-	list = append(list, proto.Namespace{ID: "99990000", Name: "a", Remote: &proto.Remote{Host: devbox}})
-	_, _, err = client.ResolveNamespace(list, "a")
+	_, _, err = client.ResolveNamespace(slices.Concat(list, []proto.Namespace{
+		{ID: "99990000", Name: "a", Remote: &proto.Remote{Host: devbox}},
+	}), "a")
 	g.Eq(err.Error(), "namespace a is ambiguous: a (7777), a (9999)")
 }
 

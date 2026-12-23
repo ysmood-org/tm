@@ -44,7 +44,7 @@ func TestGenerateOddPaths(t *testing.T) {
 	when := time.Date(2026, 6, 29, 1, 2, 3, 0, time.UTC)
 
 	for cwd, want := range map[string]string{
-		"/srv": "srv", "/srv/": "srv", "/srv/app/": "srv/app", "/srv/app//": "srv/app", "/srv/x/../app": "srv/app",
+		"/srv": "srv", "/srv/": "srv", "/srv/app/": "srv/app", "/opt/web//": "opt/web", "/usr/x/../lib": "usr/lib",
 		"/a//b": "a/b", "/my work/é かな": "my work/é かな",
 		"/srv/.config": "srv/.config", "/srv/a\nb\t": "srv/a b ", "/": "2026-06-29-010203", ".": "2026-06-29-010203",
 	} {

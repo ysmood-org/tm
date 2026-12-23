@@ -481,6 +481,7 @@ func TestSessionNewNoDirectory(t *testing.T) {
 func TestSessionNewAtOnce(t *testing.T) {
 	e := setupTM(t)
 	e.client() // the server is up, so they start together
+
 	dir := t.TempDir()
 
 	const many = 8
@@ -505,6 +506,7 @@ func TestSessionNewAtOnce(t *testing.T) {
 	e.Len(list, many)
 
 	names := map[string]bool{}
+
 	for _, s := range list {
 		e.Desc("%s", s.ID).True(ids[s.ID])
 		names[s.Name] = true
@@ -639,4 +641,74 @@ func TestSessionCommandsFromInside(t *testing.T) {
 	tm.must(testPrompt)
 	tm.detach()
 	tm.waitExit()
+}
+
+// `tm session attach` opens what names one session: by its name, whatever is in
+// it, or the start of its id; what names none, or several, is refused, and the
+// terminal is left as it was.
+func TestSessionAttachByName(t *testing.T) {
+	e := setupTM(t)
+	c := e.client()
+
+	const spaced, first, second, third = "in two words", "3f2a1111", "5b1e2222", "7d443333"
+
+	for _, req := range []proto.CreateSession{
+		{ID: first, Name: spaced}, {ID: second, Name: site}, {ID: third, Name: site},
+	} {
+		req.NS, req.Shell = e.ns, testShell
+
+		_, err := c.CreateSession(req)
+		e.E(err)
+	}
+
+	for sel, id := range map[string]string{spaced: first, "site (7d44)": third, "5b1e": second} {
+		tm := e.startCmd(e.bin, cliSession, "attach", sel)
+		tm.must(testPrompt)
+		tm.write("echo WHO=$TM_SESSION" + keyEnter)
+		tm.must("WHO=" + id)
+		tm.detach()
+		tm.waitExit()
+	}
+
+	for sel, says := range map[string]string{
+		site: "session site is ambiguous: site (5b1e), site (7d44)", "none": `no session "none"`, "5b1": `no session "5b1"`,
+	} {
+		tm := e.startCmd(e.bin, cliSession, "attach", sel)
+		tm.must("tm session attach: " + says)
+		tm.waitExit()
+		e.Desc("%s", sel).Eq(tm.cmd.ProcessState.ExitCode(), 2)
+		e.Desc("%s", sel).False(strings.Contains(tm.out.String(), "\x1b"))
+	}
+}
+
+// --json is JSON whatever a name holds, with the characters in it as they are.
+func TestSessionListJSONNames(t *testing.T) {
+	e := setupTM(t)
+
+	const name = `<b> & "c" \d 'e' é かな 🎉`
+
+	ns := strings.TrimSpace(e.tmRun("namespace", cliNew, name))
+	id := strings.TrimSpace(e.tmRun(cliSession, cliNew, cliNS, name, "--name", name, "--cwd", "/"))
+
+	out := e.tmRun(cliSession, cliList, cliNS, name, cliJSON)
+	e.Has(out, "<b> & ")
+
+	var rows []struct{ ID, Name, Namespace, NamespaceID, Cwd string }
+
+	e.E(json.Unmarshal([]byte(out), &rows))
+	e.Len(rows, 1)
+	e.Eq(rows[0].ID, id)
+	e.Eq(rows[0].Name, name)
+	e.Eq(rows[0].Namespace, name)
+	e.Eq(rows[0].NamespaceID, ns)
+	e.Eq(rows[0].Cwd, "/")
+
+	// What reads only the start of a list doesn't have tm fail, or say anything.
+	cmd := exec.Command(testShell, "-c",
+		`"$0" session list -n '*' | head -n 1; "$0" session read "$1" --lines 0 | true`, e.bin, id)
+	cmd.Env = e.env
+	got, err := cmd.CombinedOutput()
+	e.E(err)
+	e.Has(string(got), "ID ")
+	e.Eq(strings.Count(string(got), "\n"), 1)
 }
