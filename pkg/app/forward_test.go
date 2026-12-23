@@ -46,6 +46,13 @@ func (e *tmEnv) freePort() string {
 	return ""
 }
 
+// portOf is the port of addr, a host and a port.
+func portOf(addr string) string {
+	_, port, _ := net.SplitHostPort(addr)
+
+	return port
+}
+
 // echoPort is an address of this machine whose TCP sends back what it is
 // sent, and whose UDP does in capitals.
 func (e *tmEnv) echoPort() string {
@@ -247,7 +254,7 @@ func TestForwardPortListsWhatListens(t *testing.T) {
 
 	mark = tm.mark()
 	tm.write(keyEnter)
-	tm.mustFrom(mark, "forwarding "+port+" here -> localhost:"+there+" on "+lab)
+	tm.mustFrom(mark, "forwarding listen "+portOf(port)+" -> "+lab+" "+there+", tcp and udp")
 	tm.mustFrom(mark, "tcp: listening on "+port)
 
 	b.Eq(b.overTCP(port, "hello"), "hello")
@@ -271,7 +278,7 @@ func TestForwardPortToAnotherMachine(t *testing.T) {
 	tm.must(menuRow)
 
 	mark := tm.forwardMenu(false, port, target, forwarded)
-	tm.mustFrom(mark, "forwarding "+port+" here -> "+target+" on "+lab)
+	tm.mustFrom(mark, "forwarding listen "+portOf(port)+" -> "+lab+" "+target+", tcp and udp")
 	tm.mustFrom(mark, "tcp: listening on "+port)
 	tm.mustFrom(mark, "udp: listening on "+port)
 
@@ -331,7 +338,7 @@ func TestForwardPortFromAnotherMachine(t *testing.T) {
 	tm.must(menuRow)
 
 	mark := tm.forwardMenu(true, port, target, "back")
-	tm.mustFrom(mark, "forwarding "+port+" on "+lab+" -> "+target+" here")
+	tm.mustFrom(mark, "forwarding listen "+portOf(port)+" <- "+lab+" "+target+", tcp and udp")
 	tm.mustFromRemote(mark, "tcp: listening on "+port+" on "+lab)
 	tm.mustFrom(mark, "udp: listening on "+port+" on "+lab)
 

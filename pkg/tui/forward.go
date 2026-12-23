@@ -47,7 +47,9 @@ type forwardTarget struct {
 // port to which machine. A row has the two machines around an arrow that
 // points from the one that listens — "here -> devbox", "here <- devbox" — as
 // what a session forwards is written (see forward.Describe), so ">" or "<"
-// typed lists one way alone, whatever the machines are called.
+// typed lists one way alone, whatever the machines are called. Which machine
+// listens is what the row says after, its "listens" drawn as in what a session
+// forwards (see listenSpans).
 func (m *Model) showForwardWays() {
 	targets := m.copyTargets()
 	items := make([]pickerItem, 0, 2*len(targets))
@@ -60,7 +62,7 @@ func (m *Model) showForwardWays() {
 			}
 
 			items = append(items, pickerItem{
-				label: label, also: hostOf(n), labelArrow: true, desc: desc, brief: true,
+				label: label, also: hostOf(n), descListen: true, desc: desc, brief: true,
 				hint: nsHint(n), mark: markOf(n), markAt: -1,
 				payload: forwardWay{ns: n.ID, remote: remote},
 			})
@@ -71,21 +73,27 @@ func (m *Model) showForwardWays() {
 	m.openPicker(pickForwardWay, "Forward a port:", items)
 }
 
-// arrowSpans is text in style, the arrow between the two ends of a forwarded
-// port in a color of its own, on the row the cursor is on too: which way it
-// points is what tells one way from the other.
-func arrowSpans(text string, style lipgloss.Style) []span {
-	const arrow = len("->")
+// listenSpans is text in style, with the word that says where a forwarded
+// port listens — "listen", or "listens" — in a color of its own and underlined,
+// on the row the cursor is on too: that is what tells a session that forwards
+// a port from one that runs a shell, and which machine listens.
+func listenSpans(text string, style lipgloss.Style) []span {
+	const word = "listen"
 
-	at := max(strings.Index(text, " -> "), strings.Index(text, " <- ")) + 1
-	if at == 0 {
+	at := strings.Index(text, word)
+	if at < 0 {
 		return []span{{text: text, style: style}}
+	}
+
+	end := at + len(word)
+	if strings.HasPrefix(text[end:], "s") {
+		end++
 	}
 
 	return []span{
 		{text: text[:at], style: style},
-		{text: text[at : at+arrow], style: styles().arrow.Inherit(style)},
-		{text: text[at+arrow:], style: style},
+		{text: text[at:end], style: styles().listen.Inherit(style)},
+		{text: text[end:], style: style},
 	}
 }
 
@@ -361,8 +369,7 @@ func (m Model) viewForward() string {
 		under = th.dim.Render("to ") + th.desc.Render(m.fwd.Target+" "+reaches) + "\n" +
 			th.dim.Render("8080 for that machine alone, :8080 for every address it has; tcp and udp")
 	case inputForwardName:
-		under = th.dim.Render("forwards ") +
-			renderSpans(arrowSpans(forward.Describe(m.fwd.Forward, m.fwd.label), th.desc))
+		under = renderSpans(listenSpans(forward.Describe(m.fwd.Forward, m.fwd.label), th.desc))
 	case inputNewSession, inputRenameSession, inputRenameNamespace, inputConnect, inputNameConnected,
 		inputExportName:
 	}

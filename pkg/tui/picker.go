@@ -57,11 +57,9 @@ type pickerItem struct {
 	// label at markAt, or — markAt negative — the one the hint starts with.
 	mark   remoteMark
 	markAt int
-	// labelArrow and descArrow are set on a row about a forwarded port, whose
-	// label, or desc, has an arrow between the port's two ends: it is drawn in
-	// a color of its own (see arrowSpans).
-	labelArrow bool
-	descArrow  bool
+	// descListen is set on a row about a forwarded port, whose desc says
+	// where it listens: the word is drawn as listenSpans has it.
+	descListen bool
 	// checked says the row is selected, in a picker that selects several
 	// (see picker.setMulti), where a row starts as it is given; pos is the
 	// row's place among the picker's rows, and ranged says the range being
@@ -204,8 +202,8 @@ func (it pickerItem) rowView(selected bool, w int) []string {
 		pad := max(0, min(it.labelWidth, textW/2)-lipgloss.Width(it.label))
 		spans = append(spans, span{text: strings.Repeat(" ", pad) + descGap})
 
-		if it.descArrow {
-			spans = append(spans, arrowSpans(it.desc, descStyle)...)
+		if it.descListen {
+			spans = append(spans, listenSpans(it.desc, descStyle)...)
 		} else {
 			spans = append(spans, span{text: it.desc, style: descStyle})
 		}
@@ -231,9 +229,6 @@ func (it pickerItem) rowView(selected bool, w int) []string {
 // and the cursor's glyph then stands apart from it.
 func (it pickerItem) labelSpans(style lipgloss.Style, selected bool, lead string) []span {
 	spans := it.marked(it.label, it.markAt, style, selected)
-	if it.labelArrow {
-		spans = arrowSpans(it.label, style)
-	}
 
 	if it.ranged {
 		for i := range spans {

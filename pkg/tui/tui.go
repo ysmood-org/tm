@@ -768,7 +768,7 @@ func (m *Model) menuItems() []pickerItem {
 func (m *Model) sessionRow(s proto.Session, names map[string]string) pickerItem {
 	name, dir := names[s.ID], m.sessionDir(s)
 	it := pickerItem{
-		label: name, text: name, also: []string{dir}, desc: dir, descArrow: s.Forward != nil, key: sessionKey(s.ID),
+		label: name, text: name, also: []string{dir}, desc: dir, descListen: s.Forward != nil, key: sessionKey(s.ID),
 	}
 
 	if m.ns != proto.AllNamespaces {
@@ -2575,7 +2575,7 @@ type theme struct {
 	item    lipgloss.Style
 	box     lipgloss.Style
 	online  lipgloss.Style
-	arrow   lipgloss.Style
+	listen  lipgloss.Style
 }
 
 // styles builds the lipgloss styles once, on first render.
@@ -2597,7 +2597,8 @@ var styles = sync.OnceValue(func() theme {
 		box:     lipgloss.NewStyle().Foreground(lipgloss.Color("240")),
 		// The green of a machine that is connected (see remoteMark).
 		online: lipgloss.NewStyle().Foreground(lipgloss.Color("10")),
-		// The cyan of a forwarded port's arrow (see arrowSpans).
-		arrow: lipgloss.NewStyle().Foreground(lipgloss.Color("14")),
+		// The word that says where a forwarded port listens (see listenSpans):
+		// cyan, underlined.
+		listen: lipgloss.NewStyle().Foreground(lipgloss.Color("14")).Underline(true),
 	}
 })

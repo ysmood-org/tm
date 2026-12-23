@@ -404,7 +404,10 @@ func TestAddrs(t *testing.T) {
 
 	g.Eq(Port("localhost:3000"), "3000")
 	g.Eq(Describe(proto.Forward{Listen: "127.0.0.1:8080", Target: "localhost:3000"}, "work"),
-		"127.0.0.1:8080 here -> localhost:3000 on work")
+		"listen 8080 -> work 3000")
 	g.Eq(Describe(proto.Forward{Remote: true, Listen: "127.0.0.1:8080", Target: "localhost:3000"}, "work"),
-		"127.0.0.1:8080 on work -> localhost:3000 here")
+		"listen 8080 <- work 3000")
+	g.Eq(Describe(proto.Forward{Listen: ":8080", Target: "db:5432"}, "work"), "listen *:8080 -> work db:5432")
+	g.Eq(Describe(proto.Forward{Remote: true, Listen: "[::1]:8080", Target: "127.0.0.1:3000"}, "work"),
+		"listen [::1]:8080 <- work 127.0.0.1:3000")
 }

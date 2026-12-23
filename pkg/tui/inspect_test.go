@@ -239,7 +239,7 @@ func TestInspectForwardSession(t *testing.T) {
 	g.Eq(m.Result().Action, ActionPage)
 
 	v := ansi.Strip(m.Result().Page)
-	g.Has(rowOf(g, v, "  forwards"), "127.0.0.1:9000 here -> localhost:3000 on "+nsFar)
+	g.Has(rowOf(g, v, "  forwards"), "listen 9000 -> "+nsFar+" 3000")
 	g.Has(rowOf(g, v, "  namespace"), nsFar)
 	g.Has(rowOf(g, v, "  machine"), "this one")
 	g.Has(rowOf(g, v, "  processes"), "worker pid 5, proxy pid 6")

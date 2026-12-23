@@ -16,11 +16,18 @@ import (
 	"github.com/ysmood/tm/pkg/proto"
 )
 
+// The hosts an address has when only its port was typed: listened on at the
+// loopback address, and reached at localhost.
+const (
+	listenAlone = "127.0.0.1"
+	targetAlone = "localhost"
+)
+
 // ListenAddr completes what was typed for the address to listen on. A port
 // alone listens on the machine's loopback address, so only that machine
 // reaches the port; ":port" or "*:port" listens on every address it has.
 func ListenAddr(typed string) (string, error) {
-	host, port, err := split(typed, "127.0.0.1")
+	host, port, err := split(typed, listenAlone)
 	if err != nil {
 		return "", err
 	}
@@ -35,7 +42,7 @@ func ListenAddr(typed string) (string, error) {
 // TargetAddr completes what was typed for the address a forwarded port goes
 // to. A port alone is that port of the machine reaching it.
 func TargetAddr(typed string) (string, error) {
-	host, port, err := split(typed, "localhost")
+	host, port, err := split(typed, targetAlone)
 	if err != nil {
 		return "", err
 	}
@@ -97,13 +104,36 @@ func Check(f proto.Forward) (proto.Forward, error) {
 }
 
 // Describe says what f forwards, peer being what the other machine is
-// called: where it listens, then where that goes.
+// called: where it listens, then where that goes, each address as short as it
+// can be typed (see brief): "listen 8080 -> devbox 5432" listens on 8080 here
+// and goes to 5432 of devbox, and "listen 8080 <- devbox 5432" listens on 8080
+// of devbox and goes to 5432 here. The arrow points from the machine that
+// listens, as /forward-port's "here -> devbox" and "here <- devbox" do.
 func Describe(f proto.Forward, peer string) string {
+	arrow := " -> "
 	if f.Remote {
-		return f.Listen + " on " + peer + " -> " + f.Target + " here"
+		arrow = " <- "
 	}
 
-	return f.Listen + " here -> " + f.Target + " on " + peer
+	return "listen " + brief(f.Listen, listenAlone) + arrow + peer + " " + brief(f.Target, targetAlone)
+}
+
+// brief is addr as short as it can be typed: its port alone when its host is
+// alone, the host a port typed alone has, and "*:port" when it is every
+// address the machine has.
+func brief(addr, alone string) string {
+	host, port, err := net.SplitHostPort(addr)
+
+	switch {
+	case err != nil:
+		return addr
+	case host == alone:
+		return port
+	case host == "":
+		return "*:" + port
+	}
+
+	return addr
 }
 
 // why is err without the address and the operation a net error leads with,
