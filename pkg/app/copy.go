@@ -8,6 +8,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -345,7 +346,11 @@ func CopyCommand(o CopyArgs) error {
 	}
 
 	if plan.Name == "" {
-		plan.Name = lastElem(plan.Src)
+		// Before anything is read: what has no name of its own is a whole home
+		// directory, or disk, which is seldom what was meant.
+		if plan.Name = lastElem(plan.Src); slices.Contains([]string{"", "~", ".", ".."}, plan.Name) {
+			return usagef("%s has no name to be copied under: give it one with --as", o.From)
+		}
 	}
 
 	return command(func(c *client.Client) error {

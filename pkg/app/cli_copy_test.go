@@ -150,6 +150,21 @@ func TestCopyNames(t *testing.T) {
 	a.E(err)
 	a.Len(entries, 0)
 
+	// What has no name of its own — the home directory, for one — needs one: it
+	// would be a folder called "~" here.
+	for _, from := range []string{"", "~", "~/", ".", "..", "in box/.."} {
+		said, code := b.tmFails(cliCopy, lab+":"+from, back)
+		b.Desc("%q: %s", from, said).Eq(code, 2)
+		b.Has(said, lab+":"+from+" has no name to be copied under: give it one with --as")
+	}
+
+	b.tmRun(cliCopy, lab+":~", back, "--as", "their home")
+	b.Eq(b.read(filepath.Join(back, "their home", "in box", "a:b")), "colon")
+
+	// One tm runs in goes by its own name.
+	copyIn(filepath.Join(back, "their home"), ".", lab+":in box")
+	a.Eq(a.read(filepath.Join(home, "in box", "their home", "run.sh")), "#!/bin/sh\n")
+
 	// A directory that isn't there is not made for the copy.
 	said, code := b.tmFails(cliCopy, script, lab+":nowhere")
 	b.Desc("%s", said).Eq(code, 1)
