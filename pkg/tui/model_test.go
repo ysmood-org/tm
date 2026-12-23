@@ -541,6 +541,70 @@ func TestModelHighlightedKeysNoSession(t *testing.T) {
 	}
 }
 
+// Enter with nothing matched takes nothing, not the row the cursor was on
+// before: the menu stays, and deleting what was typed brings the rows back.
+func TestModelEnterNoMatch(t *testing.T) {
+	g := got.T(t)
+	st := newStore(g, t)
+	g.E(st.SaveSession(store.Session{ID: "n1", Name: "only", Namespace: nsDefault}))
+
+	m := New(newAPI(st))
+	all := rows(m)
+	m = send(typeStr(m, "zzz"), keyEnterMsg)
+	g.False(m.quit)
+	g.Eq(m.pickFor, pickMenu)
+	g.Eq(m.pick.input.Value(), "zzz")
+	g.Len(rows(m), 0)
+
+	for range "zzz" {
+		m = send(m, tea.KeyPressMsg{Code: tea.KeyBackspace})
+	}
+
+	g.Eq(rows(m), all)
+
+	m = send(m, keyEnterMsg)
+	g.True(m.quit)
+	g.Eq(m.Result().ID, "n1")
+}
+
+// A session whose name isn't ASCII is found by typing it, or the start of it.
+func TestModelPickUnicodeName(t *testing.T) {
+	g := got.T(t)
+	st := newStore(g, t)
+
+	for id, name := range map[string]string{"u1": "café", "u2": "かな", "u3": "ascii"} {
+		g.E(st.SaveSession(store.Session{ID: id, Name: name, Namespace: nsDefault}))
+	}
+
+	for query, id := range map[string]string{"café": "u1", "caf": "u1", "か": "u2", "かな": "u2"} {
+		m := send(typeStr(New(newAPI(st)), query), keyEnterMsg)
+		g.Desc("%s", query).True(m.quit)
+		g.Desc("%s", query).Eq(m.Result().ID, id)
+	}
+}
+
+// An empty name is refused as a taken one is: the prompt stays, saying why, and
+// the session keeps its name.
+func TestModelRenameSessionEmpty(t *testing.T) {
+	g := got.T(t)
+	st := newStore(g, t)
+	g.E(st.SaveSession(store.Session{ID: "e1", Name: "zeta", Namespace: nsDefault}))
+
+	m := send(send(typeStr(New(newAPI(st)), "rs"), keyEnterMsg), keyEnterMsg)
+
+	for _, blank := range []string{"", "  "} {
+		m.input.SetValue(blank)
+		m = send(m, keyEnterMsg)
+		g.Eq(m.mode, modeInput)
+		g.Has(m.headerTitle(), emptyName)
+		g.Eq(mustGet(g, st, "e1").Name, "zeta")
+	}
+
+	m = send(typeStr(m, "eta"), keyEnterMsg)
+	g.Eq(m.mode, modePick)
+	g.Eq(mustGet(g, st, "e1").Name, "eta")
+}
+
 // Submitting the name a session already has is not a rename: nothing is printed.
 func TestModelRenameSessionUnchangedPrintsNothing(t *testing.T) {
 	g := got.T(t)

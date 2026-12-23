@@ -37,10 +37,28 @@ func TestGenerateFromTime(t *testing.T) {
 	g.Eq(naming.Generate("", when), "2026-06-29-010203")
 }
 
+// A directory near the root and one of any characters each give a name; the root
+// has none to give.
+func TestGenerateOddPaths(t *testing.T) {
+	g := got.T(t)
+	when := time.Date(2026, 6, 29, 1, 2, 3, 0, time.UTC)
+
+	for cwd, want := range map[string]string{
+		"/srv": "srv", "/a//b": "a/b", "/my work/é かな": "my work/é かな",
+		"/srv/.config": "srv/.config", "/": "2026-06-29-010203", ".": "2026-06-29-010203",
+	} {
+		g.Desc("%q", cwd).Eq(naming.Generate(filepath.FromSlash(cwd), when), filepath.FromSlash(want))
+	}
+}
+
 func TestUnique(t *testing.T) {
 	g := got.T(t)
 	taken := map[string]bool{"web": true, "web-2": true}
 
 	g.Eq(naming.Unique("web", taken), "web-3")
 	g.Eq(naming.Unique("api", taken), "api")
+
+	// The first number free is taken, and a name that ends in one is a name.
+	g.Eq(naming.Unique("web", map[string]bool{"web": true, "web-3": true}), "web-2")
+	g.Eq(naming.Unique("web-2", taken), "web-2-2")
 }

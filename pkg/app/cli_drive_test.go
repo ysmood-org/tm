@@ -197,3 +197,38 @@ func TestSendRefusals(t *testing.T) {
 	e.Has(said, "timed out after 1s")
 	e.Lt(time.Since(start), 10*time.Second)
 }
+
+// Text is typed as it is given: quotes, a variable, what isn't ASCII, and the
+// lines of a script, however its lines end.
+func TestSendText(t *testing.T) {
+	e := setupTM(t)
+	e.spawn(sessA)
+
+	send := func(text string) string {
+		e.Helper()
+
+		return e.tmStdin(text, cliSession, cliSend, sessA, cliEnter, cliDone)
+	}
+
+	e.Has(send(`echo "it's" 'a "b"' \\ $((40+2))`), "\nit's a \"b\" \\ 42\n")
+	e.Has(send("echo é かな 🎉"), "\né かな 🎉\n")
+
+	script := []string{"for i in 1 2; do", "echo LINE$((i+40))", "done"}
+
+	for _, end := range []string{"\n", "\r\n"} {
+		out := send(strings.Join(script, end) + end)
+		// Some shells print the first line behind the prompts of those typed.
+		e.Desc("%q", end).Has(out, "LINE41\nLINE42\n")
+	}
+
+	e.Has(send("cat <<X\nONE$((40+2))\nTWO$((40+2))\nX\n"), "ONE42\nTWO42\n")
+
+	// Enter alone gives a prompt; nothing at all is refused.
+	e.Has(e.tmRun(cliSession, cliSend, sessA, "", cliEnter, cliDone), strings.TrimSpace(testPrompt))
+
+	for _, nothing := range []string{"", "\n", "\r\n"} {
+		said, code := e.tmFailsWith(nothing, cliSession, cliSend, sessA)
+		e.Desc("%q: %s", nothing, said).Eq(code, 2)
+		e.Has(said, "nothing to type")
+	}
+}

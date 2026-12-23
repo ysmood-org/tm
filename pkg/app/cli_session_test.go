@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -286,4 +287,156 @@ func TestSessionUsage(t *testing.T) {
 	// The session is still there.
 	_, err := e.client().Session(e.ns, sessA)
 	e.E(err)
+}
+
+// A session is called what it was asked to be, whatever the name holds, and one
+// not given a name gets one no other session there has. It is named to the
+// commands as it is called: after --, when the name starts with a dash.
+func TestSessionNewNames(t *testing.T) {
+	e := setupTM(t)
+	c := e.client()
+	dir := t.TempDir()
+
+	newIn := func(args ...string) string {
+		e.Helper()
+
+		id := strings.TrimSpace(e.tmRun(append([]string{cliSession, cliNew, "--cwd", dir}, args...)...))
+
+		sess, err := c.Session("", id)
+		e.E(err)
+
+		return sess.Name
+	}
+
+	first := newIn()
+	e.Has(first, lastPart(dir))
+	e.Eq(newIn(), first+"-2")
+	// An empty name is none.
+	e.Eq(newIn("--name", ""), first+"-3")
+
+	for _, name := range []string{"two words", "é かな 🎉", "a/b", "-dash", "api (1)", `"quoted"`} {
+		e.Eq(newIn("--name", name), name)
+
+		e.Has(e.tmRun(cliSession, cliList), name)
+		e.tmRun(cliSession, "clear", "--", name)
+		e.tmRun(cliSession, "kill", "--", name)
+
+		said, code := e.tmFails(cliSession, "kill", "--", name)
+		e.Desc("%q: %s", name, said).Eq(code, 2)
+		e.Has(said, "no session")
+	}
+
+	// The name of one that ended is free again.
+	e.tmRun(cliSession, "kill", first)
+	e.Eq(newIn(), first)
+}
+
+// A directory that is not there, or is a file, starts no session, and leaves
+// none behind in the list.
+func TestSessionNewNoDirectory(t *testing.T) {
+	e := setupTM(t)
+	dir := t.TempDir()
+	e.put(filepath.Join(dir, "file"), "")
+
+	for _, name := range []string{"gone", "file"} {
+		said, code := e.tmFails(cliSession, cliNew, "--cwd", filepath.Join(dir, name))
+		e.Desc("%s: %s", name, said).Eq(code, 1)
+		e.Has(said, "tm session new: ")
+	}
+
+	list, err := e.client().Sessions(proto.AllNamespaces)
+	e.E(err)
+	e.Len(list, 0)
+}
+
+// A name another session of the namespace has, or none, is refused and changes
+// nothing; one's own name, and a name a session of another namespace has, are
+// fine. The space around a name is no part of it.
+func TestSessionRenameNames(t *testing.T) {
+	e := setupTM(t)
+	c := e.client()
+	work := e.namespace("work")
+	e.spawn(sessA, sessB)
+
+	_, err := c.CreateSession(proto.CreateSession{ID: "other", NS: work, Name: site, Shell: testShell})
+	e.E(err)
+
+	named := func(want string) {
+		e.Helper()
+
+		sess, err := c.Session(e.ns, sessA)
+		e.E(err)
+		e.Eq(sess.Name, want)
+	}
+
+	for name, says := range map[string]string{
+		sessB: "name already in use: " + sessB, "": "name cannot be empty", "  ": "name cannot be empty",
+	} {
+		said, code := e.tmFails(cliSession, "rename", sessA, name)
+		e.Desc("%q: %s", name, said).Eq(code, 1)
+		e.Has(said, says)
+		named(sessA)
+	}
+
+	e.tmRun(cliSession, "rename", sessA, sessA)
+	named(sessA)
+
+	e.tmRun(cliSession, "rename", sessA, site)
+	named(site)
+
+	e.tmRun(cliSession, "rename", sessA, "  two words ")
+	named("two words")
+
+	// A session still goes by its id, whatever it is called.
+	e.tmRun(cliSession, "rename", sessA, "again")
+	named("again")
+}
+
+// Asked for more lines than there are, `tm session read` prints what there is:
+// a session that printed nothing but its prompt has that, and one just cleared
+// has nothing until it prints again.
+func TestSessionReadShort(t *testing.T) {
+	e := setupTM(t)
+	e.spawn(sessA)
+
+	prompt := strings.TrimSpace(testPrompt)
+
+	e.tmRun(cliSession, cliSend, sessA, cliEnter, "echo ONE$((40+2))", cliDone)
+	e.Eq(e.tmRun(cliSession, "read", sessA, "--lines", "5000"), prompt+" echo ONE$((40+2))\nONE42\n"+prompt+"\n")
+	e.Eq(e.tmRun(cliSession, "read", sessA, "--lines", "1"), prompt+"\n")
+
+	e.tmRun(cliSession, "clear", sessA)
+	e.Eq(e.tmRun(cliSession, "read", sessA), "")
+	e.Eq(e.tmRun(cliSession, "read", sessA, "--lines", "0"), "")
+
+	e.tmRun(cliSession, cliSend, sessA, cliEnter, "echo TWO", cliDone)
+
+	out := e.tmRun(cliSession, "read", sessA)
+	e.Has(out, "\nTWO\n")
+	e.False(strings.Contains(out, "ONE"))
+}
+
+// A program can end the session it runs in, and `tm session attach` run in a
+// session refuses to open that session on itself.
+func TestSessionCommandsFromInside(t *testing.T) {
+	e := setupTM(t)
+	e.spawn(sessA, sessB)
+
+	tm := e.attachRelay(sessA)
+
+	mark := tm.mark()
+	tm.write(e.bin + " session attach " + sessA + keyEnter)
+	tm.mustFrom(mark, "this is session "+sessA+" already")
+	tm.run("STILL-HERE")
+
+	mark = tm.mark()
+	tm.write(e.bin + " session kill $TM_SESSION" + keyEnter)
+	tm.mustFrom(mark, exitedSess)
+	tm.mustFrom(mark, menuRow)
+	e.True(e.recordGone(sessA))
+
+	tm.enter(sessB)
+	tm.must(testPrompt)
+	tm.detach()
+	tm.waitExit()
 }

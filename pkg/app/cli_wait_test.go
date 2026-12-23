@@ -220,3 +220,91 @@ func TestSessionReadScreen(t *testing.T) {
 	e.tmRun(cliSession, cliKey, sessA, "enter", cliDone)
 	e.Has(e.tmRun(cliSession, "read", sessA, "--screen"), "\n30\n")
 }
+
+// Of several things waited for, the first to come ends the wait: a command that
+// is over is not waited on for the output it never printed, and one that failed
+// is over like any other.
+func TestWaitForFirst(t *testing.T) {
+	e := setupTM(t)
+	e.spawn(sessA)
+
+	e.Has(e.tmRun(cliSession, cliSend, sessA, cliEnter, "echo a", cliDone, cliFor, "never"), "\na\n")
+	e.Has(e.tmRun(cliSession, cliSend, sessA, cliEnter, "echo b; sleep 300", cliDone, cliFor, "^b$"), "\nb\n")
+
+	// It is still under way, so it isn't over: a wait says so in time.
+	said, code := e.tmFails(cliSession, cliWait, sessA, cliDone, cliTimeout, "500ms")
+	e.Desc("%s", said).Eq(code, 124)
+
+	e.tmRun(cliSession, cliKey, sessA, "ctrl-c", cliDone)
+	e.Has(e.tmRun(cliSession, cliSend, sessA, cliEnter, "false", cliDone), "false\n")
+
+	// With nothing running there is nothing to wait for.
+	e.tmRun(cliSession, cliWait, sessA, cliDone)
+}
+
+// ended is how a tm that ran beside the test ended.
+type ended struct {
+	out  string
+	code int
+}
+
+// tmBeside starts tm with args beside the test, and says how it ended once it
+// has.
+func (e *tmEnv) tmBeside(args ...string) chan ended {
+	e.Helper()
+
+	cmd := exec.Command(e.bin, args...)
+	cmd.Env = e.env
+
+	var out strings.Builder
+
+	cmd.Stdout, cmd.Stderr = &out, &out
+	e.E(cmd.Start())
+
+	done := make(chan ended, 1)
+
+	go func() {
+		_ = cmd.Wait()
+		done <- ended{out.String(), cmd.ProcessState.ExitCode()}
+	}()
+
+	return done
+}
+
+// Several waits on one session each see what they wait for, and a session
+// killed under them ends them all with status 1.
+func TestWaitsSideBySide(t *testing.T) {
+	e := setupTM(t)
+	e.spawn(sessA)
+
+	// begun starts a send that waits for re, and returns once its wait has
+	// begun: it does before the text is typed, so what that prints says so.
+	begun := func(name, re string) chan ended {
+		e.Helper()
+
+		done := e.tmBeside(cliSession, cliSend, sessA, cliEnter, "echo "+name+"$((40+2))", cliFor, re)
+		e.True(gone(func() bool { return strings.Contains(e.tmRun(cliSession, "read", sessA), "\n"+name+"42\n") }))
+
+		return done
+	}
+
+	first, second := begun("FIRST", "^PING42$"), begun("SECOND", "PING4.$")
+
+	e.tmRun(cliSession, cliSend, sessA, cliEnter, "echo PING$((40+2))")
+
+	for _, w := range []chan ended{first, second} {
+		got := <-w
+		e.Desc("%s", got.out).Eq(got.code, 0)
+		e.Has(got.out, "\nPING42\n")
+	}
+
+	first, second = begun("THIRD", "never"), begun("FOURTH", "never")
+
+	e.tmRun(cliSession, "kill", sessA)
+
+	for _, w := range []chan ended{first, second} {
+		got := <-w
+		e.Desc("%s", got.out).Eq(got.code, 1)
+		e.Has(got.out, "the session ended")
+	}
+}

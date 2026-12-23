@@ -5,6 +5,8 @@ package app_test
 import (
 	"encoding/json"
 	"net"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -81,6 +83,79 @@ func TestCopyCommand(t *testing.T) {
 		b.Desc("%q: %s", c.args, said).Eq(code, c.code)
 		b.Has(said, c.says)
 	}
+}
+
+// What a file is called makes no difference to a copy — spaces, what isn't
+// ASCII, a dash, a colon behind a "./" — nor that it is empty, and a script
+// arrives as one that runs. A path of this machine may start where tm runs, and
+// one of the other at its home directory.
+func TestCopyNames(t *testing.T) {
+	a := setupTM(t)
+	home, src, back := a.shortDir(), a.shortDir(), a.shortDir()
+
+	// Before a's server starts, which withRelay has it do: a path there starts at
+	// the home directory that server has, which must not be the user's.
+	a.env = append(a.env, "HOME="+home)
+	opt := a.withRelay(t)
+
+	b := a.otherHome()
+	b.useRelay(opt)
+
+	addr, err := a.client().ShareNamespace(a.ns)
+	a.E(err)
+	a.E(a.client().RenameNamespace(a.ns, lab))
+
+	_, err = b.client().Connect(addr)
+	b.E(err)
+
+	// copyIn runs tm copy in directory dir.
+	copyIn := func(dir string, args ...string) {
+		b.Helper()
+
+		cmd := exec.Command(b.bin, append([]string{cliCopy}, args...)...)
+		cmd.Env, cmd.Dir = b.env, dir
+		out, err := cmd.CombinedOutput()
+		b.Desc("%q: %s", args, out).E(err)
+	}
+
+	b.E(os.Mkdir(filepath.Join(home, "in box"), 0o755))
+
+	for name, text := range map[string]string{
+		"two words.txt": "words", "é かな 🎉": "text", "a:b": "colon", "-dash": "dash", "empty": "", ".hidden": "dot",
+	} {
+		b.put(filepath.Join(src, name), text)
+
+		// There, from the directory tm runs in, and back into it.
+		copyIn(src, "./"+name, lab+":in box")
+		a.Desc("%q", name).Eq(a.read(filepath.Join(home, "in box", name)), text)
+
+		copyIn(back, lab+":~/in box/"+name, ".")
+		b.Desc("%q", name).Eq(b.read(filepath.Join(back, name)), text)
+	}
+
+	script := filepath.Join(src, "run.sh")
+	b.put(script, "#!/bin/sh\n")
+	b.E(os.Chmod(script, 0o755))
+	copyIn(src, "run.sh", lab+":")
+
+	info, err := os.Stat(filepath.Join(home, "run.sh"))
+	a.E(err)
+	a.Eq(info.Mode().Perm(), os.FileMode(0o755))
+
+	// A folder named with the slash a shell completes it with is that folder.
+	b.E(os.Mkdir(filepath.Join(src, "none in it"), 0o755))
+	copyIn(src, "none in it/", lab+":")
+
+	entries, err := os.ReadDir(filepath.Join(home, "none in it"))
+	a.E(err)
+	a.Len(entries, 0)
+
+	// A directory that isn't there is not made for the copy.
+	said, code := b.tmFails(cliCopy, script, lab+":nowhere")
+	b.Desc("%s", said).Eq(code, 1)
+
+	_, err = os.Stat(filepath.Join(home, "nowhere"))
+	b.True(os.IsNotExist(err))
 }
 
 // `tm port list` shows what listens, here or at a namespace's machine, and

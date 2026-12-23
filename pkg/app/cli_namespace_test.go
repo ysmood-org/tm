@@ -96,3 +96,95 @@ func TestNamespaceCommands(t *testing.T) {
 		e.Has(said, c.says)
 	}
 }
+
+// Names of namespaces: one there is already, none, and the one that means every
+// namespace are refused; any other is the namespace's, less the space around it,
+// and names it to every command.
+func TestNamespaceNames(t *testing.T) {
+	e := setupTM(t)
+	work := e.namespace(nsWork)
+
+	const taken, invalid = "already in use: " + nsWork, "invalid namespace name"
+
+	for name, says := range map[string]string{
+		nsWork: taken, " " + nsWork + " ": taken, "": invalid, "  ": invalid, "*": invalid,
+	} {
+		said, code := e.tmFails(cliNamespace, cliNew, name)
+		e.Desc("new %q: %s", name, said).Eq(code, 1)
+		e.Has(said, says)
+
+		// Renaming another to it is refused just so.
+		said, code = e.tmFails(cliNamespace, "rename", e.ns, name)
+		e.Desc("rename %q: %s", name, said).Eq(code, 1)
+		e.Has(said, says)
+	}
+
+	// Its own name is no other's.
+	e.tmRun(cliNamespace, "rename", nsWork, nsWork)
+
+	for _, name := range []string{"my project", "é かな", "a/b"} {
+		e.tmRun(cliNamespace, "rename", work, name)
+		e.Has(e.tmRun(cliNamespace, cliList), name)
+
+		id := strings.TrimSpace(e.tmRun(cliSession, cliNew, cliNS, name))
+
+		sess, err := e.client().Session("", id)
+		e.E(err)
+		e.Eq(sess.Namespace, work)
+	}
+}
+
+// Sessions of one name that a dropped namespace brings together stay apart: each
+// keeps running, and is told from the other by its label.
+func TestNamespaceDropSameNames(t *testing.T) {
+	e := setupTM(t)
+	c := e.client()
+	work := e.namespace(nsWork)
+
+	for _, req := range []proto.CreateSession{{ID: "aaaa1111", NS: e.ns}, {ID: "bbbb2222", NS: work}} {
+		req.Name, req.Shell = site, testShell
+
+		_, err := c.CreateSession(req)
+		e.E(err)
+	}
+
+	e.tmRun(cliSession, "clear", cliNS, nsWork, site)
+	e.tmRun(cliNamespace, "drop", nsWork)
+
+	said, code := e.tmFails(cliSession, "clear", site)
+	e.Eq(code, 2)
+	e.Has(said, "session site is ambiguous: site (aaaa), site (bbbb)")
+
+	e.Has(e.tmRun(cliSession, cliSend, "site (bbbb)", cliEnter, "echo WHO=$TM_SESSION", cliDone), "WHO=bbbb2222\n")
+	e.tmRun(cliSession, "rename", "site (bbbb)", "other")
+	e.tmRun(cliSession, "kill", site)
+
+	list, err := c.Sessions(e.ns)
+	e.E(err)
+	e.Len(list, 1)
+	e.Eq(list[0].ID, "bbbb2222")
+
+	// Dropped once, it is there no more.
+	said, code = e.tmFails(cliNamespace, "drop", nsWork)
+	e.Eq(code, 2)
+	e.Has(said, `no namespace "work"`)
+}
+
+// What is no address adds no namespace.
+func TestNamespaceConnectNoAddress(t *testing.T) {
+	e := setupTM(t)
+
+	for _, blank := range []string{"", "\n", "  \n"} {
+		said, code := e.tmFailsWith(blank, cliNamespace, "connect")
+		e.Desc("%q: %s", blank, said).Eq(code, 2)
+		e.Has(said, "no address: it is read from stdin")
+	}
+
+	said, code := e.tmFailsWith("not-an-address\n", cliNamespace, "connect")
+	e.Desc("%s", said).Eq(code, 1)
+	e.Has(said, "tm namespace connect: ")
+
+	list, err := e.client().Namespaces()
+	e.E(err)
+	e.Len(list, 1)
+}

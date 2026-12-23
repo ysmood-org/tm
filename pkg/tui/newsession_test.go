@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -205,6 +206,104 @@ func TestNewSessionNameSelected(t *testing.T) {
 
 	// Esc in the directory picker leaves /new-session.
 	g.Eq(send(back, tea.KeyPressMsg{Code: tea.KeyEscape}).pickFor, pickMenu)
+}
+
+// The name of a new session is what was typed, less the space around it, its
+// lines pasted as one; with none the prompt stays, saying why, and makes nothing.
+func TestNewSessionNameTyped(t *testing.T) {
+	g := got.T(t)
+
+	// named is the menu at the name prompt, with nothing in it.
+	named := func() (Model, *[]proto.CreateSession) {
+		m, created := newSessionMenu(newStore(g, t), dirTree(t))
+		m = send(send(send(m, ctrlKey('t')), keyEnterMsg), tea.KeyPressMsg{Code: tea.KeyBackspace})
+		g.Eq(m.mode, modeInput)
+		g.Eq(m.input.Value(), "")
+
+		return m, created
+	}
+
+	for _, blank := range []string{"", "   "} {
+		m, created := named()
+		m = send(typeStr(m, blank), keyEnterMsg)
+		g.Desc("%q", blank).Eq(m.mode, modeInput)
+		g.Has(m.headerTitle(), emptyName)
+		g.False(m.quit)
+		g.Len(*created, 0)
+
+		// A name typed then is taken.
+		m = send(typeStr(m, "web"), keyEnterMsg)
+		g.True(m.quit)
+		g.Len(*created, 1)
+		g.Eq((*created)[0].Name, "web")
+	}
+
+	for _, name := range []string{"two words", "é かな", "/status", "q"} {
+		m, created := named()
+		g.True(send(typeStr(m, " "+name+" "), keyEnterMsg).quit)
+		g.Len(*created, 1)
+		g.Eq((*created)[0].Name, name)
+	}
+
+	m, created := named()
+	send(send(m, tea.PasteMsg{Content: "pasted\n"}), keyEnterMsg)
+	g.Len(*created, 1)
+	g.Eq((*created)[0].Name, "pasted")
+
+	// A wide character is deleted whole.
+	m, _ = named()
+	g.Eq(send(typeStr(m, "aか"), tea.KeyPressMsg{Code: tea.KeyBackspace}).input.Value(), "a")
+}
+
+// A session that can't be started leaves the menu up, saying why.
+func TestNewSessionFails(t *testing.T) {
+	g := got.T(t)
+
+	m := New(failingAPI{newAPI(newStore(g, t))}).WithOrigin(Origin{Cwd: dirTree(t)})
+	m = send(send(send(m, ctrlKey('t')), keyEnterMsg), keyEnterMsg)
+	g.False(m.quit)
+	g.Eq(m.mode, modePick)
+	g.Eq(m.pickFor, pickMenu)
+	g.Has(m.headerTitle(), "failed to start session: no shell")
+}
+
+// failingAPI is a test menu's API that starts no session.
+type failingAPI struct{ fakeAPI }
+
+func (failingAPI) CreateSession(proto.CreateSession) (proto.Session, error) {
+	return proto.Session{}, errors.New("no shell")
+}
+
+// A path typed that names nothing lists nothing, and Enter on it starts no
+// session anywhere else; what is typed can be put right.
+func TestNewSessionDirMissing(t *testing.T) {
+	g := got.T(t)
+	root := dirTree(t)
+	m, created := newSessionMenu(newStore(g, t), root)
+
+	m = typeStr(send(m, ctrlKey('t')), root+"/nothing/")
+	g.Len(rows(m), 0)
+
+	m = send(m, keyEnterMsg)
+	g.Eq(m.pickFor, pickNewSessionDir)
+	g.Eq(m.mode, modePick)
+
+	// A file is no directory to start in.
+	for range "nothing/" {
+		m = send(m, tea.KeyPressMsg{Code: tea.KeyBackspace})
+	}
+
+	m = send(typeStr(m, "notes"), keyEnterMsg)
+	g.Eq(m.mode, modePick)
+
+	for range "notes" {
+		m = send(m, tea.KeyPressMsg{Code: tea.KeyBackspace})
+	}
+
+	m = send(send(typeStr(m, "app"), keyEnterMsg), keyEnterMsg)
+	g.True(m.quit)
+	g.Len(*created, 1)
+	g.Eq((*created)[0].Cwd, filepath.Join(root, "app"))
 }
 
 // The directories of the other machine in these tests (see devboxDirs), and

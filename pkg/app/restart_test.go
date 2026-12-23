@@ -61,3 +61,54 @@ func TestRebootRestartsSession(t *testing.T) {
 	tm.detach()
 	tm.waitExit()
 }
+
+// A session whose directory was deleted is restarted all the same after a
+// reboot, with its history: in the directory it was started in, or, with that
+// gone too, at home.
+func TestRebootDirectoryGone(t *testing.T) {
+	e := setupTM(t)
+
+	home, err := filepath.EvalSymlinks(e.shortDir())
+	e.E(err)
+
+	// Before the server starts: it is what says where home is.
+	e.env = append(e.env, "HOME="+home)
+
+	first, err := filepath.EvalSymlinks(e.tempDir("tmfirst"))
+	e.E(err)
+	second, err := filepath.EvalSymlinks(e.tempDir("tmsecond"))
+	e.E(err)
+
+	id := strings.TrimSpace(e.tmRun(cliSession, cliNew, "--name", sessA, "--cwd", first))
+
+	// restarted deletes dir, has every process of the session die, and checks
+	// where it is restarted.
+	restarted := func(dir, want string) {
+		e.Helper()
+
+		sess, err := e.st.GetSession(id)
+		e.E(err)
+		e.E(os.RemoveAll(dir))
+		e.tmRun("server", "stop")
+		e.crash(sess.PID, sess.ShellPID)
+		e.True(pidGone(sess.PID))
+
+		e.Has(e.tmRun(cliSession, cliSend, sessA, cliEnter, "pwd", cliFor, "^"+want+"$"), "\n"+want+"\n")
+	}
+
+	e.tmRun(cliSession, cliSend, sessA, cliEnter, "cd "+second+"; echo BEFORE$((40+2))", cliDone)
+
+	// The worker saves the shell's directory and screen every few seconds.
+	e.True(gone(func() bool {
+		cwd, _ := os.ReadFile(e.paths.CwdFile(id))
+		screen, _ := os.ReadFile(e.paths.ScreenFile(id))
+
+		return string(cwd) == second && strings.Contains(string(screen), "BEFORE42")
+	}))
+
+	restarted(second, first)
+	e.Has(e.tmRun(cliSession, "read", sessA), "\nBEFORE42\n")
+
+	restarted(first, home)
+	e.Has(e.tmRun(cliSession, "read", sessA), "\nBEFORE42\n")
+}

@@ -47,6 +47,35 @@ func TestResolveNamespace(t *testing.T) {
 	g.Has(err.Error(), "work (3f2a), work (9c00)")
 }
 
+// A value with space around it is what is inside it, and one that is only space
+// names nothing: not the first namespace, nor every one.
+func TestResolveNamespaceBlank(t *testing.T) {
+	g := got.T(t)
+
+	const workID, projectID = "5b1e0000", "7d440000"
+
+	list := []proto.Namespace{{ID: workID, Name: nsWork}, {ID: projectID, Name: "my project"}}
+
+	for _, blank := range []string{"", "  ", "\n"} {
+		_, found, err := client.ResolveNamespace(list, blank)
+		g.E(err)
+		g.Desc("%q", blank).False(found)
+	}
+
+	for val, id := range map[string]string{
+		" work\n": workID, "my project": projectID, workID: workID,
+	} {
+		ns, found, err := client.ResolveNamespace(list, val)
+		g.E(err)
+		g.Desc("%q", val).True(found)
+		g.Desc("%q", val).Eq(ns.ID, id)
+	}
+
+	_, found, err := client.ResolveNamespace(nil, nsWork)
+	g.E(err)
+	g.False(found)
+}
+
 // Only namespaces that share a name get a suffix: the start of their id, long
 // enough to tell them apart, wherever they live.
 func TestDisplayNames(t *testing.T) {

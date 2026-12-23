@@ -234,6 +234,93 @@ func TestScreenEditing(t *testing.T) {
 	g.Eq(row("\x1b[5Ca\x1b[3Db\x1b[Gc"), "c  b a")  // relative moves
 }
 
+// The moves full-screen programs make between rows and tab stops, none of which
+// leaves the screen or scrolls it.
+func TestScreenCursorMoves(t *testing.T) {
+	g := got.T(t)
+
+	at := func(in string, x, y int) {
+		g.Helper()
+
+		s, hist := feed(20, 5, in)
+		g.Desc("%q", in).Eq([]int{s.x, s.y}, []int{x, y})
+		g.Desc("%q", in).Eq(hist, "")
+	}
+
+	at("ab\x1b[2B", 2, 2)          // CUD
+	at("ab\x1b[99B", 2, 4)         // ...which stops at the bottom
+	at("ab\x1b[3;5H\x1b[A", 4, 1)  // CUU
+	at("ab\x1b[99A", 2, 0)         // ...and at the top
+	at("ab\x1b[2E", 0, 2)          // CNL
+	at("ab\x1b[4;5H\x1b[2F", 0, 1) // CPL
+	at("ab\x1b[4d", 2, 3)          // VPA
+	at("ab\x1b[99;99H", 19, 4)     // CUP
+	at("ab\x1b[0;0H", 0, 0)        // ...a 0 being a 1
+	at("ab\x1b[99C", 19, 0)        // CUF
+	at("ab\x1b[99D", 0, 0)         // CUB
+
+	at("ab\x1b[I", 8, 0) // CHT
+	at("ab\x1b[2I", 16, 0)
+	at("ab\x1b[9I", 19, 0)
+	at("ab\x1b[11G\x1b[Z", 8, 0) // CBT, to the stop before it
+	at("ab\x1b[9G\x1b[Z", 0, 0)  // ...and from one to the one before
+	at("ab\x1b[11G\x1b[9Z", 0, 0)
+
+	// No further than the scroll region it is in.
+	at("\x1b[2;4r\x1b[2;1H\x1b[9B", 0, 3)
+	at("\x1b[2;4r\x1b[4;1H\x1b[9A", 0, 1)
+
+	// ESC M goes up a row, and scrolls down only from the top one: how less and
+	// vim scroll back.
+	s, hist := feed(10, 3, "a\r\nb\r\nc\x1bMX\x1b[H\x1bMtop")
+	g.Eq(hist, "")
+	g.Eq(s.shown(), []string{"top", "a", "bX"})
+
+	// ESC D and ESC E go down one, and scroll from the bottom row.
+	s, hist = feed(10, 2, "a\x1bDb\x1bEc")
+	g.Eq(hist, "a\n")
+	g.Eq(s.shown(), []string{" b", "c"})
+}
+
+// Colors of 256 and of 24 bits, in either form programs write them in, and the
+// attributes turned off one by one, are recorded as they were set.
+func TestScreenColors(t *testing.T) {
+	g := got.T(t)
+
+	row := func(in string) string {
+		s, _ := feed(20, 1, in)
+
+		return s.shown()[0]
+	}
+
+	for _, sgr := range []string{
+		"38;5;208", "48;5;17", "38;2;255;128;0", "48;2;1;2;3", "38:5:208", "38:2::255:128:0",
+		"4:3", "4:3;58;5;9", "4:3;58:2::1:2:3", "91", "103", "1;3;9", "53",
+	} {
+		g.Eq(row("\x1b["+sgr+"mx"), "\x1b["+sgr+"mx\x1b[0m")
+	}
+
+	g.Eq(row("\x1b[1;38;5;208;48;2;1;2;3mx"), "\x1b[1;38;5;208;48;2;1;2;3mx\x1b[0m")
+	g.Eq(row("\x1b[1;38;5;208mx\x1b[39my\x1b[22mz"), "\x1b[1;38;5;208mx\x1b[0m\x1b[1my\x1b[0mz")
+	g.Eq(row("\x1b[4;38;5;208mx\x1b[my"), "\x1b[4;38;5;208mx\x1b[0my")
+
+	// Cut short, a color sets nothing, and is not printed.
+	for _, sgr := range []string{"38", "38;5", "38;2;1;2", "38;9;1"} {
+		g.Eq(row("\x1b["+sgr+"mx"), "x")
+	}
+}
+
+// A soft reset, which programs send to start afresh, undoes modes, colors and
+// the scroll region, and leaves what is on the screen, and the cursor, alone.
+func TestScreenSoftReset(t *testing.T) {
+	g := got.T(t)
+
+	s, hist := feed(5, 3, "a\r\nb\x1b[31;1m\x1b[4h\x1b[?7l\x1b[1;2r\x1b[2;2H\x1b[!p", "cdefg")
+	g.Eq(hist, "")
+	g.Eq(s.shown(), []string{"a", "bcdef", "g"})
+	g.Eq([]int{s.top, s.bot}, []int{0, 2})
+}
+
 // Autowrap off overwrites the last column instead of wrapping.
 func TestScreenAutowrapOff(t *testing.T) {
 	g := got.T(t)
