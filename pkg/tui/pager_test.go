@@ -305,3 +305,76 @@ func TestPagerClosesTextOpenedLate(t *testing.T) {
 	p.Init()()
 	g.True(text.closed)
 }
+
+// Whatever a text holds — nothing, blank lines, wide characters, emoji of several
+// characters, a tab, a link, bytes that are no text — and however small the
+// terminal is made meanwhile, each screen fits it, and moving and searching
+// leave it on the text.
+func TestPagerOddTexts(t *testing.T) {
+	const link = "\x1b]8;;https://example.com\x1b\\"
+
+	for name, text := range map[string]string{
+		"nothing": "", "a blank line": "\n", "blank lines": strings.Repeat("\n", 40), "no line end": "x",
+		"wide":     strings.Repeat("かな", 60) + "\nend",
+		"emoji":    strings.Repeat("👩\u200d💻e\u0301", 40),
+		"a tab":    "a\tb\n",
+		"a link":   link + strings.Repeat("link ", 40) + "\x1b]8;;\x1b\\\n",
+		"no text":  "a\xff\xfeb\x00\x07c\nend",
+		"one long": "\x1b[31m" + strings.Repeat("red ", 500) + "\x1b[0m\nend",
+	} {
+		tp := newTestPager(t, 80, 24, PageText{Open: textOf(text)})
+
+		fits := func(width, height int) {
+			tp.Helper()
+
+			rows := strings.Split(tp.p.View().Content, "\n")
+			tp.Desc("%s at %dx%d", name, width, height).Len(rows, height)
+
+			for _, row := range rows {
+				tp.Desc("%s at %dx%d: %q", name, width, height, row).Lte(ansi.StringWidth(row), width)
+			}
+
+			top := tp.p.texts[0].top
+			tp.Desc("%s: %v", name, top).Lte(top.line, max(0, len(tp.p.texts[0].lines)-1))
+		}
+
+		for _, size := range [][2]int{{80, 24}, {40, 10}, {20, 8}, {200, 60}} {
+			tp.update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+			fits(size[0], size[1])
+
+			for _, key := range []rune{'j', 'G', 'k', 'f', 'b', 'd', 'u', 'G', 'j', 'g'} {
+				tp.press(key)
+				fits(size[0], size[1])
+			}
+
+			for _, find := range []string{"e", "な", "\u0301", " ", "nowhere"} {
+				tp.ask('/', find)
+				tp.press('n', 'N', 'G')
+				tp.ask('?', find)
+				fits(size[0], size[1])
+			}
+		}
+	}
+}
+
+// Wide characters, and emoji and accents of several, are found by any of the
+// characters they are of, and drawn found whole.
+func TestPagerSearchWide(t *testing.T) {
+	tp := newTestPager(t, 40, 10, PageText{Open: textOf("first\nかな e\u0301 👩\u200d💻 straße\nlast")})
+
+	for find, marked := range map[string]string{
+		"な": "な", "かな": "かな", "e\u0301": "e\u0301", "👩": "👩\u200d💻", "💻": "👩\u200d💻", "STRAß": "", "stra": "stra",
+	} {
+		tp.press('g')
+		tp.ask('/', find)
+
+		if marked == "" {
+			tp.Desc("%s", find).Has(tp.p.note, "not found")
+
+			continue
+		}
+
+		tp.Desc("%s", find).Eq(tp.p.texts[0].hit, 1)
+		tp.Desc("%s", find).Eq(strings.Join(tp.marked(), ""), marked)
+	}
+}

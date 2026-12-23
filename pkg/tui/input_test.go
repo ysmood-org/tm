@@ -270,3 +270,26 @@ func TestUndoPagerSearch(t *testing.T) {
 	tp.update(undoKey)
 	tp.Eq(tp.p.ask.in.Value(), "")
 }
+
+// Undo counts characters, not bytes: the cursor comes back to where it was among
+// wide ones, and a step in the middle of a line leaves the rest as it is.
+func TestUndoWideCharacters(t *testing.T) {
+	l := newTestLine(t, "", false).typed("かな é 👩 ok")
+	at := func(text string, col int) {
+		l.Helper()
+		l.Eq(l.in.Value(), text)
+		l.Desc("%s", text).Eq(l.in.Column(), col)
+	}
+
+	at("かな é 👩 ok", 9)
+	l.press(undoKey)
+	at("かな é 👩 ", 7)
+
+	l.press(redoKey, leftKey, leftKey, leftKey, leftKey).typed("x")
+	at("かな é x👩 ok", 6)
+	l.press(undoKey)
+	at("かな é 👩 ok", 5)
+
+	l.press(eraseKey, eraseKey)
+	at("かな👩 ok"[:0]+"かな 👩 ok"[:len("かな")]+" 👩 ok", 3)
+}
