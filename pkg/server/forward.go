@@ -27,11 +27,14 @@ func forwardTarget(op string, a proto.Args) string {
 	return ""
 }
 
-// clientFor returns r's rpc client to pass request op on with. A rename waits
-// for a connection that is coming up: it is what /connect asks for next, right
-// after the namespace was added.
+// clientFor returns r's rpc client to pass request op on with. A rename, and
+// what a picker asks of the machine — its directories, what listens there —
+// wait for a connection that is coming up: a rename is what /connect asks for
+// next, right after the namespace was added, and a picker opens on a namespace
+// that may have been let go while nothing needed it, which asking brings back.
 func (r *remote) clientFor(op string) (*client.Client, error) {
-	if op == proto.OpNamespacesRename {
+	switch op {
+	case proto.OpNamespacesRename, proto.OpDirsKnown, proto.OpDirsList, proto.OpPortsList:
 		return r.await()
 	}
 

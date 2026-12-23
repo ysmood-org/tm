@@ -457,3 +457,38 @@ func TestRemoteIdle(t *testing.T) {
 		return !tunnel
 	})
 }
+
+// What a picker asks of a namespace of another machine — its directories, what
+// listens there — waits for a connection that is coming up, as one let go
+// while nothing needed it comes back on the next use: /forward-port and /copy
+// open on such a namespace, and asking at once is what brings it back.
+func TestRemoteLooksWaitForConnection(t *testing.T) {
+	a := setupShare(t)
+	b := a.second(t)
+	b.srv.idleAfter, b.srv.checkEvery = 300*time.Millisecond, 50*time.Millisecond
+
+	ns := a.work().ID
+
+	addr, err := a.c.ShareNamespace(ns)
+	a.E(err)
+
+	_, err = b.c.Connect(addr)
+	b.E(err)
+
+	idle := func() bool { return b.stateOf(ns) == proto.StateIdle }
+
+	b.eventually("the namespace is let go", idle)
+
+	_, err = b.c.Ports(ns)
+	b.E(err)
+
+	b.eventually("the namespace is let go again", idle)
+
+	_, err = b.c.KnownDirs(ns)
+	b.E(err)
+
+	b.eventually("the namespace is let go once more", idle)
+
+	_, err = b.c.ListDir(ns, "~")
+	b.E(err)
+}

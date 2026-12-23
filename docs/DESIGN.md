@@ -433,7 +433,9 @@ view, is marked the same way. The menu's lists call that machine by the namespac
   its sessions at once and updates as they change. It keeps it only while it is needed: while a
   menu shows the namespace — each menu tells the server which it shows — or a terminal is attached
   to a session of it, and for five minutes after. Then the connection is let go, tunnel and all,
-  and comes back, in about a second, when the namespace is picked or used again. So a hundred
+  and comes back, in about a second, when the namespace is picked or used again. What waits on it
+  meanwhile waits for it, up to 15 seconds, rather than failing as connecting: a rename, and what
+  the pickers of `/forward-port`, `/copy` and `/new-session` ask of that machine. So a hundred
   connected namespaces cost what the few in use do.
 - While a menu shows a namespace, the server also asks it every 15 seconds what it holds, though a
   change comes as an event anyway, and keeps a connection dialed ahead for the next attach. One
