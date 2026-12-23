@@ -378,7 +378,7 @@ type Model struct {
 	pick    picker
 	pickFor pickPurpose
 
-	input        textarea.Model
+	input        lineInput
 	inputPurpose inputPurpose
 
 	pendingNS string // the namespace of the session awaiting a new name
@@ -389,12 +389,10 @@ type Model struct {
 	renameDirect bool
 	// newDir is the directory picked for the session being made, which its
 	// name prompt shows and the session starts in (see showNewSessionDir).
-	// nameSelected is set while the name it proposes is selected whole (see
-	// selectionKey). dirHistory is the directories the user goes to often, which
+	// dirHistory is the directories the user goes to often, which
 	// the directory picker offers (see WithDirHistory).
-	newDir       string
-	nameSelected bool
-	dirHistory   func() []string
+	newDir     string
+	dirHistory func() []string
 	// tabbing is set while Tab steps through the directory picker's rows,
 	// which stay as they were when it started (see completeDir).
 	tabbing bool
@@ -538,7 +536,7 @@ func (m *Model) setWidth(w int) {
 // picker's filter and the free-text prompts. textarea is multi-line by nature,
 // so it is pinned to one row with newlines disabled and the cursor-line
 // highlight, line numbers and blink stripped for a plain "prompt text" look.
-func newInput(prompt string) textarea.Model {
+func newInput(prompt string) lineInput {
 	ta := textarea.New()
 	ta.Prompt = prompt
 	ta.ShowLineNumbers = false
@@ -559,7 +557,7 @@ func newInput(prompt string) textarea.Model {
 	s.Blurred.Prompt = s.Blurred.Prompt.Foreground(azure)
 	ta.SetStyles(s)
 
-	return ta
+	return lineInput{Model: ta}
 }
 
 // isWordRune reports whether r belongs to a word as wordKey sees them: letters
@@ -1204,11 +1202,6 @@ func (m Model) onPaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 	case modePick:
 		m.pick.paste(text)
 	case modeInput:
-		if m.nameSelected {
-			m.nameSelected = false
-			m.input.SetValue("")
-		}
-
 		m.input.InsertString(text)
 	case modeService, modeUpgrade, modeProgress:
 	}
@@ -1428,6 +1421,9 @@ const (
 	keyTab   = "tab"
 	keyHome  = "home"
 	keyEnd   = "end"
+
+	keyBackspace = "backspace"
+	keyDelete    = "delete"
 )
 
 func (m Model) updatePick(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -1934,8 +1930,6 @@ func (m *Model) enterInput(p inputPurpose, prompt, value string) {
 	m.inputPurpose = p
 	m.input.Prompt = prompt + " "
 	m.input.SetValue(value)
-	m.input.CursorEnd()
-	m.nameSelected = false
 	_ = m.input.Focus()
 }
 
@@ -2078,19 +2072,7 @@ func (m Model) updateInput(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.submitInput(strings.TrimSpace(m.input.Value()))
 	}
 
-	if m.nameSelected && m.selectionKey(msg) {
-		return m, nil
-	}
-
-	// Word motion and word deletes are handled here, punctuation-aware, instead
-	// of by the textarea's whitespace-only versions (see wordKey).
-	if wordKey(&m.input, msg) {
-		return m, nil
-	}
-
-	var cmd tea.Cmd
-
-	m.input, cmd = m.input.Update(msg)
+	cmd := m.input.key(msg)
 
 	return m, cmd
 }
@@ -2225,7 +2207,7 @@ func (m Model) onConnectDone(msg connectDone) (tea.Model, tea.Cmd) {
 func (m *Model) askNameConnected() {
 	m.pendingID, m.pendingName = m.joined.ID, m.nsLabel(m.joined.ID)
 	m.enterInput(inputNameConnected, "Rename namespace to:", m.joined.Name)
-	m.nameSelected = m.joined.Name != ""
+	m.input.selected = m.joined.Name != ""
 }
 
 // viewNameConnected is the prompt of askNameConnected, over what a new name
@@ -2602,6 +2584,7 @@ func (m Model) viewHelp() string {
 		{"Ctrl-G", "use namespace (from the main menu)"},
 		{"Ctrl-D", "like esc when the filter is empty (EOF)"},
 		{"Ctrl-V", "paste the clipboard; the terminal's own paste works too"},
+		{"Ctrl-Z/Y", "undo and redo what was typed, wherever you type (Ctrl-_ undoes too)"},
 	})
 
 	switchHint := "attach to a session"

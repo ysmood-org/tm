@@ -101,7 +101,7 @@ func (m *Model) showExportDest() {
 // called, name proposed and selected whole.
 func (m *Model) askExportName(name string) {
 	m.enterInput(inputExportName, "File name:", name)
-	m.nameSelected = name != ""
+	m.input.selected = name != ""
 }
 
 // selectExport takes the row picked in one of /export-history's steps after

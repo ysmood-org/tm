@@ -177,7 +177,7 @@ func TestNewSessionNameSelected(t *testing.T) {
 		g.Helper()
 
 		n := send(send(m, ctrlKey('t')), keyEnterMsg)
-		g.True(n.nameSelected)
+		g.True(n.input.selected)
 		g.Eq(n.input.Value(), "default-name")
 
 		return n
@@ -189,13 +189,13 @@ func TestNewSessionNameSelected(t *testing.T) {
 	g.Eq(send(named(), tea.PasteMsg{Content: "pasted"}).input.Value(), "pasted")
 
 	left := send(named(), tea.KeyPressMsg{Code: tea.KeyLeft})
-	g.False(left.nameSelected)
+	g.False(left.input.selected)
 	g.Eq(left.input.Column(), 0)
 	g.Eq(typeStr(left, "my-").input.Value(), "my-default-name")
 
 	for _, k := range []tea.KeyPressMsg{{Code: tea.KeyRight}, {Code: tea.KeyEnd}, {Code: tea.KeyTab}} {
 		end := send(named(), k)
-		g.False(end.nameSelected)
+		g.False(end.input.selected)
 		g.Eq(typeStr(end, "-2").input.Value(), "default-name-2")
 	}
 

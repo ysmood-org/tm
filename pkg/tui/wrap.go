@@ -4,7 +4,6 @@ import (
 	"regexp"
 	"strings"
 
-	"charm.land/bubbles/v2/textarea"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 )
@@ -99,30 +98,6 @@ func renderSpans(spans []span) string {
 	}
 
 	return b.String()
-}
-
-// inputView draws in's prompt and value, with the cursor where it is.
-func (m Model) inputView(in textarea.Model) string {
-	return strings.Join(drawInput(in, m.width), "\n")
-}
-
-// drawInput is inputView's rows, at most width cells wide.
-func drawInput(in textarea.Model, width int) []string {
-	st := in.Styles().Focused
-	val := []rune(in.Value())
-	col := min(max(0, in.Column()), len(val))
-	spans := []span{{text: in.Prompt, style: st.Prompt}, {text: string(val[:col]), style: st.Text}}
-
-	// The cursor is on a character, or on the cell after the last one.
-	if col < len(val) {
-		spans = append(spans,
-			span{text: string(val[col]), style: cursorStyle, cursor: true},
-			span{text: string(val[col+1:]), style: st.Text})
-	} else {
-		spans = append(spans, span{text: " ", style: cursorStyle, cursor: true})
-	}
-
-	return wrapInput(spans, width)
 }
 
 // wrapInput lays an input line out in the box's width.

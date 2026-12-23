@@ -1455,7 +1455,7 @@ func TestModelConnectName(t *testing.T) {
 	g.Eq(m.mode, modeInput)
 	g.Eq(m.input.Prompt, "Rename namespace to: ")
 	g.Eq(m.input.Value(), nsFar)
-	g.True(m.nameSelected)
+	g.True(m.input.selected)
 	g.Has(m.status, "connected to "+nsFar)
 	g.Has(ansi.Strip(m.View().Content), "enter keeps the name")
 

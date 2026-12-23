@@ -332,7 +332,7 @@ func (m *Model) askForward(step inputPurpose) {
 	}
 
 	m.enterInput(step, prompt, value)
-	m.nameSelected = value != ""
+	m.input.selected = value != ""
 }
 
 // forwardName is the name proposed for the session that forwards the port:

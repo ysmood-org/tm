@@ -603,21 +603,20 @@ func (m *Model) fillDir() {
 	// A file has nothing inside to go on to: it is filled in whole.
 	if p.file {
 		m.tabbing = false
-		m.pick.input.SetValue(m.shortPath(p.path))
-		m.pick.input.CursorEnd()
+		m.pick.input.fill(m.shortPath(p.path))
 
 		return
 	}
 
 	m.tabbing = true
-	m.pick.input.SetValue(strings.TrimSuffix(m.shortPath(p.path), "/") + "/")
-	m.pick.input.CursorEnd()
+	m.pick.input.fill(strings.TrimSuffix(m.shortPath(p.path), "/") + "/")
 }
 
 // confirmDir confirms the "/" Tab filled in, listing what is inside the
 // directory.
 func (m *Model) confirmDir() {
 	m.tabbing = false
+	m.pick.input.run = editOther // what is filled in next is another step to undo
 	m.pick.setQuery(m.pick.input.Value())
 }
 
@@ -651,41 +650,9 @@ func (m Model) selectNewSessionDir(payload any) (tea.Model, tea.Cmd) {
 	}
 
 	m.enterInput(inputNewSession, "New session name:", name)
-	m.nameSelected = name != ""
+	m.input.selected = name != ""
 
 	return m, nil
-}
-
-// selectionKey handles a key pressed while the proposed name is selected
-// whole, as a text field's selection does: typing or pasting replaces it, a
-// delete clears it, and moving the cursor keeps it — Left and Home at its
-// start, Right, End and Tab at its end, a word motion from there. It reports
-// whether the key is used up; otherwise it goes on to the prompt.
-func (m *Model) selectionKey(msg tea.KeyPressMsg) bool {
-	m.nameSelected = false
-
-	switch msg.String() {
-	case "left", keyHome, "ctrl+a":
-		m.input.CursorStart()
-
-		return true
-	case "right", keyEnd, "ctrl+e", keyTab:
-		m.input.CursorEnd()
-
-		return true
-	case "backspace", "delete", "ctrl+w", "ctrl+u", keyCtrlK, keyPageTop,
-		"alt+backspace", "ctrl+backspace", "meta+backspace",
-		"alt+delete", "alt+d", "ctrl+delete", "meta+delete":
-		m.input.SetValue("")
-
-		return true
-	}
-
-	if msg.Text != "" {
-		m.input.SetValue("")
-	}
-
-	return false
 }
 
 // viewNewSessionName is the name prompt of /new-session, the name drawn
@@ -699,9 +666,9 @@ func (m Model) viewNewSessionName() string {
 }
 
 // selectableInput is the prompt's line, what it proposes drawn selected
-// while it is (see selectionKey).
+// while it is (see lineInput.selectionKey).
 func (m Model) selectableInput() string {
-	if !m.nameSelected {
+	if !m.input.selected {
 		return m.inputView(m.input)
 	}
 

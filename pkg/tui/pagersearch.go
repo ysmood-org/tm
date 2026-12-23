@@ -4,7 +4,6 @@ import (
 	"regexp"
 	"strings"
 
-	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 )
@@ -172,7 +171,7 @@ func plainText(line string) string {
 
 // pagerAsk is the line that asks what to search for, up the text with back.
 type pagerAsk struct {
-	in   textarea.Model
+	in   lineInput
 	back bool
 }
 
@@ -191,7 +190,7 @@ func (p *pager) askKey(msg tea.KeyPressMsg) tea.Cmd {
 		p.ask = nil
 
 		return nil
-	case "backspace", keyCtrlD:
+	case keyBackspace, keyCtrlD:
 		if in.Value() == "" {
 			p.ask = nil
 
@@ -207,15 +206,7 @@ func (p *pager) askKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 
-	if wordKey(in, msg) {
-		return nil
-	}
-
-	var cmd tea.Cmd
-
-	*in, cmd = in.Update(msg)
-
-	return cmd
+	return in.key(msg)
 }
 
 // search looks for text, or for what was last looked for when that is empty.

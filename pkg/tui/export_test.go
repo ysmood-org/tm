@@ -60,7 +60,7 @@ func TestExportHistorySteps(t *testing.T) {
 		g.Eq(m.mode, modeInput)
 		g.Eq(m.inputPurpose, inputExportName)
 		g.Eq(m.input.Prompt, "File name: ")
-		g.True(m.nameSelected)
+		g.True(m.input.selected)
 		g.Has(ansi.Strip(m.View().Content), "in "+root)
 
 		return m

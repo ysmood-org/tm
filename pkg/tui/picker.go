@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"charm.land/bubbles/v2/list"
-	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 )
@@ -349,7 +348,7 @@ const (
 // disabled). Every menu in the TUI uses it, so they share keys and behavior.
 type picker struct {
 	list  list.Model
-	input textarea.Model
+	input lineInput
 	all   []pickerItem
 	width int
 	// extra, when set, contributes query-dependent rows appended after the ranked
@@ -565,8 +564,7 @@ func (p picker) checked() []pickerItem {
 
 // setQuery replaces the query, with the cursor at its end, and refilters.
 func (p *picker) setQuery(q string) {
-	p.input.SetValue(q)
-	p.input.CursorEnd()
+	p.input.fill(q)
 	p.refilter()
 }
 
@@ -744,17 +742,10 @@ func (p *picker) update(msg tea.KeyPressMsg) (pickerAction, tea.Cmd) {
 		return pickNothing, nil
 	}
 
+	// Everything else is text editing, and a changed value (typed text, a word
+	// deleted, either undone) narrows the list anew.
 	before := p.input.Value()
-
-	var cmd tea.Cmd
-
-	// Word motion and word deletes are handled by wordKey, punctuation-aware,
-	// instead of by the textarea's whitespace-only versions; everything else is
-	// text editing forwarded to the query textarea. Either way, a changed value
-	// (a word delete, typed text) narrows the list.
-	if !wordKey(&p.input, msg) {
-		p.input, cmd = p.input.Update(msg)
-	}
+	cmd := p.input.key(msg)
 
 	if p.input.Value() != before {
 		// Other rows are listed: a range among the old ones is no more.

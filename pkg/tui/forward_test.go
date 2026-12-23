@@ -152,7 +152,7 @@ func TestForwardPortSteps(t *testing.T) {
 
 	// The same port here is proposed, selected whole: typing replaces it.
 	g.Eq(m.input.Value(), "127.0.0.1:8080")
-	g.True(m.nameSelected)
+	g.True(m.input.selected)
 	g.Has(ansi.Strip(m.View().Content), "to localhost:8080 on "+nsFar)
 
 	// What can't be a port keeps the prompt open, and says why.

@@ -253,6 +253,11 @@ what the system has:
   your terminal's paste (`Cmd-V` on macOS, `Ctrl-Shift-V` on Linux, `Ctrl-V` in Windows Terminal),
   or `Ctrl-V` where the terminal leaves it to tm, which reads the clipboard of the machine tm runs
   on (on Linux through `wl-paste`, `xclip` or `xsel`).
+- `Ctrl-Z` undoes what you typed and `Ctrl-Y` redoes it, wherever you type: the filter, every prompt,
+  a directory being picked, a pager's search. It goes a step at a time: a word, a run of characters
+  erased, a paste, or what `tab` and the arrows filled in. Undoing everything brings back the name a
+  prompt proposed, selected as it was. A shell's `Ctrl-_` undoes too, and `Ctrl-Shift-Z` redoes in the
+  terminals that tell it from `Ctrl-Z`.
 
 ### The pager
 
