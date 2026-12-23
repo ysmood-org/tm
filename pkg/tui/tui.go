@@ -871,7 +871,7 @@ func (m *Model) sessionDir(s proto.Session) string {
 	// One that forwards a port has no directory to speak of: what it forwards
 	// is what tells it from the others.
 	if s.Forward != nil {
-		return forward.Describe(*s.Forward, m.nsLabel(s.Namespace))
+		return forward.Describe(*s.Forward, m.thisMachine(), m.nsLabel(s.Namespace))
 	}
 
 	if m.remoteNS(s.Namespace) != "" {

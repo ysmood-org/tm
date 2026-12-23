@@ -216,7 +216,7 @@ func TestInspectSessionStates(t *testing.T) {
 		Forward: &proto.Forward{Listen: "localhost:8080", Target: "127.0.0.1:80"},
 		Label:   "db",
 	}, now))
-	g.Has(rowOf(g, v, "  forwards"), "8080")
+	g.Has(rowOf(g, v, "  forwards"), "8080 -> ")
 	g.Has(rowOf(g, v, "  machine"), "this one")
 	g.Has(rowOf(g, v, "  processes"), "worker pid 9, proxy pid 10")
 	g.False(strings.Contains(v, "  shell "))
@@ -239,7 +239,7 @@ func TestInspectForwardSession(t *testing.T) {
 	g.Eq(m.Result().Action, ActionPage)
 
 	v := ansi.Strip(m.Result().Page)
-	g.Has(rowOf(g, v, "  forwards"), "listen 9000 -> "+nsFar+" 3000")
+	g.Has(rowOf(g, v, "  forwards"), "proxy "+nsDefault+" 9000 -> "+nsFar+" 3000")
 	g.Has(rowOf(g, v, "  namespace"), nsFar)
 	g.Has(rowOf(g, v, "  machine"), "this one")
 	g.Has(rowOf(g, v, "  processes"), "worker pid 5, proxy pid 6")

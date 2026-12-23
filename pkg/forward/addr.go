@@ -103,19 +103,18 @@ func Check(f proto.Forward) (proto.Forward, error) {
 	return f, nil
 }
 
-// Describe says what f forwards, peer being what the other machine is
-// called: where it listens, then where that goes, each address as short as it
-// can be typed (see brief): "listen 8080 -> devbox 5432" listens on 8080 here
-// and goes to 5432 of devbox, and "listen 8080 <- devbox 5432" listens on 8080
-// of devbox and goes to 5432 here. The arrow points from the machine that
-// listens, as /forward-port's "here -> devbox" and "here <- devbox" do.
-func Describe(f proto.Forward, peer string) string {
-	arrow := " -> "
+// Describe says what f forwards, self being what this machine is called and
+// peer the other: the machine that listens and where, then the one that
+// reaches the target and what that is, each address as short as it can be
+// typed (see brief). "proxy laptop 8080 -> devbox 5432" listens on 8080 of
+// laptop and goes to 5432 of devbox, whichever of the two this machine is.
+func Describe(f proto.Forward, self, peer string) string {
+	listens, reaches := self, peer
 	if f.Remote {
-		arrow = " <- "
+		listens, reaches = peer, self
 	}
 
-	return "listen " + brief(f.Listen, listenAlone) + arrow + peer + " " + brief(f.Target, targetAlone)
+	return "proxy " + listens + " " + brief(f.Listen, listenAlone) + " -> " + reaches + " " + brief(f.Target, targetAlone)
 }
 
 // brief is addr as short as it can be typed: its port alone when its host is

@@ -46,6 +46,25 @@ func (e *tmEnv) freePort() string {
 	return ""
 }
 
+// self is what e's machine is called beside another: what its default
+// namespace is.
+func (e *tmEnv) self() string {
+	e.Helper()
+
+	list, err := e.client().Namespaces()
+	e.E(err)
+
+	for _, n := range list {
+		if n.Default && !n.IsRemote() {
+			return n.Name
+		}
+	}
+
+	e.Fatal("no default namespace")
+
+	return ""
+}
+
 // portOf is the port of addr, a host and a port.
 func portOf(addr string) string {
 	_, port, _ := net.SplitHostPort(addr)
@@ -241,7 +260,7 @@ func TestForwardPortListsWhatListens(t *testing.T) {
 
 	mark = tm.mark()
 	tm.write(keyEnter)
-	tm.mustFrom(mark, "listen on here")
+	tm.mustFrom(mark, "listen on at "+b.self())
 	tm.mustFrom(mark, "127.0.0.1:"+there)
 	tm.mustFrom(mark, "localhost:"+there+" on "+lab)
 
@@ -254,7 +273,7 @@ func TestForwardPortListsWhatListens(t *testing.T) {
 
 	mark = tm.mark()
 	tm.write(keyEnter)
-	tm.mustFrom(mark, "forwarding listen "+portOf(port)+" -> "+lab+" "+there+", tcp and udp")
+	tm.mustFrom(mark, "forwarding proxy "+b.self()+" "+portOf(port)+" -> "+lab+" "+there+", tcp and udp")
 	tm.mustFrom(mark, "tcp: listening on "+port)
 
 	b.Eq(b.overTCP(port, "hello"), "hello")
@@ -278,7 +297,7 @@ func TestForwardPortToAnotherMachine(t *testing.T) {
 	tm.must(menuRow)
 
 	mark := tm.forwardMenu(false, port, target, forwarded)
-	tm.mustFrom(mark, "forwarding listen "+portOf(port)+" -> "+lab+" "+target+", tcp and udp")
+	tm.mustFrom(mark, "forwarding proxy "+b.self()+" "+portOf(port)+" -> "+lab+" "+target+", tcp and udp")
 	tm.mustFrom(mark, "tcp: listening on "+port)
 	tm.mustFrom(mark, "udp: listening on "+port)
 
@@ -353,7 +372,7 @@ func TestForwardPortFromAnotherMachine(t *testing.T) {
 	tm.must(menuRow)
 
 	mark := tm.forwardMenu(true, port, target, "back")
-	tm.mustFrom(mark, "forwarding listen "+portOf(port)+" <- "+lab+" "+target+", tcp and udp")
+	tm.mustFrom(mark, "forwarding proxy "+lab+" "+portOf(port)+" -> "+b.self()+" "+target+", tcp and udp")
 	tm.mustFromRemote(mark, "tcp: listening on "+port+" on "+lab)
 	tm.mustFrom(mark, "udp: listening on "+port+" on "+lab)
 

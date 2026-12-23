@@ -403,11 +403,11 @@ func TestAddrs(t *testing.T) {
 	g.Has(err.Error(), "name the host")
 
 	g.Eq(Port("localhost:3000"), "3000")
-	g.Eq(Describe(proto.Forward{Listen: "127.0.0.1:8080", Target: "localhost:3000"}, "work"),
-		"listen 8080 -> work 3000")
-	g.Eq(Describe(proto.Forward{Remote: true, Listen: "127.0.0.1:8080", Target: "localhost:3000"}, "work"),
-		"listen 8080 <- work 3000")
-	g.Eq(Describe(proto.Forward{Listen: ":8080", Target: "db:5432"}, "work"), "listen *:8080 -> work db:5432")
-	g.Eq(Describe(proto.Forward{Remote: true, Listen: "[::1]:8080", Target: "127.0.0.1:3000"}, "work"),
-		"listen [::1]:8080 <- work 127.0.0.1:3000")
+	g.Eq(Describe(proto.Forward{Listen: "127.0.0.1:8080", Target: "localhost:3000"}, "home", "work"),
+		"proxy home 8080 -> work 3000")
+	g.Eq(Describe(proto.Forward{Remote: true, Listen: "127.0.0.1:8080", Target: "localhost:3000"}, "home", "work"),
+		"proxy work 8080 -> home 3000")
+	g.Eq(Describe(proto.Forward{Listen: ":8080", Target: "db:5432"}, "home", "work"), "proxy home *:8080 -> work db:5432")
+	g.Eq(Describe(proto.Forward{Remote: true, Listen: "[::1]:8080", Target: "127.0.0.1:3000"}, "home", "work"),
+		"proxy work [::1]:8080 -> home 127.0.0.1:3000")
 }

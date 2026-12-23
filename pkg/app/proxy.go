@@ -38,10 +38,16 @@ func RunProxy(id string) error {
 		return errors.New("session " + id + " forwards no port")
 	}
 
-	// The other machine is called what its namespace is here.
+	// The other machine is called what its namespace is here, and this one
+	// what its default namespace is, which is named after it.
 	peer := sess.Namespace
 	if ns, err := st.GetNamespace(sess.Namespace); err == nil {
 		peer = ns.Name
+	}
+
+	self := store.HostName()
+	if ns, err := st.DefaultNamespace(); err == nil {
+		self = ns.Name
 	}
 
 	var mu sync.Mutex
@@ -53,7 +59,7 @@ func RunProxy(id string) error {
 		_, _ = fmt.Fprintln(os.Stdout, time.Now().Format(time.TimeOnly)+" "+line)
 	}
 
-	_, _ = fmt.Fprintln(os.Stdout, "forwarding "+forward.Describe(*sess.Forward, peer)+", tcp and udp")
+	_, _ = fmt.Fprintln(os.Stdout, "forwarding "+forward.Describe(*sess.Forward, self, peer)+", tcp and udp")
 	_, _ = fmt.Fprintln(os.Stdout, "Ctrl-C stops it, and ends this session")
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)

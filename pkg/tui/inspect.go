@@ -242,7 +242,7 @@ func (m Model) viewSessionInspection(s client.SessionInspection, now time.Time) 
 	}
 
 	if s.Forward != nil {
-		rows = append(rows, [2]string{"forwards", forward.Describe(*s.Forward, m.nsLabel(s.Namespace))})
+		rows = append(rows, [2]string{"forwards", forward.Describe(*s.Forward, m.thisMachine(), m.nsLabel(s.Namespace))})
 	} else {
 		rows = append(rows, [2]string{"shell", cmp.Or(s.Shell, "-")}, [2]string{"directory", cmp.Or(s.Cwd, "-")})
 	}

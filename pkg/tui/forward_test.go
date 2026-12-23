@@ -15,7 +15,7 @@ import (
 
 // forwardRows is the rows of /forward-port's first step, with one namespace
 // of another machine connected.
-var forwardRows = []string{"here -> " + nsFar, "here <- " + nsFar}
+var forwardRows = []string{nsDefault + " -> " + nsFar, nsFar + " -> " + nsDefault}
 
 // What a port listened on for the machine itself is reached at, and the one
 // these tests forward to.
@@ -76,20 +76,20 @@ func TestForwardListenStyle(t *testing.T) {
 	m := send(New(api).WithNamespace(nsFar), tea.WindowSizeMsg{Width: 200, Height: 40})
 	v := m.View().Content
 	bold := th.desc.Bold(true) // the cursor is on it
-	g.Has(v, th.listen.Inherit(bold).Render("listen")+bold.Render(" 8080 ")+
+	g.Has(v, th.listen.Inherit(bold).Render("proxy")+bold.Render(" "+nsDefault+" 8080 ")+
 		th.arrow.Inherit(bold).Render("->")+bold.Render(" "+nsFar+" 3000"))
 	g.Has(v, th.sel.Render("> a -> b"))
 
 	m = enterFar(m, "/forward-port")
 	v = m.View().Content
-	g.Has(v, th.sel.Render("> here ")+th.arrow.Inherit(th.sel).Render("->")+th.sel.Render(" "+nsFar))
-	g.Has(v, th.item.Render("here ")+th.arrow.Inherit(th.item).Render("<-")+th.item.Render(" "+nsFar))
-	g.Has(v, th.listen.Inherit(bold).Render("listens")+bold.Render(" here"))
+	g.Has(v, th.sel.Render("> "+nsDefault+" ")+th.arrow.Inherit(th.sel).Render("->")+th.sel.Render(" "+nsFar))
+	g.Has(v, th.item.Render(nsFar+" ")+th.arrow.Inherit(th.item).Render("->")+th.item.Render(" "+nsDefault))
+	g.Has(v, th.listen.Inherit(bold).Render("listens")+bold.Render(" on "+nsDefault))
 	g.Has(v, th.listen.Inherit(th.dim).Render("listens")+th.dim.Render(" on "+nsFar))
 
 	m = send(enterFar(enterFar(m, ""), ""), keyEnterMsg)
 	g.Eq(m.inputPurpose, inputForwardName)
-	g.Has(m.View().Content, th.listen.Inherit(th.desc).Render("listen")+th.desc.Render(" 80 ")+
+	g.Has(m.View().Content, th.listen.Inherit(th.desc).Render("proxy")+th.desc.Render(" "+nsDefault+" 80 ")+
 		th.arrow.Inherit(th.desc).Render("->")+th.desc.Render(" "+nsFar+" 80"))
 }
 
@@ -119,17 +119,8 @@ func TestForwardPortSteps(t *testing.T) {
 	m = enterFar(m, "/forward-port")
 	g.Eq(rows(m), forwardRows)
 	g.Eq(m.pick.input.Prompt, "Forward a port: ")
-	g.Has(ansi.Strip(m.View().Content), "here <- "+nsFar+"  listens on "+nsFar)
+	g.Has(ansi.Strip(m.View().Content), nsFar+" -> "+nsDefault+"  listens on "+nsFar)
 	g.False(strings.Contains(m.View().Content, devbox))
-
-	// The arrow typed lists one way alone.
-	m = typeStr(m, "<")
-	g.Eq(rows(m), forwardRows[1:])
-
-	m = typeStr(erase(m, 1), ">")
-	g.Eq(rows(m), forwardRows[:1])
-
-	m = erase(m, 1)
 
 	// Until the other machine has said what listens on it, a row says it is
 	// asked, which is none to pick.
@@ -153,7 +144,7 @@ func TestForwardPortSteps(t *testing.T) {
 	g.Eq(rows(m), []string{"8080"})
 
 	m = send(m, keyEnterMsg)
-	g.Eq(m.input.Prompt, "Port to listen on here: ")
+	g.Eq(m.input.Prompt, "Port to listen on at "+nsDefault+": ")
 
 	// The same port here is proposed, selected whole: typing replaces it.
 	g.Eq(m.input.Value(), "127.0.0.1:8080")
@@ -169,7 +160,7 @@ func TestForwardPortSteps(t *testing.T) {
 	g.Eq(m.status, "")
 	g.Eq(m.input.Prompt, "Name it: ")
 	g.Eq(m.input.Value(), "9090 -> "+nsFar+":8080")
-	g.Has(ansi.Strip(m.View().Content), "listen *:9090 -> "+nsFar+" 8080")
+	g.Has(ansi.Strip(m.View().Content), "proxy "+nsDefault+" *:9090 -> "+nsFar+" 8080")
 
 	// Back a step, and another: what was answered is there to change, and what
 	// listens is asked again, as it may have changed.
@@ -262,14 +253,14 @@ func TestForwardPortFromThere(t *testing.T) {
 
 	m = enterFar(m, "/forward-port")
 	m = sendFar(send(m, keyDownMsg), keyEnterMsg)
-	g.Eq(m.pick.input.Prompt, "Port to forward to, here: ")
+	g.Eq(m.pick.input.Prompt, "Port to forward to, on "+nsDefault+": ")
 	g.Eq(rows(m), []string{"5432"})
 	g.Has(ansi.Strip(m.View().Content), "5432  postgres -D data")
 
 	m = send(m, keyEnterMsg)
 	g.Eq(m.input.Prompt, "Port to listen on at "+nsFar+": ")
 	g.Eq(m.input.Value(), "127.0.0.1:5432")
-	g.Has(ansi.Strip(m.View().Content), "to localhost:5432 here")
+	g.Has(ansi.Strip(m.View().Content), "to localhost:5432 on "+nsDefault)
 
 	m = send(typeStr(m, "15432"), keyEnterMsg)
 	g.Eq(m.input.Value(), nsFar+":15432 -> 5432")
@@ -305,7 +296,7 @@ func TestForwardPortRows(t *testing.T) {
 	}))
 
 	m := send(New(newAPI(st)).WithNamespace(nsFar), tea.WindowSizeMsg{Width: 400, Height: 40})
-	g.Has(ansi.Strip(m.View().Content), "fwd  listen 8080 -> "+nsFar+" 3000")
+	g.Has(ansi.Strip(m.View().Content), "fwd  proxy "+nsDefault+" 8080 -> "+nsFar+" 3000")
 
 	// All of it is there, on as many rows as it takes.
 	narrow := func(m Model) string {
@@ -332,5 +323,5 @@ func TestForwardPortRows(t *testing.T) {
 	g.Has(narrow(m), "tolocalhost:8080on"+nsFar)
 
 	m = send(m, keyEnterMsg)
-	g.Has(narrow(m), "listen8080->"+nsFar+"8080")
+	g.Has(narrow(m), "proxy"+nsDefault+"8080->"+nsFar+"8080")
 }

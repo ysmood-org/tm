@@ -44,22 +44,24 @@ type forwardTarget struct {
 }
 
 // showForwardWays opens /forward-port's first step: from which machine's
-// port to which machine. A row has the two machines around an arrow that
-// points from the one that listens — "here -> devbox", "here <- devbox" — as
-// what a session forwards is written (see forward.Describe), so ">" or "<"
-// typed lists one way alone, whatever the machines are called. Which machine
-// listens is what the row says after. Its arrow and its "listens" are drawn as
-// in what a session forwards (see forwardSpans).
+// port to which machine. A row has the two machines, each by its name, around
+// an arrow that points from the one that listens — "laptop -> devbox",
+// "devbox -> laptop" — as what a session forwards is written (see
+// forward.Describe). Which machine listens is what the row says after. Its
+// arrow and its "listens" are drawn as in what a session forwards (see
+// forwardSpans).
 func (m *Model) showForwardWays() {
 	targets := m.copyTargets()
 	items := make([]pickerItem, 0, 2*len(targets))
 
 	for _, n := range targets {
 		for _, remote := range []bool{false, true} {
-			label, desc := here+" -> "+m.nsLabel(n.ID), "listens "+here
+			listens, reaches := m.thisMachine(), m.nsLabel(n.ID)
 			if remote {
-				label, desc = here+" <- "+m.nsLabel(n.ID), "listens on "+m.nsLabel(n.ID)
+				listens, reaches = reaches, listens
 			}
+
+			label, desc := listens+" -> "+reaches, "listens on "+listens
 
 			items = append(items, pickerItem{
 				label: label, also: hostOf(n), labelForward: true, descForward: true, desc: desc, brief: true,
@@ -75,10 +77,9 @@ func (m *Model) showForwardWays() {
 
 // forwardSpans is text in style, with what tells a forwarded port's rows
 // apart drawn its own way, on the row the cursor is on too: the arrow between
-// its two ends in a color of its own, since which way it points is what tells
-// one way from the other, and the word that says where it listens — "listen",
-// or "listens" — underlined, since that is what tells a session that forwards
-// a port from one that runs a shell.
+// its two ends in a color of its own, and underlined the word that says what
+// it is — the "proxy" a session that forwards a port is, which tells it from
+// one that runs a shell, and the "listens" of /forward-port's first step.
 func forwardSpans(text string, style lipgloss.Style) []span {
 	th := styles()
 
@@ -91,7 +92,7 @@ func forwardSpans(text string, style lipgloss.Style) []span {
 			text  string
 			style lipgloss.Style
 		}{
-			{"->", th.arrow}, {"<-", th.arrow}, {"listens", th.listen}, {"listen", th.listen},
+			{"->", th.arrow}, {"proxy", th.listen}, {"listens", th.listen},
 		} {
 			if i := strings.Index(text, w.text); i >= 0 && i < at {
 				at, word, wordStyle = i, w.text, w.style
@@ -137,14 +138,19 @@ func (m *Model) selectForward(payload any) {
 	}
 }
 
+// thisMachine is what this machine is called beside another: what its default
+// namespace is, which is named after it.
+func (m *Model) thisMachine() string { return m.nsLabel(m.defaultNamespace()) }
+
 // forwardEnds is where the port is listened on and where it goes to, as the
-// prompts say it: this machine, or the other by its name.
+// prompts say it: each machine by its name.
 func (m *Model) forwardEnds() (listens, reaches string) {
+	self := "on " + m.thisMachine()
 	if m.fwd.Remote {
-		return "on " + m.fwd.label, here
+		return "on " + m.fwd.label, self
 	}
 
-	return here, "on " + m.fwd.label
+	return self, "on " + m.fwd.label
 }
 
 // portsAsk is the question of what listens on the machine the port goes to:
@@ -385,7 +391,7 @@ func (m Model) viewForward() string {
 		under = th.dim.Render("to ") + th.desc.Render(m.fwd.Target+" "+reaches) + "\n" +
 			th.dim.Render("8080 for that machine alone, :8080 for every address it has; tcp and udp")
 	case inputForwardName:
-		under = renderSpans(forwardSpans(forward.Describe(m.fwd.Forward, m.fwd.label), th.desc))
+		under = renderSpans(forwardSpans(forward.Describe(m.fwd.Forward, m.thisMachine(), m.fwd.label), th.desc))
 	case inputNewSession, inputRenameSession, inputRenameNamespace, inputConnect, inputNameConnected,
 		inputExportName:
 	}

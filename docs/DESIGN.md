@@ -522,9 +522,9 @@ what was copied, or why it wasn't, stays in the scrollback. `Ctrl-C` stops a cop
 with no ssh on either: what connects to the port on one machine reaches an address from the
 other. It is listed once a namespace of another machine is connected, and asks, a step at a time:
 
-1. Which way: `here -> devbox` listens here and reaches an address from `devbox`, as `ssh -L`
-   does; `here <- devbox` listens there and reaches one from here, as `ssh -R`. Typing `>` or `<`
-   lists one way alone.
+1. Which way, each machine by its name — this one by its default namespace's, `laptop` say:
+   `laptop -> devbox` listens on `laptop` and reaches an address from `devbox`, as `ssh -L` does;
+   `devbox -> laptop` listens on `devbox` and reaches one from `laptop`, as `ssh -R`.
 2. Where it goes: a list of the ports something listens on at the machine that reaches it, each
    with the command line of its process and whether it takes tcp, udp or both. Typing narrows it
    by either — `node`, `30` — and a port typed in full is that port's row. Or type what isn't
@@ -547,12 +547,11 @@ other. It is listed once a namespace of another machine is connected, and asks, 
   address is typed.
 
 - What forwards is a session, listed among that namespace's — and in `*` — with what it forwards
-  where the others show their directory: `listen 8080 -> devbox 3000` listens on 8080 here and goes
-  to 3000 of `devbox`, and `listen 8080 <- devbox 3000` listens on 8080 of `devbox` and goes to 3000
-  here, the arrow pointing from the machine that listens, as in the first step. An address is
-  written as it would be typed: a port alone when it is that machine's loopback address or
-  `localhost`, `*:8080` for every address. Its arrow is drawn in a color of its own, as in the
-  first step, and its `listen` underlined, as each row's `listens` is there: it is what tells a
+  where the others show their directory: `proxy laptop 8080 -> devbox 3000` listens on 8080 of
+  `laptop` and goes to 3000 of `devbox`, the machine that listens first, as in the first step. An
+  address is written as it would be typed: a port alone when it is that machine's loopback address
+  or `localhost`, `*:8080` for every address. Its arrow is drawn in a color of its own, as in the
+  first step, and its `proxy` underlined, as each row's `listens` is there: it is what tells a
   forwarded port from a shell. It is the one session there that runs on this machine: in
   place of a shell it runs tm itself, as the port's proxy (`tm __proxy`, kept in the session's
   `meta.json`). So a forwarded port is renamed, killed and looked at as any session is, and is
