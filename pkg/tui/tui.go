@@ -1202,6 +1202,7 @@ func (m Model) onPaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 
 	switch m.mode {
 	case modePick:
+		m.tabbing = false // it goes on from what Tab filled in, as typing does
 		m.pick.paste(text)
 	case modeInput:
 		m.input.InsertString(text)

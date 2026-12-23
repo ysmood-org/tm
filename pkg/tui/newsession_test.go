@@ -274,6 +274,41 @@ func (failingAPI) CreateSession(proto.CreateSession) (proto.Session, error) {
 	return proto.Session{}, errors.New("no shell")
 }
 
+// A paste goes on from the directory Tab filled in, as typing does: what is
+// shown is what is there, the "/" no longer waiting to be confirmed, and one
+// typed next is one more.
+func TestNewSessionDirPasteAfterTab(t *testing.T) {
+	g := got.T(t)
+	root := dirTree(t)
+	inside := filepath.Join(root, "app", "sub")
+	g.E(os.MkdirAll(filepath.Join(inside, "deep"), 0o755))
+
+	m, created := newSessionMenu(newStore(g, t), root)
+	m = send(typeStr(send(m, ctrlKey('t')), root+"/a"), keyTabMsg)
+	g.True(m.tabbing)
+
+	m = send(m, tea.PasteMsg{Content: "sub\n"})
+	g.False(m.tabbing)
+	g.Eq(m.pick.input.Value(), inside)
+	g.Has(ansi.Strip(m.View().Content), "New session in: "+inside+" \n")
+	g.Eq(rows(m), []string{inside})
+
+	m = typeStr(m, "/")
+	g.Eq(m.pick.input.Value(), inside+"/")
+	g.Eq(rows(m), []string{inside, filepath.Join(inside, "deep")})
+
+	// Undone, it is back at what Tab filled in, and then at what was typed.
+	m = send(send(m, undoKey), undoKey)
+	g.Eq(m.pick.input.Value(), filepath.Join(root, "app")+"/")
+	m = send(m, undoKey)
+	g.Eq(m.pick.input.Value(), root+"/a")
+
+	send(send(send(m, tea.PasteMsg{Content: "pp/sub"}), keyEnterMsg), keyEnterMsg)
+
+	g.Len(*created, 1)
+	g.Eq((*created)[0].Cwd, inside)
+}
+
 // A path typed from "~" browses the home directory of this machine, and what is
 // in it is shown so; the session starts in the directory it is.
 func TestNewSessionDirHome(t *testing.T) {

@@ -558,6 +558,23 @@ func TestPickerMultiRange(t *testing.T) {
 	press(keyTabMsg, tea.KeyPressMsg{Code: tea.KeyPgDown}, keySpaceMsg, keyBackspaceMsg)
 	g.Eq(pickerLabels(p), []string{on(rowAnt), on(rowBee), off(rowCat), off(rowDog), on(rowEel)})
 
+	// So does a paste, which lists other rows as typing does.
+	press(keyTabMsg, keyDownMsg)
+	g.Len(ranged(p), 2)
+	p.paste("e")
+	g.Len(ranged(p), 0)
+	g.Eq(pickerLabels(p), []string{on(rowEel), on(rowBee)})
+
+	// And undoing one, and doing it again.
+	for _, key := range []rune{'z', 'y', 'z'} {
+		press(keyTabMsg, keyDownMsg)
+		g.Len(ranged(p), 2)
+		press(ctrlKey(key))
+		g.Len(ranged(p), 0)
+	}
+
+	g.Len(pickerLabels(p), 5)
+
 	// With no row listed there is no range to turn on.
 	press(tea.KeyPressMsg{Code: 'z', Text: "z"}, keyTabMsg, keySpaceMsg)
 	g.Len(pickerLabels(p), 0)

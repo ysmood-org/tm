@@ -829,9 +829,10 @@ func (p *picker) pageKey(key string) {
 }
 
 // paste inserts text into the query at the cursor, narrowing the list as typing
-// it would.
+// it would, which ends a range among the rows listed before.
 func (p *picker) paste(text string) {
 	p.input.InsertString(text)
+	p.ranging = false
 	p.refilter()
 }
 
