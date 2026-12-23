@@ -220,6 +220,19 @@ func (e *ByeError) Error() string { return "closed by the server: " + e.Reason }
 // connection but never answers can't hang the opener.
 const HelloTimeout = 10 * time.Second
 
+// Answered reports whether err is the other end's answer to a stream being
+// opened — a refusal, a Bye, another protocol — rather than the connection
+// failing under it.
+func Answered(err error) bool {
+	var (
+		refused  *RemoteError
+		bye      *ByeError
+		mismatch *MismatchError
+	)
+
+	return errors.As(err, &refused) || errors.As(err, &bye) || errors.As(err, &mismatch)
+}
+
 // Open sends a Hello on c and waits for the Welcome, returning it. A refusal
 // comes back as a RemoteError, a protocol mismatch as a MismatchError, and a
 // Bye as a ByeError. peer names the other end in errors ("server", "worker").

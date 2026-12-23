@@ -111,22 +111,40 @@ type rpcStream struct {
 }
 
 // open opens a stream of the given kind, through its Hello and Welcome.
+//
+// A server that was killed takes connections until its socket is closed too, a
+// moment after its streams were: a client that lost one and dials at once may
+// reach it still, and is cut off with no answer. So a connection lost before the
+// server answered is dialed once more, which finds that server gone and, with
+// a dialer that starts one, reaches the next.
 func (c *Client) open(kind string) (*proto.Conn, proto.Welcome, error) {
-	nc, err := c.dial()
-	if err != nil {
-		return nil, proto.Welcome{}, err
-	}
+	for again := true; ; again = false {
+		nc, err := c.dial()
+		if err != nil {
+			return nil, proto.Welcome{}, err
+		}
 
-	pc := proto.NewConn(nc)
+		pc := proto.NewConn(nc)
 
-	w, err := proto.Open(pc, proto.Hello{Proto: proto.Version, Kind: kind}, "server")
-	if err != nil {
+		w, err := proto.Open(pc, proto.Hello{Proto: proto.Version, Kind: kind}, "server")
+		if err == nil {
+			return pc, w, nil
+		}
+
 		_ = pc.Close()
 
-		return nil, proto.Welcome{}, err
+		if !again || !cutOff(err) {
+			return nil, proto.Welcome{}, err
+		}
 	}
+}
 
-	return pc, w, nil
+// cutOff reports whether err is a connection lost before the server answered on
+// it, rather than its answer or none in time.
+func cutOff(err error) bool {
+	var late net.Error
+
+	return !proto.Answered(err) && (!errors.As(err, &late) || !late.Timeout())
 }
 
 // stream returns the rpc stream, opening one when there is none or it was lost.

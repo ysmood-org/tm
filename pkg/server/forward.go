@@ -170,7 +170,7 @@ func (s *Server) openRemote(r *remote, kind string, t proto.MsgType, payload []b
 		s.spare(r)
 
 		rc, ok, err := openOn(nc, kind, t, payload)
-		if err == nil || answered(err) {
+		if err == nil || proto.Answered(err) {
 			return rc, ok, err
 		}
 	}
@@ -205,19 +205,6 @@ func openOn(nc net.Conn, kind string, t proto.MsgType, payload []byte) (*proto.C
 	}
 
 	return rc, ok, nil
-}
-
-// answered reports whether err is the other end's answer to a stream being
-// opened — a refusal, a Bye, another protocol — rather than the connection
-// failing under it.
-func answered(err error) bool {
-	var (
-		refused  *proto.RemoteError
-		bye      *proto.ByeError
-		mismatch *proto.MismatchError
-	)
-
-	return errors.As(err, &refused) || errors.As(err, &bye) || errors.As(err, &mismatch)
 }
 
 // attachRemote relays an attach stream to a session of remote namespace r.
