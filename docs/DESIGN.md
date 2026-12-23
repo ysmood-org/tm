@@ -786,13 +786,14 @@ person can be in the same session meanwhile:
 - an attach stream would also need the flow control an attached terminal has, and the server keeps
   track of each one.
 
-The text goes in as a paste: its line ends become Enter, and it goes between the paste markers
-when the session's program switched bracketed paste on, so a shell runs nothing of it until
-`--enter` presses Enter, and an editor takes it whole. The marker that ends a paste is taken out of
-the text first, as a terminal takes it out: text holding it would end the paste there, and what
-followed would run. Keys are encoded by the worker, which knows the modes the program set: the
-arrows follow the cursor-key mode. They go out in the old encoding, also to a program that asked
-for the kitty keyboard protocol, which reads both.
+The text goes in as a paste: its line ends become Enter, and it goes between the paste markers when
+the session's program switched bracketed paste on, so a shell runs nothing of it until `--enter`
+presses Enter, and an editor takes it whole. Enter comes a moment after a paste, as from a person: a
+program may take all there is to read for the paste, as Python's REPL does. The marker that ends a
+paste is taken out of the text first, as a terminal takes it out: text holding it would end the
+paste there, and what followed would run. Keys are encoded by the worker, which knows the modes the
+program set: the arrows follow the cursor-key mode. They go out in the old encoding, also to a
+program that asked for the kitty keyboard protocol, which reads both.
 
 The worker writes what is typed outside its lock. Its read loop takes the lock for every chunk the
 session prints, so a write that waited under it for the program to read would keep the loop from

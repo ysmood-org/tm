@@ -152,6 +152,25 @@ func TestSendPastes(t *testing.T) {
 	e.tmRun(cliSession, cliKey, sessA, "ctrl-c")
 }
 
+// Enter after a paste comes on its own, as from a terminal: a program that takes
+// all there is to read for the paste, as Python's REPL does, would take the
+// Enter for some of it, and run nothing.
+func TestSendEnterAfterPaste(t *testing.T) {
+	e := setupTM(t)
+	e.spawn(sessA)
+
+	// It reads twice, whatever there is each time, and shows what it read.
+	const read = `$(dd bs=1000 count=1 2>/dev/null | od -An -c | tr -d ' \n')`
+
+	e.tmRun(cliSession, cliSend, sessA, cliEnter,
+		`stty raw -echo; printf '\033[?2004hREADY%d' $((40+2)); a=`+read+`; b=`+read+
+			`; printf '\033[?2004l'; stty sane; echo; printf 'FIRST=%s\nTHEN=%s\n' "$a" "$b"`,
+		cliFor, "READY42")
+
+	out := e.tmRun(cliSession, cliSend, sessA, cliEnter, "6*7", cliFor, "^THEN=.*")
+	e.Has(out, `FIRST=033[200~6*7033[201~`+"\n"+`THEN=\r`+"\n")
+}
+
 // What can't be typed is refused before anything is; a program that doesn't
 // take what is typed is given up on in time, with status 124.
 func TestSendRefusals(t *testing.T) {

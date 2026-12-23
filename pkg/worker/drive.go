@@ -57,26 +57,45 @@ func (w *Worker) serveDrive(c *proto.Conn, payload []byte) {
 	}
 }
 
+// strokes is what a drive types: text, then keys.
+type strokes struct {
+	text, keys []byte
+	// pasted says text goes between the paste markers, and keys so after a pause
+	// (see pastePause).
+	pasted bool
+}
+
+// empty reports whether there is nothing to type.
+func (s strokes) empty() bool { return len(s.text)+len(s.keys) == 0 }
+
+// pastePause is how long after a paste the keys that follow it are pressed: the
+// time a program takes to read the paste. A terminal never sends the two at
+// once, and a program may count on that: Python's REPL takes all there is to
+// read when it finds the end of a paste for the paste, the Enter after it too,
+// which then runs nothing.
+const pastePause = 50 * time.Millisecond
+
 // driveInput is what d types, as the bytes a terminal would send for it now:
 // they depend on the modes the session's program has set.
-func (w *Worker) driveInput(d proto.Drive) ([]byte, error) {
+func (w *Worker) driveInput(d proto.Drive) (strokes, error) {
 	paste, appCursor := w.sb.InputModes()
-	input := pasteBytes(d.Text, paste)
+	in := strokes{text: pasteBytes(d.Text, paste)}
+	in.pasted = paste && len(in.text) > 0
 
 	for _, k := range d.Keys {
 		seq, err := encodeKey(k, appCursor)
 		if err != nil {
-			return nil, err
+			return strokes{}, err
 		}
 
-		input = append(input, seq...)
+		in.keys = append(in.keys, seq...)
 	}
 
 	if d.Enter {
-		input = append(input, '\r')
+		in.keys = append(in.keys, '\r')
 	}
 
-	return input, nil
+	return in, nil
 }
 
 // pasteBytes is text as a terminal pastes it: its line ends as the Enter key
@@ -102,7 +121,7 @@ func pasteBytes(text string, bracketed bool) []byte {
 
 // drive types input, waits for what wait waits for — nothing, with none —
 // and reports what came of it.
-func (w *Worker) drive(d proto.Drive, input []byte, wait *wait) proto.Driven {
+func (w *Worker) drive(d proto.Drive, input strokes, wait *wait) proto.Driven {
 	timeout := d.Timeout
 	if timeout <= 0 {
 		timeout = driveTimeout
@@ -119,11 +138,11 @@ func (w *Worker) drive(d proto.Drive, input []byte, wait *wait) proto.Driven {
 	}
 
 	typed := make(<-chan struct{})
-	if len(input) > 0 {
+	if !input.empty() {
 		typed = w.typeIn(input)
 	}
 
-	if len(input) > 0 || wait == nil {
+	if !input.empty() || wait == nil {
 		select {
 		case <-typed:
 		case <-w.done:
@@ -137,7 +156,7 @@ func (w *Worker) drive(d proto.Drive, input []byte, wait *wait) proto.Driven {
 		return proto.Driven{Outcome: proto.DriveTyped}
 	}
 
-	return w.await(wait, len(input) > 0, deadline.C)
+	return w.await(wait, !input.empty(), deadline.C)
 }
 
 // typeIn writes input to the session's terminal, as typed, and closes the
@@ -150,7 +169,7 @@ func (w *Worker) drive(d proto.Drive, input []byte, wait *wait) proto.Driven {
 // — would never read on. A lock of its own keeps what one drive types whole
 // against another's. A program that doesn't read leaves the write waiting,
 // which is why it has a goroutine to wait in: it ends with the session.
-func (w *Worker) typeIn(input []byte) <-chan struct{} {
+func (w *Worker) typeIn(input strokes) <-chan struct{} {
 	typed := make(chan struct{})
 
 	go func() {
@@ -159,7 +178,19 @@ func (w *Worker) typeIn(input []byte) <-chan struct{} {
 		w.typing.Lock()
 		defer w.typing.Unlock()
 
-		_, _ = w.pty.Write(input)
+		if !input.pasted {
+			_, _ = w.pty.Write(append(input.text, input.keys...))
+
+			return
+		}
+
+		_, _ = w.pty.Write(input.text)
+
+		if len(input.keys) > 0 {
+			time.Sleep(pastePause)
+
+			_, _ = w.pty.Write(input.keys)
+		}
 	}()
 
 	return typed
