@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/ysmood-org/tm/pkg/client"
@@ -53,6 +54,7 @@ func (s *Server) announce(r *remote, c *client.Client, told *[]proto.Session) {
 		list = append(list, proto.Session{
 			ID: f.ID, Name: f.Name, Namespace: f.Namespace, PID: f.PID, ShellPID: f.ShellPID,
 			CreatedAt: f.CreatedAt, RestartedAt: f.RestartedAt, Stopped: f.Stopped, Forward: f.Forward,
+			Traffic: f.Traffic,
 		})
 	}
 
@@ -110,7 +112,9 @@ func (s *Server) linkForwards() {
 
 // setAnnounced records what the machine on rpc stream c, which came in
 // through namespace ns, said it forwards through it, as this machine sees it:
-// the way flipped, and the machine named.
+// the way flipped, that of its traffic too, and the machine named. Traffic alone
+// is no news to subscribers: they would list the sessions again every time a
+// port in use is announced.
 func (s *Server) setAnnounced(c *proto.Conn, ns, name string, list []proto.Session) {
 	seen := make([]proto.Session, 0, len(list))
 
@@ -123,10 +127,16 @@ func (s *Server) setAnnounced(c *proto.Conn, ns, name string, list []proto.Sessi
 		fwd.Remote = !fwd.Remote
 		f.Forward, f.Namespace, f.Peer, f.Home, f.Cwd = &fwd, ns, name, "", ""
 
+		if f.Traffic != nil {
+			f.Traffic = &proto.Traffic{Sent: f.Traffic.Received, Received: f.Traffic.Sent}
+		}
+
 		seen = append(seen, f)
 	}
 
 	s.mu.Lock()
+	was := s.announced[c].list
+
 	if len(seen) == 0 {
 		delete(s.announced, c)
 	} else {
@@ -134,7 +144,16 @@ func (s *Server) setAnnounced(c *proto.Conn, ns, name string, list []proto.Sessi
 	}
 	s.mu.Unlock()
 
-	s.broadcast(proto.Event{Kind: proto.EventSessions, NS: ns})
+	if !slices.EqualFunc(was, seen, sameButTraffic) {
+		s.broadcast(proto.Event{Kind: proto.EventSessions, NS: ns})
+	}
+}
+
+// sameButTraffic reports whether a and b are the same but for what they carried.
+func sameButTraffic(a, b proto.Session) bool {
+	a.Traffic, b.Traffic = nil, nil
+
+	return reflect.DeepEqual(a, b)
 }
 
 // dropAnnounced forgets what the machine on rpc stream c said, once the

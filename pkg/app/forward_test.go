@@ -343,7 +343,20 @@ func TestForwardPortToAnotherMachine(t *testing.T) {
 	beside.write(keyEnter)
 	beside.mustScreen("tcp: listening on " + port)
 
-	a.Has(a.tmRun(cliSession, "inspect", forwarded), desc)
+	// Looked at, on either machine, it says each address whole; where it runs,
+	// what it has carried too. A long hostname, as a CI machine's, wraps.
+	whole := strings.Join([]string{"proxy", b.self(), port, "->", lab, target}, "")
+	inspect := func(e *tmEnv, args ...string) string {
+		out := e.tmRun(append([]string{cliSession, "inspect", forwarded}, args...)...)
+
+		return strings.Join(strings.Fields(out), "")
+	}
+
+	a.Has(inspect(a), whole)
+	b.True(waitLong(func() bool {
+		return strings.Contains(inspect(b, "-n", ns.ID), "traffic293.0KiBsent,293.0KiBreceived")
+	}))
+	b.Has(inspect(b, "-n", ns.ID), whole)
 
 	said, _ := a.tmFails(cliSession, "kill", forwarded)
 	a.Has(said, "can only be looked at here")
@@ -486,6 +499,16 @@ func TestForwardPortSession(t *testing.T) {
 	b.E(err)
 	b.Len(st.Rows, 2) // the other machine's session, and this one
 
+	carried := func(want int64) bool {
+		return waitLong(func() bool {
+			s, err := c.Session(ns.ID, sess.ID)
+			b.E(err)
+
+			return s.Traffic != nil && *s.Traffic == proto.Traffic{Sent: want, Received: want}
+		})
+	}
+	b.True(carried(5))
+
 	// Its processes die without a word, and the server starts it again.
 	b.crash(got.PID, got.ShellPID)
 
@@ -499,6 +522,7 @@ func TestForwardPortSession(t *testing.T) {
 		return err == nil
 	}))
 	b.Eq(b.overTCP(port, "again"), "again")
+	b.True(carried(10)) // on top of what it had
 
 	_, err = c.CreateSession(proto.CreateSession{
 		NS: b.ns, Name: "own", Forward: &proto.Forward{Listen: port, Target: target},

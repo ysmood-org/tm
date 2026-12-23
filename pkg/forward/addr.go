@@ -109,26 +109,38 @@ func Check(f proto.Forward) (proto.Forward, error) {
 // typed (see brief). "proxy laptop 8080 -> devbox 5432" listens on 8080 of
 // laptop and goes to 5432 of devbox, whichever of the two this machine is.
 func Describe(f proto.Forward, self, peer string) string {
+	return describe(f, self, peer, brief(f.Listen, listenAlone), brief(f.Target, targetAlone))
+}
+
+// DescribeFull is Describe with each address whole, its host and its port:
+// "proxy laptop 127.0.0.1:8080 -> devbox localhost:5432".
+func DescribeFull(f proto.Forward, self, peer string) string {
+	return describe(f, self, peer, whole(f.Listen), whole(f.Target))
+}
+
+func describe(f proto.Forward, self, peer, listen, target string) string {
 	listens, reaches := self, peer
 	if f.Remote {
 		listens, reaches = peer, self
 	}
 
-	return "proxy " + listens + " " + brief(f.Listen, listenAlone) + " -> " + reaches + " " + brief(f.Target, targetAlone)
+	return "proxy " + listens + " " + listen + " -> " + reaches + " " + target
 }
 
 // brief is addr as short as it can be typed: its port alone when its host is
-// alone, the host a port typed alone has, and "*:port" when it is every
-// address the machine has.
+// alone, the host a port typed alone has, and all of it otherwise (see whole).
 func brief(addr, alone string) string {
-	host, port, err := net.SplitHostPort(addr)
-
-	switch {
-	case err != nil:
-		return addr
-	case host == alone:
+	if host, port, err := net.SplitHostPort(addr); err == nil && host == alone {
 		return port
-	case host == "":
+	}
+
+	return whole(addr)
+}
+
+// whole is addr, host and port, "*:port" when it is every address the machine
+// has.
+func whole(addr string) string {
+	if host, port, err := net.SplitHostPort(addr); err == nil && host == "" {
 		return "*:" + port
 	}
 

@@ -17,6 +17,7 @@ import (
 
 	"github.com/ysmood-org/tm/pkg/config"
 	"github.com/ysmood-org/tm/pkg/naming"
+	"github.com/ysmood-org/tm/pkg/proto"
 )
 
 // errNotFound is returned when a session id has no metadata file. Unexported: no
@@ -62,6 +63,35 @@ func (s *Store) SaveSession(sess Session) error {
 // GetSession reads one session by id.
 func (s *Store) GetSession(id string) (Session, error) {
 	return readSession(s.paths.SessionFile(id))
+}
+
+// SaveTraffic records what session id, one that forwards a port, has carried.
+// It is saved every second while the port is used, so it isn't forced to disk.
+// It fails, writing nothing, once the session's directory is gone: the session
+// has ended.
+func (s *Store) SaveTraffic(id string, t proto.Traffic) error {
+	data, err := json.Marshal(t)
+	if err != nil {
+		return err
+	}
+
+	return replaceFile(s.paths.TrafficFile(id), data, false)
+}
+
+// Traffic is what session id has carried, or nil when nothing says: it
+// forwards no port, or its proxy is from before that was counted.
+func (s *Store) Traffic(id string) *proto.Traffic {
+	data, err := os.ReadFile(s.paths.TrafficFile(id))
+	if err != nil {
+		return nil
+	}
+
+	var t proto.Traffic
+	if json.Unmarshal(data, &t) != nil {
+		return nil
+	}
+
+	return &t
 }
 
 // RenameSession changes a session's display name in place, leaving its id — and
@@ -601,12 +631,17 @@ func readSession(path string) (Session, error) {
 // by an atomic rename, so readers never observe a partial file. The file is
 // readable only by the user, like everything in the home.
 func atomicWrite(path string, data []byte) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
 
-	f, err := os.CreateTemp(dir, ".tmp-*")
+	return replaceFile(path, data, true)
+}
+
+// replaceFile is atomicWrite in a directory that must be there; with sync the
+// data is on disk before it takes the place of what was at path.
+func replaceFile(path string, data []byte, sync bool) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
 	if err != nil {
 		return err
 	}
@@ -621,10 +656,12 @@ func atomicWrite(path string, data []byte) error {
 		return err
 	}
 
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
+	if sync {
+		if err := f.Sync(); err != nil {
+			_ = f.Close()
 
-		return err
+			return err
+		}
 	}
 
 	if err := f.Close(); err != nil {

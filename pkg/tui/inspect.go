@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/ysmood-org/tm/pkg/client"
+	"github.com/ysmood-org/tm/pkg/forward"
 	"github.com/ysmood-org/tm/pkg/proto"
 )
 
@@ -150,10 +151,15 @@ func linkRows(n client.Inspection, now time.Time) [][2]string {
 	}
 
 	if n.Sent+n.Received > 0 {
-		rows = append(rows, [2]string{"traffic", humanBytes(n.Sent) + " sent, " + humanBytes(n.Received) + " received"})
+		rows = append(rows, trafficRow(n.Sent, n.Received))
 	}
 
 	return rows
+}
+
+// trafficRow is how much went to another machine, and came from it.
+func trafficRow(sent, received int64) [2]string {
+	return [2]string{"traffic", humanBytes(sent) + " sent, " + humanBytes(received) + " received"}
 }
 
 // shareRows is whether a namespace of this machine is shared, and with how
@@ -244,7 +250,13 @@ func (m Model) viewSessionInspection(s client.SessionInspection, now time.Time) 
 	}
 
 	if s.Forward != nil {
-		rows = append(rows, [2]string{"forwards", m.forwardOf(s.Session)})
+		rows = append(rows, [2]string{
+			"forwards", forward.DescribeFull(*s.Forward, m.thisMachine(), m.forwardPeer(s.Session)),
+		})
+
+		if s.Traffic != nil {
+			rows = append(rows, trafficRow(s.Traffic.Sent, s.Traffic.Received))
+		}
 	} else {
 		rows = append(rows, [2]string{"shell", cmp.Or(s.Shell, "-")}, [2]string{"directory", cmp.Or(s.Cwd, "-")})
 	}

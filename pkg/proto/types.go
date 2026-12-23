@@ -43,6 +43,11 @@ type Session struct {
 	// of its namespace, one connected from another machine, in place of
 	// running a shell (see forward.go). The session itself is this machine's.
 	Forward *Forward `json:"forward,omitempty"`
+	// Traffic is what such a session has carried since it was created, as the
+	// machine it is asked of sees it; nil when that isn't known, as with a proxy
+	// or a machine whose tm is from before it was counted. A server's session
+	// listings set it; it is never stored with the session.
+	Traffic *Traffic `json:"traffic,omitempty"`
 	// Peer is the machine that runs a session another machine told this one
 	// of: one that forwards a port to or from this machine through a namespace
 	// shared from here (see OpForwardsAnnounce), whose Forward is as this

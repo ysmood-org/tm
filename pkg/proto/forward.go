@@ -46,6 +46,14 @@ type Forward struct {
 	Target string `json:"target"`
 }
 
+// Traffic is how many bytes a forwarded port has carried, of its TCP
+// connections and UDP datagrams: sent to the other machine, and received from
+// it.
+type Traffic struct {
+	Sent     int64 `json:"sent"`
+	Received int64 `json:"received"`
+}
+
 // Port is a port of a machine that something there listens on: what
 // /forward-port lists to forward to (see OpPortsList).
 type Port struct {

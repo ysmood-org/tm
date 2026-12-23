@@ -22,6 +22,8 @@ var forwardRows = []string{nsDefault + " -> " + nsFar, nsFar + " -> " + nsDefaul
 const (
 	itself     = "localhost"
 	itself3000 = itself + ":3000"
+	// loopback8080 is where a port typed alone, 8080, is listened on.
+	loopback8080 = "127.0.0.1:8080"
 )
 
 // devboxPorts is the other machine of these tests with what listens on it,
@@ -67,7 +69,7 @@ func TestForwardListenStyle(t *testing.T) {
 	g.E(st.SaveNamespace(store.Namespace{ID: nsFar, Name: nsFar, Remote: &store.Remote{Host: devbox}}))
 	g.E(st.SaveSession(store.Session{
 		ID: "f", Name: "a -> b", Namespace: nsFar,
-		Forward: &proto.Forward{Listen: "127.0.0.1:8080", Target: itself3000},
+		Forward: &proto.Forward{Listen: loopback8080, Target: itself3000},
 	}))
 
 	api := newAPI(st)
@@ -294,7 +296,7 @@ func TestForwardPortRows(t *testing.T) {
 	g.E(st.SaveNamespace(store.Namespace{ID: nsFar, Name: nsFar, Remote: &store.Remote{Host: devbox}}))
 	g.E(st.SaveSession(store.Session{
 		ID: "f", Name: "fwd", Namespace: nsFar,
-		Forward: &proto.Forward{Listen: "127.0.0.1:8080", Target: itself3000},
+		Forward: &proto.Forward{Listen: loopback8080, Target: itself3000},
 	}))
 
 	m := send(New(newAPI(st)).WithNamespace(nsFar), tea.WindowSizeMsg{Width: 400, Height: 40})

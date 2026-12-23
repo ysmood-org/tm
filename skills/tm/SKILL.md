@@ -108,7 +108,8 @@ tm port forward devbox 5432
 ```
 
 A session there is used like one here; name its namespace with `-n` to find
-it. A forwarded port is itself a session: `tm session kill` ends it.
+it. A forwarded port is itself a session: `tm session inspect` says how much
+it has carried, and `tm session kill` ends it.
 
 ## Only when the user asks
 

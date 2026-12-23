@@ -138,6 +138,7 @@ directory per session:
 ~/.tm/namespaces/<namespace_id>/meta.json  # the namespace's name
 ~/.tm/sessions/<session_id>/meta.json      # name, namespace id, shell, cwd, pids, forwarded port
 ~/.tm/sessions/<session_id>/std.log        # the session's history: every line that scrolled off its screen
+~/.tm/sessions/<session_id>/traffic.json   # how much a forwarded port has carried
 ~/.tm/sessions/<session_id>/worker.log     # the session's background process's own diagnostics
 ~/.tm/sessions/<session_id>/worker.lock    # locked while the background process runs
 ```
@@ -585,6 +586,14 @@ other. It is listed once a namespace of another machine is connected, and asks, 
   it opens and closes with how much it carried, and what failed. That is the session's history too
   (`/history`). `Ctrl-C` in it stops forwarding and ends the session, as `exit` ends a shell;
   `/kill-session` does the same from the menu.
+- [`/inspect-session`](#status) says each address whole, host and port — `proxy laptop
+  127.0.0.1:8080 -> devbox localhost:3000` — and how many bytes the port has carried since it was
+  first forwarded, over tcp and udp: sent to the other machine, and received from it. The proxy
+  counts them as they cross and saves the count every second it changed, so it outlives a restart
+  of the session, but for that last second. The other machine is told it with the rest, every 15
+  seconds at most, and says it as it sees it: what was sent here was received there. A proxy
+  started by a tm from before this counts nothing, and no traffic is said of it until its session
+  is started again.
 - Both TCP and UDP of the port are forwarded. Each TCP connection is a stream of its own between
   the machines, so one that stalls holds up no other, and a connection half closed at one end is
   half closed at the other.
@@ -653,8 +662,9 @@ it says is about the connection:
 
 `/inspect-session` shows one session of the namespace the menu is in: its id, whether it runs —
 stopped, and why, or started by an older `tm` that can only kill it —, its namespace and the machine
-it is on, its shell and where it works now, or what it forwards, the process ids of its worker and
-shell, when it started and when the server last restarted it, and what it holds on disk.
+it is on, its shell and where it works now, or what it [forwards](#forwarding-ports) and how much
+that carried, the process ids of its worker and shell, when it started and when the server last
+restarted it, and what it holds on disk.
 
 ## Upgrading
 

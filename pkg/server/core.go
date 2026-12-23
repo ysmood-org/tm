@@ -86,7 +86,7 @@ func (c *Core) Sessions(ns string) ([]proto.Session, error) {
 	homes := dirs.Homes()
 
 	for i := range list {
-		list[i] = withLiveCwd(list[i], homes)
+		list[i] = c.withTraffic(withLiveCwd(list[i], homes))
 	}
 
 	return list, nil
@@ -99,7 +99,16 @@ func (c *Core) Session(_, id string) (proto.Session, error) {
 		return s, err
 	}
 
-	return withLiveCwd(s, dirs.Homes()), nil
+	return c.withTraffic(withLiveCwd(s, dirs.Homes())), nil
+}
+
+// withTraffic is s with what it has carried, when it forwards a port.
+func (c *Core) withTraffic(s proto.Session) proto.Session {
+	if s.Forward != nil {
+		s.Traffic = c.st.Traffic(s.ID)
+	}
+
+	return s
 }
 
 // withLiveCwd is s with where its shell is working now in place of where it

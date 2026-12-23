@@ -27,6 +27,10 @@ type Near struct {
 	// Log is told, a line at a time, what the port is doing: where it listens,
 	// each connection and flow, and what failed.
 	Log func(line string)
+	// Carried is what the port carried before, which Traffic counts on from.
+	Carried proto.Traffic
+
+	meter meter
 }
 
 // maxBackoff caps the wait between attempts to reach the other machine.
@@ -149,7 +153,7 @@ func (n *Near) carry(nc net.Conn) {
 func (n *Near) spliced(nc net.Conn, c *proto.Conn, from string) {
 	n.Log("tcp " + from + " opened")
 
-	sent, got := Splice(nc, c)
+	sent, got := Splice(nc, c, &n.meter)
 
 	n.Log("tcp " + from + " closed, " + size(sent) + " sent, " + size(got) + " received")
 }
@@ -174,7 +178,7 @@ func (n *Near) listenUDP(ctx context.Context) {
 
 		s.say("udp: listening on " + addr)
 
-		u := newUDPListen(pc, make(queue, udpQueue), n.Log)
+		u := newUDPListen(pc, make(queue, udpQueue), &n.meter, n.Log)
 		lctx, cancel := context.WithCancel(ctx)
 		stop := context.AfterFunc(lctx, func() { _ = pc.Close() })
 
@@ -323,7 +327,7 @@ func (n *Near) follow(ctx context.Context, c *proto.Conn, ok []byte, s *said) {
 	stop := context.AfterFunc(ctx, func() { _ = c.Close() })
 	defer stop()
 
-	u := newUDPDial(n.Forward.Target, make(queue, udpQueue), n.Log)
+	u := newUDPDial(n.Forward.Target, make(queue, udpQueue), &n.meter, n.Log)
 	defer u.close()
 
 	done := make(chan struct{})

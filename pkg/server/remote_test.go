@@ -546,6 +546,41 @@ func TestForwardsAnnounced(t *testing.T) {
 	a.E(err)
 	a.Eq(one.Peer, got.Peer)
 
+	a.Nil(one.Traffic) // its proxy hasn't said
+
+	// What it carried is told as it changes, as this machine sees it: what was
+	// sent there was received here. That is no news to who lists the sessions.
+	events := a.c.Events()
+
+	b.E(b.st.SaveTraffic(fwd.ID, proto.Traffic{Sent: 3, Received: 5}))
+	a.eventually("what it carried is told", func() bool {
+		s, err := a.c.Session(ns, fwd.ID)
+		a.E(err)
+
+		return s.Traffic != nil && *s.Traffic == proto.Traffic{Sent: 5, Received: 3}
+	})
+
+	mineNow, err := b.c.Session(ns, fwd.ID)
+	b.E(err)
+	b.Eq(*mineNow.Traffic, proto.Traffic{Sent: 3, Received: 5})
+
+	for more := true; more; {
+		select {
+		case <-events: // from before
+		default:
+			more = false
+		}
+	}
+
+	b.E(b.st.SaveTraffic(fwd.ID, proto.Traffic{Sent: 4, Received: 5}))
+	a.eventually("more is told", func() bool {
+		s, err := a.c.Session(ns, fwd.ID)
+		a.E(err)
+
+		return s.Traffic.Received == 4
+	})
+	a.Eq(len(events), 0)
+
 	a.Has(a.c.KillSession(ns, fwd.ID).Error(), "can only be looked at here")
 	a.Has(a.c.RenameSession(ns, fwd.ID, "x").Error(), "can only be looked at here")
 

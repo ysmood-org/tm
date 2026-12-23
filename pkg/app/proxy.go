@@ -69,9 +69,45 @@ func RunProxy(id string) error {
 		NS: sess.Namespace, Peer: peer, Forward: *sess.Forward,
 		Open: forwardOpener(st.Paths()), Log: logf,
 	}
+
+	// A session started again carries on from what it had carried.
+	if carried := st.Traffic(id); carried != nil {
+		near.Carried = *carried
+	}
+
+	go keepTraffic(ctx, st, id, near)
+
 	near.Run(ctx)
 
 	return nil
+}
+
+// trafficEvery is how often a proxy saves what its port has carried.
+const trafficEvery = time.Second
+
+// keepTraffic saves what near has carried for session id, for the server to
+// tell (see proto.Session.Traffic): at once, so it is known to be counted, then
+// each time it changed, until ctx is done. What crossed since the last save is
+// lost with the proxy.
+func keepTraffic(ctx context.Context, st *store.Store, id string, near *forward.Near) {
+	t := time.NewTicker(trafficEvery)
+	defer t.Stop()
+
+	var saved *proto.Traffic
+
+	for {
+		if now := near.Traffic(); saved == nil || now != *saved {
+			if st.SaveTraffic(id, now) == nil {
+				saved = &now
+			}
+		}
+
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }
 
 // forwardOpener opens a port's streams through home p's server, which relays

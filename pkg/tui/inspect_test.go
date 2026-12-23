@@ -309,10 +309,12 @@ func TestInspectSessionStates(t *testing.T) {
 
 	v = ansi.Strip(m.viewSessionInspection(client.SessionInspection{
 		ID: "f1", Name: "db", Namespace: nsFar, PID: 9, ShellPID: 10,
-		Forward: &proto.Forward{Listen: "localhost:8080", Target: "127.0.0.1:80"},
+		Forward: &proto.Forward{Listen: loopback8080, Target: "10.0.0.5:80"},
+		Traffic: &proto.Traffic{Sent: 3 << 10, Received: 5 << 20},
 		Label:   "db",
 	}, now))
-	g.Has(rowOf(g, v, "  forwards"), "8080 -> ")
+	g.Has(rowOf(g, v, "  forwards"), "proxy "+nsDefault+" "+loopback8080+" -> "+nsFar+" 10.0.0.5:80")
+	g.Has(rowOf(g, v, "  traffic"), "3.0 KiB sent, 5.0 MiB received")
 	g.Has(rowOf(g, v, "  machine"), "this one")
 	g.Has(rowOf(g, v, "  processes"), "worker pid 9, proxy pid 10")
 	g.False(strings.Contains(v, "  shell "))
@@ -335,7 +337,8 @@ func TestInspectForwardSession(t *testing.T) {
 	g.Eq(m.Result().Action, ActionPage)
 
 	v := ansi.Strip(m.Result().Page)
-	g.Has(rowOf(g, v, "  forwards"), "proxy "+nsDefault+" 9000 -> "+nsFar+" 3000")
+	g.Has(rowOf(g, v, "  forwards"), "proxy "+nsDefault+" 127.0.0.1:9000 -> "+nsFar+" "+itself3000)
+	g.False(strings.Contains(v, "traffic")) // its proxy doesn't count it
 	g.Has(rowOf(g, v, "  namespace"), nsFar)
 	g.Has(rowOf(g, v, "  machine"), "this one")
 	g.Has(rowOf(g, v, "  processes"), "worker pid 5, proxy pid 6")
@@ -371,7 +374,7 @@ func TestPeerForwardRow(t *testing.T) {
 
 	v := ansi.Strip(m.Result().Page)
 	g.Has(rowOf(g, v, "  machine"), "notebook")
-	g.Has(rowOf(g, v, "  forwards"), "proxy notebook 9000 -> "+nsDefault+" 3000")
+	g.Has(rowOf(g, v, "  forwards"), "proxy notebook 127.0.0.1:9000 -> "+nsDefault+" localhost:3000")
 	g.False(strings.Contains(v, "disk usage"))
 
 	// Its row isn't the first one, however recently it was looked at: the menu

@@ -140,6 +140,12 @@ func (p Paths) ScreenFile(id string) string {
 	return filepath.Join(p.SessionDir(id), "screen.log")
 }
 
+// TrafficFile holds how much a session that forwards a port has carried, as its
+// proxy last saved it.
+func (p Paths) TrafficFile(id string) string {
+	return filepath.Join(p.SessionDir(id), "traffic.json")
+}
+
 // SockFile is the unix socket path for a session id (unix only).
 func (p Paths) SockFile(id string) string {
 	return filepath.Join(p.sock(), id+".sock")

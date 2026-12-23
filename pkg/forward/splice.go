@@ -30,12 +30,12 @@ const spliceBuf = 32 << 10
 // Splice carries TCP connection nc over stream c, which the other end
 // splices to its own connection, until both directions have ended or either
 // is lost, and closes both. It returns how much went each way: sent to the
-// other end, and received from it.
+// other end, and received from it, which m counts too as it goes.
 //
 // An end whose connection has sent everything says so (MsgDone) and goes on
 // receiving, so a connection half closed here is half closed there, and
 // nothing still on its way is cut off by the close.
-func Splice(nc net.Conn, c *proto.Conn) (sent, received int64) {
+func Splice(nc net.Conn, c *proto.Conn, m *meter) (sent, received int64) {
 	// Nothing crosses an idle connection, and nothing else would tell that
 	// the way to the other machine is gone.
 	c.KeepAlive(proto.PingEvery, proto.PingTimeout)
@@ -47,7 +47,7 @@ func Splice(nc net.Conn, c *proto.Conn) (sent, received int64) {
 	go func() {
 		defer close(back)
 
-		receive(nc, c, &got)
+		receive(nc, c, &got, m)
 	}()
 
 	buf := make([]byte, spliceBuf)
@@ -62,6 +62,8 @@ func Splice(nc net.Conn, c *proto.Conn) (sent, received int64) {
 			}
 
 			sent += int64(n)
+
+			m.send(n)
 		}
 
 		if err == nil {
@@ -84,9 +86,9 @@ func Splice(nc net.Conn, c *proto.Conn) (sent, received int64) {
 	return sent, got.Load()
 }
 
-// receive writes what stream c carries to connection nc, counting it in got,
-// until the other end has sent everything or either is lost.
-func receive(nc net.Conn, c *proto.Conn, got *atomic.Int64) {
+// receive writes what stream c carries to connection nc, counting it in got
+// and m, until the other end has sent everything or either is lost.
+func receive(nc net.Conn, c *proto.Conn, got *atomic.Int64, m *meter) {
 	for {
 		mt, p, err := c.Read()
 		if err != nil {
@@ -105,6 +107,7 @@ func receive(nc net.Conn, c *proto.Conn, got *atomic.Int64) {
 			}
 
 			got.Add(int64(len(p)))
+			m.receive(len(p))
 		case proto.MsgDone:
 			closeWrite(nc)
 

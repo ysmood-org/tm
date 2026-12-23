@@ -53,7 +53,7 @@ func serveDial(c *proto.Conn, addr string) {
 		return
 	}
 
-	Splice(nc, c)
+	Splice(nc, c, nil)
 }
 
 // serveUDP sends the datagrams c carries to addr, and what it answers back.
@@ -64,7 +64,7 @@ func serveUDP(c *proto.Conn, addr string) {
 
 	c.KeepAlive(proto.PingEvery, proto.PingTimeout)
 
-	u := newUDPDial(addr, make(queue, udpQueue), nil)
+	u := newUDPDial(addr, make(queue, udpQueue), nil, nil)
 	defer u.close()
 
 	done := make(chan struct{})
@@ -282,7 +282,7 @@ func (l *listener) listenUDP() bool {
 		return false
 	}
 
-	u := newUDPListen(pc, l.out, nil)
+	u := newUDPListen(pc, l.out, nil, nil)
 
 	l.mu.Lock()
 	l.udp = u
@@ -410,5 +410,5 @@ func (f *Far) serveClaim(c *proto.Conn, req proto.ForwardReq) {
 		return
 	}
 
-	Splice(nc, c)
+	Splice(nc, c, nil)
 }

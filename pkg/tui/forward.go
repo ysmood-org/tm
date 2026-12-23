@@ -155,8 +155,11 @@ func (m *Model) thisMachine() string { return m.nsLabel(m.defaultNamespace()) }
 // machine and the other: that of its namespace, or, for one another machine
 // said it forwards through this one, that machine.
 func (m *Model) forwardOf(s proto.Session) string {
-	return forward.Describe(*s.Forward, m.thisMachine(), cmp.Or(s.Peer, m.nsLabel(s.Namespace)))
+	return forward.Describe(*s.Forward, m.thisMachine(), m.forwardPeer(s))
 }
+
+// forwardPeer is what the other machine of forwardOf is called.
+func (m *Model) forwardPeer(s proto.Session) string { return cmp.Or(s.Peer, m.nsLabel(s.Namespace)) }
 
 // forwardEnds is where the port is listened on and where it goes to, as the
 // prompts say it: each machine by its name.

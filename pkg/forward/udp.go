@@ -40,10 +40,12 @@ var (
 // queue is the frames waiting for a stream (see FlowFrame).
 type queue chan []byte
 
-// put adds frame, or drops it when the queue is full.
-func (q queue) put(frame []byte) {
+// put adds the frame of flow id's datagram, which m counts as sent, or drops
+// it when the queue is full.
+func (q queue) put(id uint32, datagram []byte, m *meter) {
 	select {
-	case q <- frame:
+	case q <- proto.FlowFrame(id, datagram):
+		m.send(len(datagram))
 	default:
 	}
 }
@@ -90,8 +92,9 @@ func (n counts) String() string {
 // on pc go out as frames, a flow a sender, and the frames that come back are
 // sent to the sender of their flow.
 type udpListen struct {
-	pc  net.PacketConn
-	out queue
+	pc    net.PacketConn
+	out   queue
+	meter *meter
 	// note is told when a flow starts and ends; nil keeps it quiet.
 	note func(line string)
 
@@ -109,8 +112,11 @@ type inFlow struct {
 	last time.Time
 }
 
-func newUDPListen(pc net.PacketConn, out queue, note func(string)) *udpListen {
-	return &udpListen{pc: pc, out: out, note: note, byAddr: map[string]*inFlow{}, byID: map[uint32]*inFlow{}}
+func newUDPListen(pc net.PacketConn, out queue, m *meter, note func(string)) *udpListen {
+	return &udpListen{
+		pc: pc, out: out, meter: m, note: note,
+		byAddr: map[string]*inFlow{}, byID: map[uint32]*inFlow{},
+	}
 }
 
 // read queues what arrives on the socket, until it is closed.
@@ -132,7 +138,7 @@ func (u *udpListen) read() {
 		}
 
 		if id, ok := u.flow(addr); ok {
-			u.out.put(proto.FlowFrame(id, buf[:n]))
+			u.out.put(id, buf[:n], u.meter)
 		}
 	}
 }
@@ -189,6 +195,8 @@ func (u *udpListen) deliver(frame []byte) {
 	u.mu.Unlock()
 
 	if f != nil {
+		u.meter.receive(len(datagram))
+
 		_, _ = u.pc.WriteTo(datagram, f.addr)
 	}
 }
@@ -227,6 +235,7 @@ func (u *udpListen) sweep(now time.Time) int {
 type udpDial struct {
 	target string
 	out    queue
+	meter  *meter
 	// note is told when a flow starts and ends; nil keeps it quiet.
 	note func(line string)
 
@@ -242,8 +251,8 @@ type outFlow struct {
 	last time.Time
 }
 
-func newUDPDial(target string, out queue, note func(string)) *udpDial {
-	return &udpDial{target: target, out: out, note: note, flows: map[uint32]*outFlow{}}
+func newUDPDial(target string, out queue, m *meter, note func(string)) *udpDial {
+	return &udpDial{target: target, out: out, meter: m, note: note, flows: map[uint32]*outFlow{}}
 }
 
 // deliver sends the datagram of frame to the target, from its flow's socket,
@@ -279,6 +288,8 @@ func (u *udpDial) deliver(frame []byte) {
 	}
 
 	if f != nil {
+		u.meter.receive(len(datagram))
+
 		_, _ = f.conn.Write(datagram)
 	}
 }
@@ -317,7 +328,7 @@ func (u *udpDial) answers(id uint32, f *outFlow) {
 		f.got++
 		u.mu.Unlock()
 
-		u.out.put(proto.FlowFrame(id, buf[:n]))
+		u.out.put(id, buf[:n], u.meter)
 	}
 }
 

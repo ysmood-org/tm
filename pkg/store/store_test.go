@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ysmood-org/tm/pkg/config"
+	"github.com/ysmood-org/tm/pkg/proto"
 	"github.com/ysmood-org/tm/pkg/store"
 	"github.com/ysmood/got"
 )
@@ -388,6 +389,29 @@ func TestSessionDirLayout(t *testing.T) {
 	g.E(st.DeleteSession("s1"))
 
 	_, err := os.Stat(dir)
+	g.True(os.IsNotExist(err))
+}
+
+// What a forwarded port carried is kept beside its session, and goes with it: a
+// proxy that outlives its session a moment doesn't bring the directory back.
+func TestTraffic(t *testing.T) {
+	g, st := setup(t)
+
+	g.E(st.SaveSession(sess("s1", "one", nsDef, 1)))
+	g.Nil(st.Traffic("s1")) // nothing says
+
+	for _, carried := range []proto.Traffic{{}, {Sent: 3, Received: 5}} {
+		g.E(st.SaveTraffic("s1", carried))
+		g.Eq(*st.Traffic("s1"), carried)
+	}
+
+	g.Nil(mustGet(g, st, "s1").Traffic) // not in the metadata
+
+	g.E(st.DeleteSession("s1"))
+	g.Err(st.SaveTraffic("s1", proto.Traffic{Sent: 4}))
+	g.Nil(st.Traffic("s1"))
+
+	_, err := os.Stat(st.Paths().SessionDir("s1"))
 	g.True(os.IsNotExist(err))
 }
 

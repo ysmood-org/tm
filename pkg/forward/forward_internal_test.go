@@ -200,6 +200,13 @@ func echoUDP(g got.G) string {
 
 // run forwards f until the test ends, and returns what it logs.
 func run(g got.G, f proto.Forward) *lines {
+	_, log := runNear(g, f)
+
+	return log
+}
+
+// runNear is run, with the end that forwards.
+func runNear(g got.G, f proto.Forward) (*Near, *lines) {
 	log := newLines()
 	n := &Near{NS: "ns", Peer: "devbox", Forward: f, Open: link(g, NewFar()), Log: log.log}
 
@@ -217,7 +224,7 @@ func run(g got.G, f proto.Forward) *lines {
 		<-done
 	})
 
-	return log
+	return n, log
 }
 
 // roundTrip sends text to the TCP port at addr, ends what it sends, and
@@ -336,6 +343,83 @@ func TestListenThereUDP(t *testing.T) {
 	log.must(g, "udp flow 1 closed, 1 datagrams sent, 1 received")
 }
 
+// What a port carries is counted as it crosses, while a connection is still
+// open too, whichever machine listens: sent is what went to the other one, and
+// received what came from it.
+func TestTraffic(t *testing.T) {
+	g := got.T(t)
+	g.Parallel()
+
+	for _, remote := range []bool{false, true} {
+		// It answers "hi" with more than it was sent.
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		g.E(err)
+		g.Cleanup(func() { _ = ln.Close() })
+
+		go func() {
+			nc, err := ln.Accept()
+			if err != nil {
+				return
+			}
+
+			_, _ = io.ReadFull(nc, make([]byte, 2))
+			_, _ = nc.Write([]byte("hello"))
+			_, _ = io.Copy(io.Discard, nc) // open until the test is done with it
+			_ = nc.Close()
+		}()
+
+		port := freePort(g)
+		n, log := runNear(g, proto.Forward{Remote: remote, Listen: port, Target: ln.Addr().String()})
+		log.must(g, "tcp: listening on "+port)
+		g.Eq(n.Traffic(), proto.Traffic{})
+
+		nc, err := net.Dial("tcp", port)
+		g.E(err)
+		g.Cleanup(func() { _ = nc.Close() })
+
+		g.E(nc.Write([]byte("hi")))
+		_ = nc.SetReadDeadline(time.Now().Add(10 * time.Second))
+		g.E(io.ReadFull(nc, make([]byte, 5)))
+
+		want := proto.Traffic{Sent: 2, Received: 5}
+		if remote {
+			want = proto.Traffic{Sent: 5, Received: 2}
+		}
+
+		g.Desc("remote %v", remote).Eq(settled(n, want), want)
+	}
+}
+
+// The datagrams of a port are counted with its connections, and all of it on
+// top of what it had carried before.
+func TestTrafficUDP(t *testing.T) {
+	g := got.T(t)
+	g.Parallel()
+
+	for _, remote := range []bool{false, true} {
+		port := freePort(g)
+		n, log := runNear(g, proto.Forward{Remote: remote, Listen: port, Target: echoUDP(g)})
+		log.must(g, "udp: listening on "+port)
+
+		g.Eq(ask(g, port, "ping"), "PING")
+
+		want := proto.Traffic{Sent: 4, Received: 4}
+		g.Desc("remote %v", remote).Eq(settled(n, want), want)
+	}
+
+	g.Eq((&Near{Carried: proto.Traffic{Sent: 1, Received: 2}}).Traffic(), proto.Traffic{Sent: 1, Received: 2})
+}
+
+// settled is what n has carried once that is want, or what it is after a
+// while: a byte is counted right after it was passed on.
+func settled(n *Near, want proto.Traffic) proto.Traffic {
+	for deadline := time.Now().Add(5 * time.Second); n.Traffic() != want && time.Now().Before(deadline); {
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	return n.Traffic()
+}
+
 // A port that is taken is said to be, once, and listened on when it is free.
 func TestPortTaken(t *testing.T) {
 	g := got.T(t)
@@ -378,6 +462,8 @@ func TestTargetDown(t *testing.T) {
 func TestAddrs(t *testing.T) {
 	g := got.T(t)
 
+	const loopback, local = "127.0.0.1:8080", "localhost:3000"
+
 	listen := func(s string) string {
 		addr, err := ListenAddr(s)
 		g.E(err)
@@ -385,14 +471,14 @@ func TestAddrs(t *testing.T) {
 		return addr
 	}
 
-	g.Eq(listen("8080"), "127.0.0.1:8080")
+	g.Eq(listen("8080"), loopback)
 	g.Eq(listen(" :8080 "), ":8080")
 	g.Eq(listen("*:8080"), ":8080")
 	g.Eq(listen("[::1]:53"), "[::1]:53")
 
 	target, err := TargetAddr("3000")
 	g.E(err)
-	g.Eq(target, "localhost:3000")
+	g.Eq(target, local)
 
 	for _, bad := range []string{"", "0", "70000", "http", "host:", "a:b:c"} {
 		_, err := ListenAddr(bad)
@@ -403,11 +489,16 @@ func TestAddrs(t *testing.T) {
 	g.Has(err.Error(), "name the host")
 
 	g.Eq(Port("localhost:3000"), "3000")
-	g.Eq(Describe(proto.Forward{Listen: "127.0.0.1:8080", Target: "localhost:3000"}, "home", "work"),
+	g.Eq(Describe(proto.Forward{Listen: loopback, Target: local}, "home", "work"),
 		"proxy home 8080 -> work 3000")
-	g.Eq(Describe(proto.Forward{Remote: true, Listen: "127.0.0.1:8080", Target: "localhost:3000"}, "home", "work"),
+	g.Eq(Describe(proto.Forward{Remote: true, Listen: loopback, Target: local}, "home", "work"),
 		"proxy work 8080 -> home 3000")
 	g.Eq(Describe(proto.Forward{Listen: ":8080", Target: "db:5432"}, "home", "work"), "proxy home *:8080 -> work db:5432")
 	g.Eq(Describe(proto.Forward{Remote: true, Listen: "[::1]:8080", Target: "127.0.0.1:3000"}, "home", "work"),
 		"proxy work [::1]:8080 -> home 127.0.0.1:3000")
+
+	g.Eq(DescribeFull(proto.Forward{Listen: loopback, Target: local}, "home", "work"),
+		"proxy home 127.0.0.1:8080 -> work localhost:3000")
+	g.Eq(DescribeFull(proto.Forward{Remote: true, Listen: ":8080", Target: "[::1]:3000"}, "home", "work"),
+		"proxy work *:8080 -> home [::1]:3000")
 }
