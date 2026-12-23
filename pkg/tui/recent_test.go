@@ -1,10 +1,13 @@
 package tui
 
 import (
+	"strconv"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
+	"github.com/ysmood-org/tm/pkg/proto"
 	"github.com/ysmood-org/tm/pkg/store"
 	"github.com/ysmood/got"
 )
@@ -104,6 +107,70 @@ func TestModelListsRecentFirst(t *testing.T) {
 
 	res := send(m, keyEnterMsg).Result()
 	g.Eq(res.ID, "c")
+}
+
+// A port another machine forwards through this one can't be attached to, so it
+// is never used: it is listed right after the session used last, where a list
+// longer than the menu shows it still, and the cursor stays on that session.
+func TestModelShowsPeerForwardInLongList(t *testing.T) {
+	g := got.T(t)
+	st := newStore(g, t)
+
+	recent := make([]string, 0, maxRows+2)
+
+	for i := range cap(recent) {
+		id := "s" + strconv.Itoa(i)
+		g.E(st.SaveSession(store.Session{ID: id, Name: id, Namespace: nsDefault}))
+		recent = append(recent, sessionKey(id))
+	}
+
+	api := newAPI(st)
+	peer := peerForward()
+	api.extra = []proto.Session{peer}
+
+	m := send(New(api).WithRecent(recent, nil), wide)
+	g.Eq(rows(m)[:3], []string{"s0", peer.Name, "s1"})
+	g.Has(ansi.Strip(m.View().Content), peer.Name+"  proxy "+peer.Peer+" 9000 -> "+nsDefault+" 3000")
+	g.Eq(send(m, keyEnterMsg).Result().ID, "s0")
+
+	// With no session of this machine's, it is above the commands still.
+	alone := newAPI(newStore(g, t))
+	alone.extra = api.extra
+	g.Eq(rows(New(alone))[0], peer.Name)
+}
+
+// A list that changes while it is shown keeps the cursor on the row it was on,
+// wherever that is now, so Enter acts on what it was about to; on the first row
+// it stays on the first.
+func TestModelRefreshKeepsCursorRow(t *testing.T) {
+	g := got.T(t)
+	st := newStore(g, t)
+
+	for _, id := range []string{"a", "b", "c"} {
+		g.E(st.SaveSession(store.Session{ID: id, Name: id, Namespace: nsDefault}))
+	}
+
+	recent := []string{sessionKey("a"), sessionKey("b"), sessionKey("c")}
+	before := New(newAPI(st)).WithRecent(recent, nil)
+
+	api := newAPI(st)
+	peer := peerForward()
+	api.extra = []proto.Session{peer}
+
+	after := func(m Model) string {
+		g.Helper()
+
+		m.api = api
+		m.pick.refresh(m.menuItems())
+		g.Eq(rows(m)[:4], []string{"a", peer.Name, "b", "c"})
+
+		return send(m, keyEnterMsg).Result().ID
+	}
+
+	down := tea.KeyPressMsg{Code: tea.KeyDown}
+	second := send(before, down)
+	g.Eq(after(second), "b")
+	g.Eq(after(New(newAPI(st)).WithRecent(recent, nil)), "a")
 }
 
 // A session counts as used when it is attached — picked, or created — and a

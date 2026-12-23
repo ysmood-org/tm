@@ -52,6 +52,10 @@ type pickerItem struct {
 	// pinned keeps the row on top of the list while nothing is typed, ahead of
 	// what was used recently: the directory picker's default.
 	pinned bool
+	// peer is set on a session another machine runs, a port it forwards through
+	// this one (see proto.Session.Peer), which is listed near the top while
+	// nothing is typed (see liftPeers).
+	peer bool
 	// mark is set on a row about a namespace on another machine, whose mark
 	// (see remoteMark) is drawn in a color of its own: the character of the
 	// label at markAt, or — markAt negative — the one the hint starts with.
@@ -506,15 +510,35 @@ func (p *picker) setQuery(q string) {
 }
 
 // refresh swaps in a fresh set of rows — the same list, refetched — keeping the
-// query typed so far and, as far as it still exists, the cursor's row.
+// query typed so far and, as far as it still exists, the cursor's row: rows may
+// have come or gone above it, and Enter is to act on the one it was on. A cursor
+// on the first row, where every list opens, stays on the first.
 func (p *picker) refresh(items []pickerItem) {
-	cur := p.list.Index()
+	cur, key := p.list.Index(), ""
+	if it, ok := p.list.SelectedItem().(listAdapter); ok && cur > 0 {
+		key = it.key
+	}
+
 	p.all = p.withRecency(items)
 	p.refilter()
 
-	if n := len(p.list.Items()); n > 0 {
-		p.list.Select(min(cur, n-1))
+	rows := p.list.Items()
+	if len(rows) == 0 {
+		return
 	}
+
+	if key != "" {
+		at := slices.IndexFunc(rows, func(r list.Item) bool {
+			it, ok := r.(listAdapter)
+
+			return ok && it.key == key
+		})
+		if at >= 0 {
+			cur = at
+		}
+	}
+
+	p.list.Select(min(cur, len(rows)-1))
 }
 
 // withRecency is items with how recently each was used set.

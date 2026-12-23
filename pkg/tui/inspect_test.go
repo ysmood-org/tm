@@ -245,6 +245,15 @@ func TestInspectForwardSession(t *testing.T) {
 	g.Has(rowOf(g, v, "  processes"), "worker pid 5, proxy pid 6")
 }
 
+// peerForward is a port another machine said it forwards through the default
+// namespace, as the server lists it.
+func peerForward() proto.Session {
+	return proto.Session{
+		ID: "pf", Name: "tunnel", Namespace: nsDefault, PID: 7, ShellPID: 8, Peer: "notebook",
+		Forward: &proto.Forward{Remote: true, Listen: "127.0.0.1:9000", Target: "localhost:3000"},
+	}
+}
+
 // A port another machine said it forwards through a namespace of this one is
 // listed there as this machine sees it, the other machine named: Enter can't
 // attach to it, and Ctrl-I says where it runs.
@@ -252,10 +261,7 @@ func TestPeerForwardRow(t *testing.T) {
 	g := got.T(t)
 
 	api := newAPI(newStore(g, t))
-	api.extra = []proto.Session{{
-		ID: "pf", Name: "tunnel", Namespace: nsDefault, PID: 7, ShellPID: 8, Peer: "notebook",
-		Forward: &proto.Forward{Remote: true, Listen: "127.0.0.1:9000", Target: "localhost:3000"},
-	}}
+	api.extra = []proto.Session{peerForward()}
 
 	m := send(New(api), wide)
 	g.Has(ansi.Strip(m.View().Content), "tunnel  proxy notebook 9000 -> "+nsDefault+" 3000")

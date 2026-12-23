@@ -24,6 +24,9 @@ import (
 // first — a fuzzy match can pick its letters from anywhere, and "h" should
 // still find /help ahead of a recently used /share-namespace.
 //
+// With no query, the ports other machines forward through this one follow the
+// first session (see liftPeers).
+//
 // What a query matches only by a row's other texts (see pickerItem.also) — a
 // session by its directory, a namespace by its host — comes after everything it
 // matches by name: a path is long enough for a few letters to be in most.
@@ -40,7 +43,7 @@ func rankItems(items []pickerItem, query string) []int {
 			return cmp.Or(byPinned(items[a], items[b]), byGroup(items[a], items[b]), byRecent(items[a], items[b]))
 		})
 
-		return idx
+		return liftPeers(items, idx)
 	}
 
 	texts := make([]string, len(items))
@@ -65,6 +68,30 @@ func rankItems(items []pickerItem, query string) []int {
 	named := slices.Concat(lifted, rest)
 
 	return append(named, rankAlso(items, query, named)...)
+}
+
+// liftPeers moves the sessions other machines run (see pickerItem.peer) in idx,
+// the order of items, to right after the first session. They can't be attached
+// to, which is what counts as using one, so they would stay below every session
+// that was: out of sight, once those fill the list. The first row stays the
+// session used last, for Enter to go back to.
+func liftPeers(items []pickerItem, idx []int) []int {
+	var peers, rest []int
+
+	for _, i := range idx {
+		if items[i].peer {
+			peers = append(peers, i)
+		} else {
+			rest = append(rest, i)
+		}
+	}
+
+	at := 0
+	if len(rest) > 0 && !items[rest[0]].isCmd {
+		at = 1
+	}
+
+	return slices.Insert(rest, at, peers...)
 }
 
 // rankAlso returns the indices of the items query matches by one of their other

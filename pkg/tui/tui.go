@@ -768,6 +768,7 @@ func (m *Model) sessionRow(s proto.Session, names map[string]string) pickerItem 
 	name, dir := names[s.ID], m.sessionDir(s)
 	it := pickerItem{
 		label: name, text: name, also: []string{dir}, desc: dir, descForward: s.Forward != nil, key: sessionKey(s.ID),
+		peer: s.Peer != "",
 	}
 
 	if m.ns != proto.AllNamespaces {
