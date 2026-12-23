@@ -249,6 +249,21 @@ func (c *Core) saveNamed(sess store.Session) error {
 // as one that can't read its configuration may.
 var errEndedAtOnce = errors.New("the session ended as soon as it started: its shell left at once")
 
+// endsNow reports whether new session id, whose worker can't be reached, is
+// over: its worker is on its way out then, and the session's record goes a moment
+// after its socket.
+func (c *Core) endsNow(id string) bool {
+	for deadline := time.Now().Add(time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := c.st.GetSession(id); err != nil {
+			return true
+		}
+
+		if time.Now().After(deadline) {
+			return false
+		}
+	}
+}
+
 // whyNotStarted is why the worker of new session id, whose start failed with
 // err, didn't start, as it said itself: its log goes with the session, so there
 // is no use in naming it.

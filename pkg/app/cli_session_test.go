@@ -549,6 +549,9 @@ func TestSessionNewBadShell(t *testing.T) {
 	}
 
 	e.True(gone(func() bool { return e.tmRun(cliSession, cliList) == "" }))
+
+	// It ended, so it is not started again as one that died is.
+	e.False(strings.Contains(e.read(e.paths.ServerLog()), "restarted session"))
 }
 
 // A name another session of the namespace has, or none, is refused and changes

@@ -582,6 +582,26 @@ func (w *Worker) serveInput(cl *client) {
 	}
 }
 
+// Ready records the session as running, in this process, and writes the marker
+// its spawner waits for — unless the session is over already, as one whose shell
+// left at once is: its record is gone then, and written again it would be a
+// session that died, which the server restarts.
+func (w *Worker) Ready() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	if w.shuttingDown {
+		return nil
+	}
+
+	sess := w.sess
+	sess.PID, sess.ShellPID = os.Getpid(), w.ShellPID()
+
+	_ = store.New(w.paths).SaveSession(sess)
+
+	return os.WriteFile(w.paths.ReadyFile(sess.ID), nil, 0o600)
+}
+
 // shutdown runs exactly once: tells the attached clients the session is over,
 // closes resources, removes the session's files, and unblocks Wait.
 func (w *Worker) shutdown() {

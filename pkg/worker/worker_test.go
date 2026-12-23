@@ -735,3 +735,46 @@ func TestRedrawingProgramRecordsNothing(t *testing.T) {
 	g.Has(screen, "frame 299\nstatus\nprompt\nDONE-MARK\n")
 	g.False(strings.Contains(screen, "frame 298"))
 }
+
+// A session is recorded as running once its worker is ready, but not when its
+// shell left before that: its record is gone, and written again it would be a
+// session that died, for the server to restart.
+func TestReadyAfterExit(t *testing.T) {
+	g, st, p := setupWorker(t)
+
+	w, err := worker.Start(p, makeSession(g, st, "stays"))
+	g.E(err)
+
+	defer w.Close()
+
+	g.E(w.Ready())
+
+	sess, err := st.GetSession("stays")
+	g.E(err)
+	g.Eq(sess.PID, os.Getpid())
+	g.Eq(sess.ShellPID, w.ShellPID())
+	g.PathExists(p.ReadyFile("stays"))
+
+	leaves := filepath.Join(t.TempDir(), "leaves")
+	g.E(os.WriteFile(leaves, []byte("#!/bin/sh\nexit 1\n"), 0o755))
+
+	sess = makeSession(g, st, "leaves")
+	sess.Shell = leaves
+
+	w, err = worker.Start(p, sess)
+	g.E(err)
+	g.E(w.Wait())
+	g.E(w.Ready())
+
+	_, err = st.GetSession("leaves")
+	g.Err(err)
+	g.False(exists(p.SessionDir("leaves")))
+	g.False(exists(p.ReadyFile("leaves")))
+}
+
+// exists reports whether there is anything at path.
+func exists(path string) bool {
+	_, err := os.Lstat(path)
+
+	return err == nil
+}

@@ -297,13 +297,7 @@ func RunWorker(id string) error {
 		})
 	}
 
-	sess.PID = os.Getpid()
-	sess.ShellPID = w.ShellPID()
-
-	_ = st.SaveSession(sess)
-
-	wErr := os.WriteFile(st.Paths().ReadyFile(id), nil, 0o600)
-	if wErr != nil {
+	if wErr := w.Ready(); wErr != nil {
 		// Non-fatal: the spawner will time out, but the session still runs.
 		fmt.Fprintln(os.Stderr, "tm worker: write ready marker:", wErr)
 	}

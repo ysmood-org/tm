@@ -534,7 +534,7 @@ func (s *Server) create(req *proto.CreateSession) (any, error) {
 	}
 
 	if err := s.connectWorker(sess.ID); err != nil {
-		if _, gerr := s.core.st.GetSession(sess.ID); gerr != nil {
+		if s.core.endsNow(sess.ID) {
 			err = errEndedAtOnce
 		}
 
