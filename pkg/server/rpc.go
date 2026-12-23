@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"strings"
 
 	"github.com/ysmood-org/tm/pkg/dirs"
 	"github.com/ysmood-org/tm/pkg/proto"
@@ -350,7 +351,7 @@ func (s *Server) narrowCreate(a *proto.Args, scope string) error {
 
 	req := proto.CreateSession{NS: scope, Name: a.Create.Name, Cwd: s.remoteCwd(scope, a.Create.Cwd)}
 
-	if req.Name == "" {
+	if strings.TrimSpace(req.Name) == "" {
 		name, err := s.core.ProposeName(scope, req.Cwd)
 		if err != nil {
 			return err

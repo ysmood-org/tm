@@ -310,6 +310,8 @@ For another pager, or for `grep`, pipe what the [commands](#the-command-line) pr
   name typed for a new session, or the sessions a dropped namespace moved in — each is shown with
   the start of its id, e.g. `api (3f2a)`, in the menu, `/status` and the notices; typing that picks
   it.
+- A name holds no line break or other control character, a namespace's neither: the lists have a row
+  for each, and a name is drawn as it is.
 - A session's shell starts with the environment of the tm that made it, with `TERM_PROGRAM=tm`
   and tm's `TERM_PROGRAM_VERSION`, as tmux's panes get `TERM_PROGRAM=tmux`: what runs in it talks
   to tm's screen, not the terminal tm was started in. That also keeps macOS's shells from loading

@@ -311,8 +311,21 @@ func TestSessionNewNames(t *testing.T) {
 	first := newIn()
 	e.Has(first, lastPart(dir))
 	e.Eq(newIn(), first+"-2")
-	// An empty name is none.
+	// An empty name is none, and so is one that is only space.
 	e.Eq(newIn("--name", ""), first+"-3")
+	e.Eq(newIn("--name", "  "), first+"-4")
+	e.Eq(newIn("--name", " spaced "), "spaced")
+
+	// One that would break the list it is shown in is refused, and starts nothing.
+	for _, name := range []string{"a\nb", "\x1b[31mred", "a\tb"} {
+		said, code := e.tmFails(cliSession, cliNew, "--cwd", dir, "--name", name)
+		e.Desc("%q: %s", name, said).Eq(code, 1)
+		e.Has(said, "name cannot hold a line break or another control character")
+	}
+
+	list, err := c.Sessions(e.ns)
+	e.E(err)
+	e.Len(list, 5)
 
 	for _, name := range []string{"two words", "é かな 🎉", "a/b", "-dash", "api (1)", `"quoted"`} {
 		e.Eq(newIn("--name", name), name)

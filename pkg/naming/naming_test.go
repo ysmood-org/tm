@@ -46,7 +46,7 @@ func TestGenerateOddPaths(t *testing.T) {
 	for cwd, want := range map[string]string{
 		"/srv": "srv", "/srv/": "srv", "/srv/app/": "srv/app", "/srv/app//": "srv/app", "/srv/x/../app": "srv/app",
 		"/a//b": "a/b", "/my work/é かな": "my work/é かな",
-		"/srv/.config": "srv/.config", "/": "2026-06-29-010203", ".": "2026-06-29-010203",
+		"/srv/.config": "srv/.config", "/srv/a\nb\t": "srv/a b ", "/": "2026-06-29-010203", ".": "2026-06-29-010203",
 	} {
 		g.Desc("%q", cwd).Eq(naming.Generate(filepath.FromSlash(cwd), when), filepath.FromSlash(want))
 	}

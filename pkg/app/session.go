@@ -157,7 +157,7 @@ func SessionNew(o NewSession) error {
 			return err
 		}
 
-		if req.Name == "" {
+		if strings.TrimSpace(req.Name) == "" {
 			if req.Name, err = c.ProposeName(ns.ID, req.Cwd); err != nil {
 				return err
 			}

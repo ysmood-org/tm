@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 	"uuid"
@@ -193,9 +194,21 @@ func (c *Core) CreateSession(req proto.CreateSession) (proto.Session, error) {
 		return proto.Session{}, err
 	}
 
+	// One with no name is named as the menu proposes.
+	if strings.TrimSpace(req.Name) == "" {
+		if req.Name, err = c.ProposeName(req.NS, req.Cwd); err != nil {
+			return proto.Session{}, err
+		}
+	}
+
+	name, err := store.SessionName(req.Name)
+	if err != nil {
+		return proto.Session{}, err
+	}
+
 	sess := store.Session{
 		ID:        id,
-		Name:      req.Name,
+		Name:      name,
 		Namespace: req.NS,
 		Shell:     req.Shell, // empty: the worker picks the platform's default
 		Cwd:       req.Cwd,

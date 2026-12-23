@@ -5,12 +5,15 @@ package naming
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 	"time"
+	"unicode"
 )
 
 // Generate returns a default session name for cwd: its last two path elements
 // (e.g. "/a/b/c/d" -> "c/d"), so directories of the same name under different
-// parents stay distinguishable, or a timestamp when cwd has none. It is the
+// parents stay distinguishable, or a timestamp when cwd has none. A control
+// character in them, which a name can't have, is a space in it. It is the
 // directory itself, not the git repository it is in: a session started in a
 // repository's subdirectory was started there on purpose.
 func Generate(cwd string, now time.Time) string {
@@ -19,7 +22,7 @@ func Generate(cwd string, now time.Time) string {
 
 		base := filepath.Base(cwd)
 		if base != "." && base != string(filepath.Separator) && base != "" {
-			return lastTwo(cwd)
+			return printable(lastTwo(cwd))
 		}
 	}
 
@@ -37,6 +40,18 @@ func lastTwo(path string) string {
 	}
 
 	return filepath.Join(parent, base)
+}
+
+// printable is name with each control character in it, a line break say, as a
+// space.
+func printable(name string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+
+		return r
+	}, name)
 }
 
 // Unique returns base if it is free, otherwise base with the smallest "-N"

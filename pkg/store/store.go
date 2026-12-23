@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 	"uuid"
 
 	"github.com/ysmood-org/tm/pkg/config"
@@ -94,15 +95,36 @@ func (s *Store) Traffic(id string) *proto.Traffic {
 	return &t
 }
 
+// SessionName is name as a session is called it: less the space around it. One
+// that is blank is refused, and so is one that holds a line break or another
+// control character: it would break the lists it is shown in, or what the
+// terminal shows, and be hard to type.
+func SessionName(name string) (string, error) {
+	name = strings.TrimSpace(name)
+
+	switch {
+	case name == "":
+		return "", errors.New("name cannot be empty")
+	case hasControl(name):
+		return "", errors.New("name cannot hold a line break or another control character")
+	}
+
+	return name, nil
+}
+
+// hasControl reports whether s holds a control character: a line break, a tab,
+// or the escape that starts a terminal's sequences.
+func hasControl(s string) bool { return strings.ContainsFunc(s, unicode.IsControl) }
+
 // RenameSession changes a session's display name in place, leaving its id — and
 // so its socket, log and every other derived path — untouched, which is why a
 // rename is safe while the session is running. Names must be unique within a
 // namespace (the generated defaults are, see naming.Unique), so a name another
 // session in the same namespace already holds is rejected.
 func (s *Store) RenameSession(id, name string) error {
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return errors.New("name cannot be empty")
+	name, err := SessionName(name)
+	if err != nil {
+		return err
 	}
 
 	sess, err := s.GetSession(id)
@@ -374,11 +396,12 @@ func (s *Store) RenameNamespace(id, name string) error {
 }
 
 // checkName validates a name for the local namespace id ("" for a new one): it
-// is trimmed, must not be empty or "*", and must not be held by another local
-// namespace. It returns the trimmed name.
+// is trimmed, must not be empty or "*", nor hold a control character (see
+// SessionName), and must not be held by another local namespace. It returns the
+// trimmed name.
 func (s *Store) checkName(id, name string) (string, error) {
 	name = strings.TrimSpace(name)
-	if name == "" || name == AllNamespaces {
+	if name == "" || name == AllNamespaces || hasControl(name) {
 		return "", errors.New("invalid namespace name")
 	}
 

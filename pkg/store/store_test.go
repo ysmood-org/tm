@@ -133,6 +133,40 @@ func TestRenameSessionRejectsEmptyName(t *testing.T) {
 	g.Eq(out.Name, "web")
 }
 
+// A name with a line break or an escape in it, which no list could show, is
+// refused; any other character is the user's business.
+func TestNamesHoldNoControlCharacter(t *testing.T) {
+	g, st := setup(t)
+	g.E(st.SaveSession(sess("a1", "web", nsDef, 1)))
+
+	work, err := st.CreateNamespace(nsWork)
+	g.E(err)
+
+	for _, name := range []string{"a\nb", "a\rb", "a\tb", "\x1b[31mred", "a\x00", "a\x7fb", "a\u009bb"} {
+		_, err := store.SessionName(name)
+		g.Desc("%q", name).Has(err.Error(), "control character")
+		g.Desc("%q", name).Err(st.RenameSession("a1", name))
+		g.Desc("%q", name).Err(st.RenameNamespace(work.ID, name))
+
+		_, err = st.CreateNamespace(name)
+		g.Desc("%q", name).Err(err)
+	}
+
+	g.Eq(mustGet(g, st, "a1").Name, "web")
+	g.Eq(nsNames(g, st), []string{nsWork})
+
+	for name, want := range map[string]string{
+		" two words\n": "two words", "é かな 🎉": "é かな 🎉", `a\b "c" 'd'`: `a\b "c" 'd'`, "e\u0301": "e\u0301",
+		"👩\u200d💻": "👩\u200d💻",
+	} {
+		got, err := store.SessionName(name)
+		g.E(err)
+		g.Eq(got, want)
+		g.E(st.RenameSession("a1", name))
+		g.Eq(mustGet(g, st, "a1").Name, want)
+	}
+}
+
 func TestRenameMissingSession(t *testing.T) {
 	g, st := setup(t)
 	g.Err(st.RenameSession("nope", "x"))
