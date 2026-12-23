@@ -1357,18 +1357,16 @@ func (m Model) WithOrigin(o Origin) Model {
 // namespace ns): the header hint, hiding the current session from the list, and
 // esc meaning "back to it". app.Run sets it for a tm launched from a session's
 // shell ($TM_SESSION), and when Ctrl-\ reopens the menu from the relay.
+//
+// The menu stays in the namespace it was in, whichever namespace the session
+// is of: only the user switches it (see useNamespace), and attaching to a
+// session of another — one /forward-port starts, one picked in the "*" view —
+// is no switch. A tm launched from a session's shell opens in the session's
+// namespace all the same, which TM_NAMESPACE there names.
 func (m Model) WithCurrentSession(ns, id, name string) Model {
 	m.curSessionID = id
 	m.curSessionNS = ns
 	m.curSession = name
-
-	// Frame the menu in the current session's namespace too, not just by name. A
-	// menu reopened over a session (Ctrl-\) runs in a top-level tm process with no
-	// TM_NAMESPACE of its own, so without this it would revert to the default
-	// namespace even when the session lives in another one.
-	if ns != "" {
-		m.ns = ns
-	}
 
 	m.showMenu() // rebuild the list so the current session drops out of it
 

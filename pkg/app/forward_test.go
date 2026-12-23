@@ -307,6 +307,21 @@ func TestForwardPortToAnotherMachine(t *testing.T) {
 	b.Eq(names(b.client().Sessions(ns.ID)), []string{theirs, forwarded})
 	b.Eq(names(a.client().Sessions(a.ns)), []string{theirs})
 
+	// The menu opened over it is in this machine's namespace still: the session
+	// is of the other's, and attaching to it is no switch.
+	own, err := b.client().Namespaces()
+	b.E(err)
+
+	mark = tm.menu()
+
+	for _, n := range own {
+		if n.ID == b.ns {
+			tm.mustFrom(mark, "namespace: "+n.Name)
+		}
+	}
+
+	tm.resume()
+
 	mark = tm.mark()
 	tm.write(keyCtrlC)
 	tm.mustFrom(mark, exitedSess)

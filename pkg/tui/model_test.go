@@ -1615,9 +1615,9 @@ func TestModelWithNamespace(t *testing.T) {
 }
 
 // Reopening the menu framed inside a session (Ctrl-\, via WithCurrentSession)
-// adopts that session's namespace, so the header keeps showing it instead of
-// reverting to default — the top-level tm process has no TM_NAMESPACE of its own.
-func TestModelWithCurrentSessionAdoptsNamespace(t *testing.T) {
+// keeps the namespace the menu was in, even when the session is of another:
+// only the user switches the namespace.
+func TestModelWithCurrentSessionKeepsNamespace(t *testing.T) {
 	g := got.T(t)
 	st := newStore(g, t)
 	seedNamespace(g, st, nsWork)
@@ -1627,10 +1627,14 @@ func TestModelWithCurrentSessionAdoptsNamespace(t *testing.T) {
 	g.Eq(m.ns, nsDefault) // a plain top-level menu starts in default
 
 	m = m.WithCurrentSession(nsWork, "w1", "work-sess")
-	g.Eq(m.ns, nsWork)
+	g.Eq(m.ns, nsDefault)
 
 	m = send(m, tea.WindowSizeMsg{Width: 80, Height: 24})
-	g.Has(m.headerTitle(), nsWork) // the namespace shown in the header follows the session
+	g.Has(m.headerTitle(), "work-sess")
+	g.Has(m.headerTitle(), nsDefault)
+
+	m = New(newAPI(st)).WithNamespace(nsWork).WithCurrentSession(nsDefault, curID, curName)
+	g.Eq(m.ns, nsWork)
 }
 
 // A long namespace name — the default one is named after the host, and hosts

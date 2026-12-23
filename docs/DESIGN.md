@@ -347,7 +347,10 @@ A namespace groups sessions; the menu shows only the current namespace's session
   dropped. The `*` namespace shows every session: this machine's, and those of the namespaces
   connected from other machines, marked `@`.
 - tm stays in the namespace you switched to: coming back from a session keeps it, and the next `tm`
-  opens there again (`last-namespace`). `TM_NAMESPACE` overrides that, and new sessions land in it.
+  opens there again (`last-namespace`). Only you switch it, with `/use-namespace` or by saying yes
+  when `/connect` asks: a command that attaches to a session of another namespace — `/forward-port`
+  does, and picking one in `*` — leaves the menu, and the one `Ctrl-\` opens over that session, in
+  the namespace it was in. `TM_NAMESPACE` overrides that, and new sessions land in it.
   It takes a name or the first few characters of an id — `TM_NAMESPACE=work tm` starts in `work`,
   creating it if there is none; a value that matches more than one namespace is refused with the
   candidates listed.
