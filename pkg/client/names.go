@@ -9,19 +9,31 @@ import (
 
 // ResolveNamespace finds the namespace s names among list: s may be a
 // namespace's name or a prefix of its id. It reports found=false when nothing
-// matches, and an error naming the candidates when more than one does.
+// matches, and an error naming the candidates when more than one does. A name is
+// taken for one first: a short one, such as "a", is the start of many an id, and
+// which ids there are is not for the user to know. A whole id is never ambiguous,
+// whatever is called that.
 func ResolveNamespace(list []proto.Namespace, s string) (ns proto.Namespace, found bool, err error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
 		return proto.Namespace{}, false, nil
 	}
 
-	var hits []proto.Namespace
+	var hits, byID []proto.Namespace
 
 	for _, n := range list {
-		if n.Name == s || strings.HasPrefix(n.ID, s) {
+		switch {
+		case n.ID == s:
+			return n, true, nil
+		case n.Name == s:
 			hits = append(hits, n)
+		case strings.HasPrefix(n.ID, s):
+			byID = append(byID, n)
 		}
+	}
+
+	if len(hits) == 0 {
+		hits = byID
 	}
 
 	switch len(hits) {

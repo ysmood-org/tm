@@ -76,6 +76,33 @@ func TestResolveNamespaceBlank(t *testing.T) {
 	g.False(found)
 }
 
+// A name that is the start of an id, another's or its own, is still that name;
+// the id is named with more of it, and a whole id is no name.
+func TestResolveNamespaceNamedLikeAnID(t *testing.T) {
+	g := got.T(t)
+
+	const idA, idAB, named = "a1b2c3d4", "a1ffffff", "77770000"
+
+	list := []proto.Namespace{
+		{ID: idA, Name: nsWork}, {ID: idAB, Name: "play"}, {ID: named, Name: "a"}, {ID: "88880000", Name: idA},
+	}
+
+	for val, id := range map[string]string{"a": named, "a1b": idA, "a1f": idAB, "7": named, idA: idA} {
+		ns, found, err := client.ResolveNamespace(list, val)
+		g.Desc("%q", val).E(err)
+		g.Desc("%q", val).True(found)
+		g.Desc("%q", val).Eq(ns.ID, id)
+	}
+
+	_, _, err := client.ResolveNamespace(list, "a1")
+	g.Eq(err.Error(), "namespace a1 is ambiguous: work (a1b2), play (a1ff)")
+
+	// Two of one name are told apart by more of the id, never by a third's.
+	list = append(list, proto.Namespace{ID: "99990000", Name: "a", Remote: &proto.Remote{Host: devbox}})
+	_, _, err = client.ResolveNamespace(list, "a")
+	g.Eq(err.Error(), "namespace a is ambiguous: a (7777), a (9999)")
+}
+
 // Only namespaces that share a name get a suffix: the start of their id, long
 // enough to tell them apart, wherever they live.
 func TestDisplayNames(t *testing.T) {
