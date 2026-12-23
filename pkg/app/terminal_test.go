@@ -272,13 +272,10 @@ func TestTerminatedKeepsSession(t *testing.T) {
 	again.waitExit()
 }
 
-// The menu works on a terminal too small to show all of it: a session is found
-// by typing, attached, and the menu opened over it leads back out.
+// The menu works on a terminal too small for all of its rows: it shows the line
+// typed on and the row the cursor is on, a session is found by typing and
+// attached, and the menu opened over it leads back out.
 func TestMenuOnSmallTerminals(t *testing.T) {
-	// A menu coming up hides the cursor. The rows it has at its top, the one typed
-	// on among them, are not drawn when all of them don't fit.
-	const menuUp = "\x1b[?25l"
-
 	small := func(cols, rows int) {
 		t.Run(fmt.Sprintf("%dx%d", cols, rows), func(t *testing.T) {
 			e := setupTM(t)
@@ -286,26 +283,49 @@ func TestMenuOnSmallTerminals(t *testing.T) {
 
 			tm := e.start()
 			tm.resize(cols, rows)
-			tm.must(menuUp)
-			tm.quiet()
+
+			// menu waits for the menu to show the line typed on, with typed on it,
+			// and the cursor on the row that starts with row.
+			menu := func(typed, row string) {
+				tm.Helper()
+
+				line := strings.TrimSpace("tm: " + typed)
+
+				shown := func() (string, bool) {
+					v := newVT(rows, cols)
+					v.feed([]byte(tm.out.String()))
+					screen := v.screen()
+
+					return screen, strings.Contains(screen, line) && strings.Contains(screen, "> "+row)
+				}
+
+				e.True(gone(func() bool {
+					_, ok := shown()
+
+					return ok
+				}))
+				tm.quiet()
+
+				screen, ok := shown()
+				tm.Desc("the menu must show %q typed, and the cursor on %s:\n%s", typed, row, screen).True(ok)
+			}
+
+			menu("", sessA)
+			tm.write(sessB)
+			menu(sessB, sessB)
 
 			mark := tm.mark()
-			tm.write(sessB)
-			tm.quiet()
 			tm.write(keyEnter)
 			tm.mustFrom(mark, testPrompt)
 			tm.size("SMALL", fmt.Sprintf("%dx%d", rows, cols))
 
-			mark = tm.mark()
 			tm.write(keyMenu)
-			tm.mustFrom(mark, menuUp)
-			tm.quiet()
+			menu("", sessA)
 
 			mark = tm.mark()
 			tm.write("detach" + keyEnter)
 			tm.mustFrom(mark, detachedMsg)
-			tm.mustFrom(mark, menuUp)
-			tm.quiet()
+			menu("", sessB) // the one used last
 			tm.write(keyEsc)
 			tm.waitExit()
 
@@ -315,8 +335,45 @@ func TestMenuOnSmallTerminals(t *testing.T) {
 	}
 
 	small(120, 5)
+	small(120, 10)
 	small(40, 12)
-	small(20, 8)
+	small(24, 8)
+}
+
+// The menu opened over a session on a short terminal leaves the prompt in view
+// above it, and esc goes back to that prompt, with the cursor after it.
+func TestMenuOverSessionOnShortTerminal(t *testing.T) {
+	e := setupTM(t)
+	e.rows = 10
+	e.spawn(sessA)
+
+	tm := e.attachRelay(sessA)
+
+	// To the bottom of the screen, where the menu has to make itself room.
+	tm.write("seq 1 30; echo FILLED$((40+2))" + keyEnter)
+	tm.must("FILLED42\r\n" + testPrompt)
+	tm.write("echo TYPED")
+	tm.shows(testPrompt + "echo TYPED")
+
+	tm.menu()
+	tm.quiet()
+
+	open := tm.screen().screen()
+	tm.Desc("%s", open).Eq(strings.TrimSpace(strings.SplitN(open, "\n", 2)[0]), testPrompt+"echo TYPED")
+	tm.Desc("%s", open).Has(open, sessionHint+" "+sessA)
+	tm.Desc("%s", open).Has(open, "\ntm:")
+	tm.Desc("%s", open).Has(open, "> /new-session")
+
+	tm.resume()
+	tm.shows(testPrompt + "echo TYPED")
+
+	// What is typed goes on where it was.
+	tm.write("$((40+2))" + keyEnter)
+	tm.must("TYPED42")
+	tm.shows(testPrompt)
+
+	tm.detach()
+	tm.waitExit()
 }
 
 // A binary file printed by mistake breaks neither the session nor what is read

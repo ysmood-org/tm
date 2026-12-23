@@ -76,7 +76,7 @@ func (m Model) onInspected(msg inspected) (tea.Model, tea.Cmd) {
 // prints it (see StatusPage).
 func NamespacePage(api client.API, n client.Inspection, current string, width int) string {
 	m := New(api)
-	m.setWidth(width)
+	m.setSize(width, 0)
 	m.curSessionID = current
 
 	return m.viewInspection(n, time.Now())
@@ -230,7 +230,7 @@ func (m Model) inspectSession(p sessPayload) (tea.Model, tea.Cmd) {
 // it (see StatusPage).
 func SessionPage(api client.API, s client.SessionInspection, current string, width int) string {
 	m := New(api)
-	m.setWidth(width)
+	m.setSize(width, 0)
 	m.curSessionID = current
 
 	return m.viewSessionInspection(s, time.Now())

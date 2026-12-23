@@ -245,10 +245,12 @@ what the system has:
 - Every change a command makes is noted above the menu — `[tm renamed session <old> -> <new>]`,
   `[tm killed session <name>]`, ... — the same way tm notes attaching, switching and detaching, so
   it stays in your scrollback.
-- The menu renders inline, not on the alternate screen. Output that grows with its content —
-  `/help`, `/status`, `/inspect-namespace`, `/inspect-session`, `/history` — opens in [a pager](#the-pager) instead, so a long page
-  scrolls rather than running off the top of a short terminal; quitting it (`q`) goes back to the
-  list it was opened from.
+- The menu renders inline, not on the alternate screen. Its list has at most 10 lines, and fewer on
+  a terminal of less than 15 rows, so the header, the line typed on and the highlighted row are
+  always in view, and the row the menu was opened under. Output that grows with its content —
+  `/help`, `/status`, `/inspect-namespace`, `/inspect-session`, `/history` — opens in [a
+  pager](#the-pager) instead, so a long page scrolls rather than running off the top of a short
+  terminal; quitting it (`q`) goes back to the list it was opened from.
 - Pasting works in the filter and in every prompt, with the line breaks a copy picked up dropped:
   your terminal's paste (`Cmd-V` on macOS, `Ctrl-Shift-V` on Linux, `Ctrl-V` in Windows Terminal),
   or `Ctrl-V` where the terminal leaves it to tm, which reads the clipboard of the machine tm runs

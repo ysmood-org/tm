@@ -30,19 +30,19 @@ to tm as `TM_DERP_MAP_URL`, so they need no internet.
 
 The menu renders inline, never on the alternate screen, and Bubble Tea's inline renderer drops
 the top rows of a frame taller than the terminal — they are never drawn, so scrollback can't
-reach them either. Keep what the menu draws itself short and bounded (the picker caps its list
-at `maxRows` lines, and a long input line or status wraps to at most `maxInputRows` or
-`maxStatusRows`). Within those bounds nothing is cut: text too long for its place — a path, a
-file's name, a notice — wraps to the rows below (`pkg/tui/wrap.go`), in the input line, the
-list's rows, the header, any line of a box, and the notices left in the scrollback. Don't
-truncate; wrap. A box has no sides, only the rules above, between and below its sections, so
-the one upright in the list is the dim `|` before each line a row wraps to (`moreGlyph`): it
-tells such a line from the next row. Anything whose length grows with its content or could outgrow a short terminal
-— `/help`, `/status`, `/inspect-namespace`, `/history` — is paged instead: the menu quits with the rendered text as
-its result (`tui.ActionPage`) and `app` shows it in tm's own pager (`page` in `pkg/app/menu.go`,
-`tui.ShowPages` in `pkg/tui/pager.go`), then
-reopens the menu. tm runs no `less`: many systems have none. Cover such a page with a test on a short terminal (set `e.rows` before
-`e.start()`).
+reach them either. Keep what the menu draws itself short and bounded (the picker caps its list at
+`maxRows` lines, fewer on a terminal too short for the frame that makes (`listRoom`), and a long
+input line or status wraps to at most `maxInputRows` or `maxStatusRows`). Within those bounds
+nothing is cut: text too long for its place — a path, a file's name, a notice — wraps to the rows
+below (`pkg/tui/wrap.go`), in the input line, the list's rows, the header, any line of a box, and
+the notices left in the scrollback. Don't truncate; wrap. A box has no sides, only the rules
+above, between and below its sections, so the one upright in the list is the dim `|` before each
+line a row wraps to (`moreGlyph`): it tells such a line from the next row. Anything whose length
+grows with its content or could outgrow a short terminal — `/help`, `/status`,
+`/inspect-namespace`, `/history` — is paged instead: the menu quits with the rendered text as its
+result (`tui.ActionPage`) and `app` shows it in tm's own pager (`page` in `pkg/app/menu.go`,
+`tui.ShowPages` in `pkg/tui/pager.go`), then reopens the menu. tm runs no `less`: many systems
+have none. Cover such a page with a test on a short terminal (set `e.rows` before `e.start()`).
 
 A list to pick several rows from is the same picker with `setMulti` (`pkg/tui/picker.go`): it
 draws the boxes, takes space to select a row, and says what is selected (`checked`). Don't give a

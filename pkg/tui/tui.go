@@ -431,8 +431,9 @@ type Model struct {
 	homes []string
 
 	// width is the terminal width, used to size the boxes and the picker
-	// content inside them (see setWidth, box).
-	width int
+	// content inside them (see setSize, box), and height how many rows it has, 0
+	// when that isn't known, which the picker's list is kept within (see listRoom).
+	width, height int
 
 	// result is what the menu resolved to; app.Run reads it via Result after the
 	// program exits and carries it out (attach, switch, or nothing).
@@ -514,21 +515,22 @@ func New(api client.API) Model {
 
 	m.ns = m.defaultNamespace()
 	m.homes = dirs.Homes()
-	m.setWidth(80) // a sane default until the first WindowSizeMsg
+	m.setSize(80, 0) // a sane default until the first WindowSizeMsg
 	m.showMenu()
 
 	return m
 }
 
-// setWidth records the terminal width and sizes the picker's input and list to
-// it: a box has no sides, so its rows have all of it.
-func (m *Model) setWidth(w int) {
+// setSize records the terminal's size, h being 0 when it isn't known, and sizes
+// the picker's input and list to it: a box has no sides, so its rows have all of
+// the width.
+func (m *Model) setSize(w, h int) {
 	if w < minBoxWidth {
 		w = minBoxWidth
 	}
 
-	m.width = w
-	m.pick.setWidth(w)
+	m.width, m.height = w, h
+	m.pick.setSize(w, m.listRoom(pickRows))
 	m.input.SetWidth(w)
 }
 
@@ -1090,7 +1092,7 @@ func (m Model) rows() int {
 func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.setWidth(msg.Width)
+		m.setSize(msg.Width, msg.Height)
 
 		return m, nil
 	case eventMsg:
@@ -1298,14 +1300,15 @@ func (m *Model) printNotice(line string) tea.Cmd {
 	return tea.Println(strings.Join(rows, "\n"))
 }
 
-// WithWidth lays the menu out for a terminal w columns wide from its first
-// frame on. Bubble Tea says how wide the terminal is only after it has laid
-// out a first frame, for the 80 columns a menu not told otherwise assumes:
-// what wraps at 80 and not at the real width makes that frame taller than
-// the menu is, and — when it is drawn before the real one replaces it —
-// scrolls the screen further than the menu needs.
-func (m Model) WithWidth(w int) Model {
-	m.setWidth(w)
+// WithSize lays the menu out for a terminal of w columns and h rows from its
+// first frame on. Bubble Tea says how large the terminal is only after it has
+// laid out a first frame, for the 80 columns a menu not told otherwise assumes,
+// and any number of rows: what wraps at 80 and not at the real width, or doesn't
+// fit in the real height, makes that frame taller than the menu is, and — when it
+// is drawn before the real one replaces it — scrolls the screen further than the
+// menu needs.
+func (m Model) WithSize(w, h int) Model {
+	m.setSize(w, h)
 
 	return m
 }
@@ -2378,6 +2381,25 @@ func (m Model) View() tea.View {
 // list pages internally as the cursor moves (see newPicker).
 const maxRows = 10
 
+// pickRows is how many rows viewPick draws around the list when nothing of it
+// wraps: the header's rule, the input line, and the rules on either side of the
+// list.
+const pickRows = 4
+
+// listRoom is how many lines the picker's list has when what is drawn around it
+// takes the given number of rows: maxRows, or what is left of a terminal too
+// short for that, whose top rows — the line typed on, and the row the cursor is
+// on — would otherwise not be drawn at all, a frame taller than the terminal
+// losing those. The row above the menu, a session's prompt or the command line,
+// stays in view while the list has a line to spare for it.
+func (m *Model) listRoom(around int) int {
+	if m.height <= 0 {
+		return maxRows
+	}
+
+	return max(1, min(maxRows, m.height-around-1))
+}
+
 // viewPick frames the menu as two stacked boxes sharing a divider: the query box
 // (its top rule titled with the session/namespace/status header) above the list
 // box, matching the inline picker layout.
@@ -2387,7 +2409,11 @@ func (m Model) viewPick() string {
 		input = m.dirInputView()
 	}
 
-	return m.headerBox([]string{input, m.pick.listView()})
+	// The rows around the list: more than pickRows when the header, or what is
+	// typed, takes several.
+	around := lipgloss.Height(m.headerBox([]string{input, " "})) - 1
+
+	return m.headerBox([]string{input, m.pick.listView(m.listRoom(around))})
 }
 
 // headerBox is box under the menu's header: the session (when nested) and the

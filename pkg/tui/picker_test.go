@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
@@ -208,7 +209,7 @@ func TestPickerListBoundedWhenRowsWrap(t *testing.T) {
 	g := got.T(t)
 
 	p := newPicker()
-	p.setWidth(12 + rowMargin)
+	p.setSize(12+rowMargin, maxRows)
 
 	items := make([]pickerItem, 8)
 	for i := range items {
@@ -220,7 +221,7 @@ func TestPickerListBoundedWhenRowsWrap(t *testing.T) {
 	shown := func() []string {
 		g.Helper()
 
-		lines := strings.Split(ansi.Strip(p.listView()), "\n")
+		lines := strings.Split(ansi.Strip(p.listView(maxRows)), "\n")
 		g.Lte(len(lines), maxRows)
 
 		var out []string
@@ -244,7 +245,80 @@ func TestPickerListBoundedWhenRowsWrap(t *testing.T) {
 
 	// A row longer than the list by itself: its first lines.
 	p.setItems([]pickerItem{{label: strings.Repeat("y", 200)}})
-	g.Len(strings.Split(p.listView(), "\n"), maxRows)
+	g.Len(strings.Split(p.listView(maxRows), "\n"), maxRows)
+}
+
+// On a terminal too short for the menu the list is what gives way: the frame fits
+// it, with the row above it left in view, and has the header, the line typed on
+// and the row the cursor is on, wherever that goes, whatever wraps, and as the
+// terminal is resized.
+func TestMenuFitsShortTerminal(t *testing.T) {
+	g := got.T(t)
+	st := newStore(g, t)
+
+	for i := range 14 {
+		name := fmt.Sprintf("session-%02d", i)
+		g.E(st.SaveSession(store.Session{
+			ID: name, Name: name, Namespace: nsDefault, Cwd: "/srv/" + strings.Repeat("deep/", i),
+		}))
+	}
+
+	// fits checks the menu as it is drawn at w by h, status in its header.
+	fits := func(m Model, w, h int) {
+		g.Helper()
+
+		out := ansi.Strip(m.View().Content)
+		at := fmt.Sprintf("%dx%d, row %d:\n%s", w, h, m.pick.list.Index(), out)
+
+		// A terminal of 5 rows has none to spare above the menu.
+		g.Desc("%s", at).Lte(strings.Count(out, "\n")+1, max(h-1, 5))
+		g.Desc("%s", at).Has(out, menuPrompt)
+		g.Desc("%s", at).Has(out, "namespace: ")
+
+		it, ok := m.pick.selected()
+		g.True(ok)
+		g.Desc("%s", at).Has(out, "\n"+cursorGlyph+" "+it.label)
+	}
+
+	for _, w := range []int{80, 40} { // at 40 the longer rows wrap
+		for h := 5; h <= 20; h++ {
+			m := send(New(newAPI(st)), tea.WindowSizeMsg{Width: w, Height: h})
+			fits(m, w, h)
+
+			for range m.pick.list.Items() {
+				m = send(m, keyDownMsg)
+				fits(m, w, h)
+			}
+
+			for _, key := range []rune{'h', 'h', 'h', 'l', 'l'} {
+				m = send(m, ctrlKey(key))
+				fits(m, w, h)
+			}
+
+			// Resized, it goes on from the row it was on.
+			it, _ := m.pick.selected()
+			m = send(m, tea.WindowSizeMsg{Width: w, Height: 25 - h})
+			fits(m, w, 25-h)
+
+			now, _ := m.pick.selected()
+			g.Eq(now.label, it.label)
+		}
+	}
+
+	// From the first frame on, before the terminal says how large it is.
+	fits(New(newAPI(st)).WithSize(80, 8), 80, 8)
+
+	// What wraps around the list takes from it too: a long status, a long query.
+	m := send(New(newAPI(st)).WithStatus(strings.Repeat("why ", 40)), tea.WindowSizeMsg{Width: 80, Height: 12})
+	fits(m, 80, 12)
+	m = send(m, tea.PasteMsg{Content: strings.Repeat("s", 100)})
+	g.Lte(strings.Count(m.View().Content, "\n")+1, 11)
+	g.Has(ansi.Strip(m.View().Content), menuPrompt+"ssss")
+
+	// With room for all of it the list is as long as ever.
+	tall := send(New(newAPI(st)), tea.WindowSizeMsg{Width: 200, Height: 15})
+	g.Eq(tall.pick.list.Paginator.PerPage, maxRows)
+	g.Eq(strings.Count(tall.View().Content, "\n")+1, pickRows+maxRows)
 }
 
 // Ctrl-H and Ctrl-L move the cursor to the top and the bottom of the page of

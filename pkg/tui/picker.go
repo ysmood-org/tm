@@ -351,6 +351,9 @@ type picker struct {
 	input lineInput
 	all   []pickerItem
 	width int
+	// most is how many lines the list takes at most: maxRows, or fewer on a
+	// terminal too short for that (see Model.listRoom).
+	most int
 	// extra, when set, contributes query-dependent rows appended after the ranked
 	// matches and recomputed on every keystroke, so they track the typed text. It
 	// backs the /use-namespace picker's "create <query>" row.
@@ -383,7 +386,7 @@ func newPicker() picker {
 	l.SetShowHelp(false)
 	// No pagination chrome: the inline list is sized to its visible rows (see
 	// applySize), so the page dots would only steal a row and split the items.
-	// Navigation still pages internally when the list overflows maxRows.
+	// Navigation still pages internally when the list overflows its rows.
 	l.SetShowPagination(false)
 	l.SetStatusBarItemName("match", "matches") // renders "No matches." when empty
 	l.DisableQuitKeybindings()
@@ -391,7 +394,7 @@ func newPicker() picker {
 	in := newInput(menuPrompt)
 	_ = in.Focus()
 
-	return picker{list: l, input: in, width: 80}
+	return picker{list: l, input: in, width: 80, most: maxRows}
 }
 
 // setItems replaces the full item set, clears the query and drops any extra-row
@@ -626,21 +629,22 @@ func (p *picker) setExtra(fn func(query string) []pickerItem) {
 	p.refilter()
 }
 
-// setWidth sets the picker's width and re-applies its size. The height is not a
-// parameter: the menu renders inline (not in the alternate screen), so the list
-// is kept just tall enough for its rows — see applySize — instead of filling the
-// terminal, which would scroll the user's existing screen out of view.
-func (p *picker) setWidth(w int) {
-	p.width = w
+// setSize sets the picker's width, and how many lines its list takes at most, and
+// re-applies its size. The menu renders inline (not in the alternate screen), so
+// the list is kept just tall enough for its rows — see applySize — instead of
+// filling the terminal, which would scroll the user's existing screen out of
+// view.
+func (p *picker) setSize(w, most int) {
+	p.width, p.most = w, most
 	p.input.SetWidth(w)
 	p.applySize()
 }
 
-// applySize sizes the list to the visible row count, capped at maxRows, so the
+// applySize sizes the list to the visible row count, capped at most, so the
 // inline picker stays compact and the screen above it is preserved. A minimum of
 // one row keeps the "No matches." empty state visible.
 func (p *picker) applySize() {
-	p.list.SetSize(p.width, max(1, min(len(p.list.Items()), maxRows)))
+	p.list.SetSize(p.width, max(1, min(len(p.list.Items()), p.most)))
 }
 
 // refilter recomputes the visible rows from the current query.
@@ -846,11 +850,11 @@ func (p picker) selected() (pickerItem, bool) {
 // query box and the list box — see Model.box).
 //
 // It draws the rows of the list's current page (see pickerItem.rowView), each
-// on as many lines as it takes, in at most maxRows lines: when rows wrap and
-// the page takes more, the rows shown are those that end with the cursor's,
-// and what fits of the ones after it. A row longer than that by itself — the
-// one the cursor is on — shows its first lines.
-func (p picker) listView() string {
+// on as many lines as it takes, in at most the given number of lines: when rows
+// wrap and the page takes more, the rows shown are those that end with the
+// cursor's, and what fits of the ones after it. A row longer than that by
+// itself — the one the cursor is on — shows its first lines.
+func (p picker) listView(most int) string {
 	items := p.list.Items()
 	if len(items) == 0 {
 		return p.list.View() // the empty state: "No matches."
@@ -869,18 +873,18 @@ func (p picker) listView() string {
 	// From the first row of the page that leaves room for the cursor's: the
 	// page's first, unless rows wrapped.
 	first, used := sel, len(views[sel])
-	for first > 0 && used+len(views[first-1]) <= maxRows {
+	for first > 0 && used+len(views[first-1]) <= most {
 		first--
 		used += len(views[first])
 	}
 
 	var lines []string
-	for i := first; i < len(views) && len(lines)+len(views[i]) <= maxRows; i++ {
+	for i := first; i < len(views) && len(lines)+len(views[i]) <= most; i++ {
 		lines = append(lines, views[i]...)
 	}
 
 	if len(lines) == 0 {
-		lines = views[sel][:maxRows]
+		lines = views[sel][:most]
 	}
 
 	return strings.Join(lines, "\n")

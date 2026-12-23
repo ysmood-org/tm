@@ -123,7 +123,7 @@ func (m *Model) statRows(rows []proto.StatusRow) []statRow {
 // command runs in, if any, which the page marks.
 func StatusPage(api client.API, ns, current string, width int) (string, error) {
 	m := New(api)
-	m.setWidth(width)
+	m.setSize(width, 0)
 	m.ns, m.curSessionID = ns, current
 
 	m, _ = m.showStatus()
