@@ -1,6 +1,7 @@
-# Release builds for tm. `git tag vX.Y.Z && git push --tags` runs this through
-# .github/workflows/release.yml; `goreleaser release --snapshot --clean` tries it
-# locally without publishing.
+# Release builds for tm. `git tag vX.Y.Z && git push origin vX.Y.Z` runs this
+# through .github/workflows/release.yml; `goreleaser release --snapshot --clean`
+# tries it locally without publishing. Push the new tag alone, not with --tags:
+# GitHub runs nothing for a push of more than three.
 version: 2
 
 project_name: tm
