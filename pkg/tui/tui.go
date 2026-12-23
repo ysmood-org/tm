@@ -2458,7 +2458,7 @@ func (m Model) headerParts() (title, status string) {
 
 	title = th.dim.Render("namespace: ") + mark + th.item.Render(name)
 	if note != "" {
-		title += th.dim.Render(" (") + renderSpans(keywordSpans(note, th.dim)) + th.dim.Render(")")
+		title += " " + renderSpans(keywordSpans(note, th.dim))
 	}
 
 	if m.curSession != "" {

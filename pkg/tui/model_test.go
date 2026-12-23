@@ -1727,11 +1727,11 @@ func TestModelHeaderRemoteNamespace(t *testing.T) {
 	g.Has(m.headerTitle(), th.online.Render("@"))
 
 	is(proto.StateConnecting)
-	g.Eq(ansi.Strip(m.headerTitle()), "namespace: @ far (connecting)")
+	g.Eq(ansi.Strip(m.headerTitle()), "namespace: @ far connecting")
 	g.Has(m.headerTitle(), th.dim.Render("@"))
 
 	is(proto.StateOffline)
-	g.Eq(ansi.Strip(m.headerTitle()), "namespace: x far (offline)")
+	g.Eq(ansi.Strip(m.headerTitle()), "namespace: x far offline")
 	g.Has(m.headerTitle(), th.dim.Render("x"))
 }
 
@@ -1818,7 +1818,7 @@ func TestModelKeywordsUnderlined(t *testing.T) {
 	g.E(st.SaveSession(store.Session{ID: curID, Name: curName, Namespace: nsWork}))
 
 	m := send(New(newAPI(st)).WithNamespace(nsWork).WithCurrentSession(nsWork, curID, curName), wide)
-	g.Has(m.View().Content, th.dim.Render(" (")+th.dim.Underline(true).Render(sharedNote)+th.dim.Render(")"))
+	g.Has(m.View().Content, th.item.Render(nsWork)+" "+th.dim.Underline(true).Render(sharedNote))
 
 	said := func(style lipgloss.Style) string {
 		return style.Underline(true).Render(sharedNote) + style.Render(", ") + style.Underline(true).Render(currentHint)
