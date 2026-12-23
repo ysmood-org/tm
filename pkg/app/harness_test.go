@@ -784,11 +784,15 @@ func (tm *term) waitExit() {
 func (tm *term) waitFor(from int, want string, timeout time.Duration) bool {
 	deadline := time.Now().Add(timeout)
 
+	// A row of the screen is read without the blanks it ends with, so a prompt
+	// waited for with the space after it is on it without that.
+	onScreen := strings.TrimRight(want, " ")
+
 	shows := func(s string) bool {
 		v := newVT(tm.termRows(), ptyCols)
 		v.feed([]byte(s))
 
-		return strings.Contains(v.screen(), want)
+		return onScreen != "" && strings.Contains(v.screen(), onScreen)
 	}
 
 	// Whether the screen showed it at the mark, found out once it is needed.
