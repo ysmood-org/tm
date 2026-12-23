@@ -7,6 +7,7 @@ import (
 	"github.com/ysmood-org/tm/pkg/attach"
 	"github.com/ysmood-org/tm/pkg/client"
 	"github.com/ysmood-org/tm/pkg/config"
+	"github.com/ysmood-org/tm/pkg/proto"
 	"github.com/ysmood-org/tm/pkg/server"
 	"github.com/ysmood-org/tm/pkg/store"
 	"github.com/ysmood/got"
@@ -23,7 +24,8 @@ func TestAfterRelayError(t *testing.T) {
 	g.Eq(next, menuState{status: "refused"})
 }
 
-// Leaving tm counts the sessions that run: a stopped one doesn't.
+// Leaving tm counts the sessions that run here: a stopped one doesn't run, and
+// one another machine runs doesn't run here.
 func TestLiveSessions(t *testing.T) {
 	g := got.T(t)
 	p := config.Paths{Home: t.TempDir(), Runtime: t.TempDir()}
@@ -36,9 +38,19 @@ func TestLiveSessions(t *testing.T) {
 	g.E(st.SaveSession(store.Session{ID: "runs", Name: "runs", Namespace: ns.ID}))
 	g.E(st.SaveSession(store.Session{ID: "stopped", Name: "stopped", Namespace: ns.ID, Stopped: "why"}))
 
-	local, remote := liveSessions(inProcess(g, st))
+	local, remote := liveSessions(withPeer{inProcess(g, st)})
 	g.Eq(local, 1)
 	g.Eq(remote, 0)
+}
+
+// withPeer lists a session another machine runs besides those of API, as the
+// server lists a port that machine forwards through this one.
+type withPeer struct{ client.API }
+
+func (a withPeer) Sessions(ns string) ([]proto.Session, error) {
+	list, err := a.API.Sessions(ns)
+
+	return append(list, proto.Session{ID: "peer", Name: "peer", Namespace: ns, Peer: "notebook"}), err
 }
 
 // TM_NAMESPACE takes a name or an id prefix; a new name makes the namespace, and

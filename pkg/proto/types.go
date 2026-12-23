@@ -50,13 +50,14 @@ type Session struct {
 	Peer string `json:"peer,omitempty"`
 }
 
-// CountRunning is how many of list run, which a stopped session doesn't (see
-// Session.Stopped).
+// CountRunning is how many of list run on the machine that lists them, which a
+// stopped session doesn't (see Session.Stopped), nor one another machine runs
+// (see Session.Peer).
 func CountRunning(list []Session) int {
 	n := 0
 
 	for _, s := range list {
-		if s.Stopped == "" {
+		if s.Stopped == "" && s.Peer == "" {
 			n++
 		}
 	}

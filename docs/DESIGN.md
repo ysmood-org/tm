@@ -230,7 +230,8 @@ what the system has:
 - Leaving tm prints how many sessions it left running, e.g. `[tm exited, 2 sessions still running]`,
   and apart, when the connected namespaces of other machines have some:
   `[tm exited, 1 local, 2 remote sessions still running]`. A remote namespace is counted only
-  while connected; leaving tm doesn't connect one to count it.
+  while connected; leaving tm doesn't connect one to count it. A port another machine forwards
+  through this one isn't counted: it runs there.
 - Every change a command makes is noted above the menu — `[tm renamed session <old> -> <new>]`,
   `[tm killed session <name>]`, ... — the same way tm notes attaching, switching and detaching, so
   it stays in your scrollback.
