@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -104,6 +105,21 @@ func (s *Server) forwards(ns string) []proto.Session {
 	}
 
 	return s.markIncompatible(list)
+}
+
+// homeForwards is every session of this machine that forwards a port, when ns is
+// its default namespace, and none for any other. Each is a session of the
+// namespace it goes through, that of the other machine; but it runs here, and
+// what it says it forwards names this machine by its default namespace, so it
+// is listed there too: at both of the ends it names, on either machine.
+func (s *Server) homeForwards(ns string) []proto.Session {
+	if def, err := s.core.st.DefaultNamespace(); err != nil || def.ID != ns {
+		return nil
+	}
+
+	return slices.DeleteFunc(s.forwards(proto.AllNamespaces), func(sess proto.Session) bool {
+		return sess.Forward == nil || sess.Namespace == ns
+	})
 }
 
 // checkForward checks a request for a session that forwards a port, and

@@ -73,6 +73,10 @@ func TestNewSessionDirPicker(t *testing.T) {
 	st := newStore(g, t)
 	g.E(st.SaveSession(store.Session{ID: "w", Name: "front", Namespace: nsDefault, Cwd: app}))
 	g.E(st.SaveSession(store.Session{ID: "x", Name: "back", Namespace: nsDefault, Cwd: app}))
+	// One that forwards a port works in no directory: where it runs isn't listed.
+	g.E(st.SaveSession(store.Session{
+		ID: "f", Name: sessWeb, Namespace: nsDefault, Cwd: filepath.Dir(root), Forward: &proto.Forward{},
+	}))
 
 	m, created := newSessionMenu(st, root, lib, root, filepath.Join(root, "gone"))
 	m = m.WithRecent([]string{dirKey(lib), dirKey(filepath.Join(root, "gone"))}, nil)

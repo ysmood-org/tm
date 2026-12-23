@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -387,7 +388,8 @@ func noteMenuExit(api client.API, curName string, toMenu bool) {
 // liveSessions counts the sessions still running once tm leaves: this
 // machine's, namespace by namespace, and those of the connected namespaces of
 // other machines, as the server last heard. Not through "*", which would bring
-// up every remote namespace to list it.
+// up every remote namespace to list it. A port this machine forwards is counted
+// once, in the namespace it goes through, though the default one lists it too.
 func liveSessions(api client.API) (local, remote int) {
 	list, _ := api.Namespaces()
 
@@ -399,7 +401,7 @@ func liveSessions(api client.API) (local, remote int) {
 		}
 
 		sessions, _ := api.Sessions(ns.ID)
-		local += proto.CountRunning(sessions)
+		local += proto.CountRunning(slices.DeleteFunc(sessions, func(s proto.Session) bool { return s.Namespace != ns.ID }))
 	}
 
 	return local, remote

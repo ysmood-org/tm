@@ -156,7 +156,10 @@ func (m *Model) dirItems() []pickerItem {
 	names := client.SessionNames(sessions)
 
 	for _, s := range sessions {
-		l.add(s.Cwd, sessionDesc+names[s.ID])
+		// One that forwards a port works in no directory.
+		if s.Forward == nil {
+			l.add(s.Cwd, sessionDesc+names[s.ID])
+		}
 	}
 
 	home, recent, often := m.knownDirs()

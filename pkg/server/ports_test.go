@@ -133,6 +133,26 @@ func TestForwardSessionIsLocal(t *testing.T) {
 	// The other machine lists it too, as one this machine said it forwards.
 	a.eventually("listed there too", func() bool { return slices.Equal(ids(a), []string{"w1", "f1"}) })
 
+	// And this machine's own namespace, which says it is of the other's still.
+	home, err := b.st.DefaultNamespace()
+	b.E(err)
+
+	own, err := b.c.Sessions(home.ID)
+	b.E(err)
+	b.Len(own, 1)
+	b.Eq(own[0].ID, "f1")
+	b.Eq(own[0].Namespace, work)
+	b.Eq(own[0].Peer, "")
+
+	// Everything lists it once; a machine let into that namespace isn't shown it.
+	all, err := b.c.Sessions(proto.AllNamespaces)
+	b.E(err)
+	b.Len(all, 2)
+
+	scoped, err := b.srv.listSessions(home.ID, home.ID)
+	b.E(err)
+	b.Len(scoped, 0)
+
 	got, err := b.c.Session(work, "f1")
 	b.E(err)
 	b.Eq(got.Forward, f)
@@ -152,4 +172,8 @@ func TestForwardSessionIsLocal(t *testing.T) {
 	st, err := b.c.Status(work)
 	b.E(err)
 	b.Len(st.Rows, 2)
+
+	st, err = b.c.Status(home.ID)
+	b.E(err)
+	b.Len(st.Rows, 1)
 }

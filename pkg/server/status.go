@@ -33,6 +33,10 @@ func (s *Server) status(ns, scope string) (proto.Status, error) {
 
 	st.NoFullDiskAccess = s.access().NoFullDisk
 
+	for _, sess := range s.homeForwards(ns) {
+		st.Rows = append(st.Rows, proto.StatusRow{Session: sess, Disk: s.core.st.SessionDiskUsage(sess.ID)})
+	}
+
 	if r := s.remote(ns); r != nil {
 		if c, err := r.client(); err == nil {
 			if far, err := timed(func() (proto.Status, error) { return c.Status(ns) }); err == nil {

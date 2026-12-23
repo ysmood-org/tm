@@ -493,7 +493,9 @@ func (s *Server) handleSessions(op string, a proto.Args, scope string) (any, err
 // listSessions is the sessions of namespace ns a caller that came in through
 // scope sees. Only a local caller asks for "*": a scoped one's list is
 // narrowed to its namespace. Only a local one is shown the ports other
-// machines forward through this one: each of those knows its own.
+// machines forward through this one: each of those knows its own. And only a
+// local one is shown those this machine forwards among its own sessions too
+// (see homeForwards), which another machine could do nothing with.
 func (s *Server) listSessions(ns, scope string) ([]proto.Session, error) {
 	list, err := s.core.Sessions(ns)
 	if err != nil {
@@ -507,6 +509,7 @@ func (s *Server) listSessions(ns, scope string) ([]proto.Session, error) {
 	}
 
 	if scope == "" {
+		list = append(list, s.homeForwards(ns)...)
 		list = append(list, s.announcedIn(ns)...)
 	}
 

@@ -557,6 +557,11 @@ other. It is listed once a namespace of another machine is connected, and asks, 
   place of a shell it runs tm itself, as the port's proxy (`tm __proxy`, kept in the session's
   `meta.json`). So a forwarded port is renamed, killed and looked at as any session is, and is
   [restarted](#restarting-sessions) with the others after a reboot.
+- This machine's default namespace lists it too, the one its row names this machine by: so it is
+  seen beside this machine's own sessions, without switching to the other's namespace. It is one
+  session still, of the namespace it goes through, listed once in `*`, and what is done to it in
+  either is done to it. A machine let into the default namespace isn't shown it: it could do nothing
+  with it.
 - The other machine lists it too, to its own tm, in the namespace it goes through: this machine's
   server tells that one's which ports it forwards through the namespace when it connects and each
   time that changes, and that one lists them, said the same way — `proxy laptop 8080 -> devbox

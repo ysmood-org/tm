@@ -325,11 +325,24 @@ func TestForwardPortToAnotherMachine(t *testing.T) {
 
 	b.Eq(names(b.client().Sessions(ns.ID)), []string{theirs, forwarded})
 
+	// This machine's own namespace lists it too: it runs here.
+	b.Has(names(b.client().Sessions(b.ns)), forwarded)
+	b.Has(b.tmRun(cliSession, cliList, "-n", b.ns), forwarded)
+
 	// The other machine lists it too, said the same way, and only to look at.
 	a.True(waitLong(func() bool { return slices.Equal(names(a.client().Sessions(a.ns)), []string{theirs, forwarded}) }))
 	a.Has(a.tmRun(cliSession, cliList), "forwarded by "+b.self()+", which runs it")
 
 	desc := "proxy " + b.self() + " " + portOf(port) + " -> " + lab + " " + target
+
+	// A menu opened on this machine shows it without leaving its own namespace,
+	// and attaches to it from there.
+	beside := b.start()
+	beside.mustScreen("namespace: " + b.self())
+	beside.mustScreen(desc)
+	beside.write(keyEnter)
+	beside.mustScreen("tcp: listening on " + port)
+
 	a.Has(a.tmRun(cliSession, "inspect", forwarded), desc)
 
 	said, _ := a.tmFails(cliSession, "kill", forwarded)
@@ -363,6 +376,7 @@ func TestForwardPortToAnotherMachine(t *testing.T) {
 		return err != nil
 	}))
 	b.Eq(names(b.client().Sessions(ns.ID)), []string{theirs})
+	b.False(slices.Contains(names(b.client().Sessions(b.ns)), forwarded))
 	a.True(waitLong(func() bool { return slices.Equal(names(a.client().Sessions(a.ns)), []string{theirs}) }))
 }
 
