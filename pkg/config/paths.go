@@ -56,7 +56,9 @@ type Paths struct {
 }
 
 // New resolves Paths from the environment: Home is $TM_HOME if set, else ~/.tm;
-// Runtime is the platform's per-user runtime directory.
+// Runtime is the platform's per-user runtime directory. Both are absolute: the
+// server and the workers run in directories of their own, where a relative one
+// would be another.
 func New() (Paths, error) {
 	var home string
 	if h := os.Getenv(EnvHome); h != "" {
@@ -70,7 +72,19 @@ func New() (Paths, error) {
 		home = filepath.Join(hd, ".tm")
 	}
 
-	return Paths{Home: home, Runtime: defaultRuntime()}, nil
+	home, err := filepath.Abs(home)
+	if err != nil {
+		return Paths{}, err
+	}
+
+	rt := defaultRuntime()
+	if rt != "" {
+		if rt, err = filepath.Abs(rt); err != nil {
+			return Paths{}, err
+		}
+	}
+
+	return Paths{Home: home, Runtime: rt}, nil
 }
 
 // Sessions is the directory holding one directory per session.

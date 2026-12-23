@@ -3,6 +3,7 @@ package config_test
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/ysmood-org/tm/pkg/config"
@@ -29,4 +30,25 @@ func TestServerSockPerHome(t *testing.T) {
 	link := filepath.Join(root, "link")
 	g.E(os.Symlink(a.Home, link))
 	g.Eq(config.Paths{Home: link, Runtime: rt}.ServerSock(), before)
+}
+
+// A home, or a runtime directory, given as a relative path is the one it was
+// where tm was run: the server and the workers, which are handed it, run
+// elsewhere.
+func TestNewIsAbsolute(t *testing.T) {
+	g := got.T(t)
+
+	wd, err := os.Getwd()
+	g.E(err)
+
+	g.Setenv(config.EnvHome, "some/home")
+	g.Setenv(config.EnvRuntime, "./rt/")
+
+	p, err := config.New()
+	g.E(err)
+	g.Eq(p.Home, filepath.Join(wd, "some", "home"))
+
+	if runtime.GOOS != "windows" { // which has none
+		g.Eq(p.Runtime, filepath.Join(wd, "rt"))
+	}
 }

@@ -50,13 +50,29 @@ func onAndroid() bool {
 	return err == nil
 }
 
+// maxSockPath is how long the path of a unix socket can be, less the NUL that
+// ends it, and sampleID is as long as the id of a session.
+const (
+	maxSockPath = len(syscall.RawSockaddrUnix{}.Path) - 1
+	sampleID    = "00000000-0000-0000-0000-000000000000"
+)
+
 // CheckRuntime makes sure the socket directory is safe to listen and dial in,
 // creating it if it is missing: it must be a real directory — not a symlink —
 // owned by the current user, with mode 0700. The server's socket has a
 // guessable name under /tmp, so another user must not be able to plant one
 // where tm would dial it. tmux checks /tmp/tmux-<uid> the same way.
+//
+// Its path must leave room for a session's socket in the few characters the OS
+// takes for a socket's: said here, since a server that can't listen is only one
+// that doesn't start.
 func (p Paths) CheckRuntime() error {
 	dir := p.sock()
+
+	if most := maxSockPath - len(p.SockFile(sampleID)) + len(dir); len(dir) > most {
+		return fmt.Errorf("runtime directory %s has a path too long for sockets: "+
+			"set %s to one of %d characters or fewer", dir, EnvRuntime, most)
+	}
 
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err

@@ -231,6 +231,23 @@ func TestServerStart(t *testing.T) {
 	e.Eq(e.serverPID(), pid)
 }
 
+// A TM_HOME given as a relative path is a home like any other: its server and
+// workers, which run elsewhere, are in it too, and it is the same home by its
+// whole path.
+func TestRelativeHome(t *testing.T) {
+	e := setupTM(t).otherHome()
+
+	cmd := exec.Command(e.bin, cliSession, cliNew, "--name", site, "--cwd", "/")
+	cmd.Env = append(append([]string{}, e.env...), config.EnvHome+"="+filepath.Base(e.paths.Home))
+	cmd.Dir = filepath.Dir(e.paths.Home)
+	out, err := cmd.CombinedOutput()
+	e.Desc("%s", out).E(err)
+
+	e.Has(e.tmRun(cliSession, cliList), site)
+	e.Has(e.tmRun(cliSession, cliSend, site, cliEnter, "echo HOME=$TM_HOME", cliDone), "/"+filepath.Base(e.paths.Home)+"\n")
+	e.tmRun(cliSession, "kill", site)
+}
+
 // `tm service` reports a home's service, without installing anything or
 // starting a server; this test's home has never had one.
 func TestServiceStatus(t *testing.T) {
