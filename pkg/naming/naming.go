@@ -15,6 +15,8 @@ import (
 // repository's subdirectory was started there on purpose.
 func Generate(cwd string, now time.Time) string {
 	if cwd != "" {
+		cwd = filepath.Clean(cwd) // without the slash a shell completes it with
+
 		base := filepath.Base(cwd)
 		if base != "." && base != string(filepath.Separator) && base != "" {
 			return lastTwo(cwd)

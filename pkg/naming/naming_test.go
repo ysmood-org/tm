@@ -37,14 +37,15 @@ func TestGenerateFromTime(t *testing.T) {
 	g.Eq(naming.Generate("", when), "2026-06-29-010203")
 }
 
-// A directory near the root and one of any characters each give a name; the root
-// has none to give.
+// A directory near the root, one written with a slash at its end, and one of any
+// characters each give a name; the root has none to give.
 func TestGenerateOddPaths(t *testing.T) {
 	g := got.T(t)
 	when := time.Date(2026, 6, 29, 1, 2, 3, 0, time.UTC)
 
 	for cwd, want := range map[string]string{
-		"/srv": "srv", "/a//b": "a/b", "/my work/é かな": "my work/é かな",
+		"/srv": "srv", "/srv/": "srv", "/srv/app/": "srv/app", "/srv/app//": "srv/app", "/srv/x/../app": "srv/app",
+		"/a//b": "a/b", "/my work/é かな": "my work/é かな",
 		"/srv/.config": "srv/.config", "/": "2026-06-29-010203", ".": "2026-06-29-010203",
 	} {
 		g.Desc("%q", cwd).Eq(naming.Generate(filepath.FromSlash(cwd), when), filepath.FromSlash(want))
