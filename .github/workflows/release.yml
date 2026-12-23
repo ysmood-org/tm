@@ -13,7 +13,7 @@ jobs:
   release:
     # A Mac, for codesign: the macOS builds are signed here (see
     # scripts/macos-sign.sh). It has the Android NDK too, as the ubuntu runners do.
-    runs-on: macos-latest
+    runs-on: blacksmith-6vcpu-macos-latest
     steps:
       - uses: actions/checkout@v5
         with:
@@ -22,6 +22,9 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+          # Blacksmith keeps Go's builds between runs itself (GOCACHEPROG), and
+          # says to leave this one off.
+          cache: false
       # The certificate every release is signed with: a release signed with
       # another, or with none, has every Mac ask again what it allowed tm.
       - name: Load the signing certificate

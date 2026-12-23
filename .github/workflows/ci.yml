@@ -15,13 +15,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [blacksmith-2vcpu-ubuntu-2604, blacksmith-6vcpu-macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+          # Blacksmith keeps Go's builds between runs itself (GOCACHEPROG), and
+          # says to leave this one off.
+          cache: false
       - run: go build ./...
       # The Android release (for Termux) builds with cgo against the NDK the
       # runners have installed, as .goreleaser.yaml does; building it here
@@ -47,12 +50,13 @@ jobs:
       - run: go test -race -timeout 10m ./...
 
   lint:
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2604
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+          cache: false
       # The same pinned version AGENTS.md tells contributors to run locally, so CI
       # and a local run agree on what passes.
       - run: go run github.com/ysmood/golangci-lint@latest -v 2.15.0
