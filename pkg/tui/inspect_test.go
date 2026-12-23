@@ -11,6 +11,7 @@ import (
 	"github.com/ysmood/got"
 	"github.com/ysmood/tm/pkg/client"
 	"github.com/ysmood/tm/pkg/proto"
+	"github.com/ysmood/tm/pkg/store"
 )
 
 // inspect opens /inspect-namespace and picks the namespace called name, and
@@ -213,9 +214,33 @@ func TestInspectSessionStates(t *testing.T) {
 	v = ansi.Strip(m.viewSessionInspection(client.SessionInspection{
 		ID: "f1", Name: "db", Namespace: nsFar, PID: 9, ShellPID: 10,
 		Forward: &proto.Forward{Listen: "localhost:8080", Target: "127.0.0.1:80"},
-		Label:   "db", Host: devbox,
+		Label:   "db",
 	}, now))
 	g.Has(rowOf(g, v, "  forwards"), "8080")
-	g.Has(rowOf(g, v, "  processes"), "worker pid 9, shell pid 10")
+	g.Has(rowOf(g, v, "  machine"), "this one")
+	g.Has(rowOf(g, v, "  processes"), "worker pid 9, proxy pid 10")
 	g.False(strings.Contains(v, "  shell "))
+}
+
+// A session that forwards a port runs on this machine, though it is in the
+// namespace of another: Ctrl-I on its row says so.
+func TestInspectForwardSession(t *testing.T) {
+	g := got.T(t)
+
+	st := newStore(g, t)
+	g.E(st.SaveNamespace(store.Namespace{ID: nsFar, Name: nsFar, Remote: &store.Remote{Host: devbox}}))
+	g.E(st.SaveSession(store.Session{
+		ID: "f", Name: "tunnel", Namespace: nsFar, PID: 5, ShellPID: 6,
+		Forward: &proto.Forward{Listen: "127.0.0.1:9000", Target: itself3000},
+	}))
+
+	m := send(New(newAPI(st)).WithNamespace(nsFar), wide)
+	m = send(m, tea.KeyPressMsg{Code: 'i', Mod: tea.ModCtrl})
+	g.Eq(m.Result().Action, ActionPage)
+
+	v := ansi.Strip(m.Result().Page)
+	g.Has(rowOf(g, v, "  forwards"), "127.0.0.1:9000 here -> localhost:3000 on "+nsFar)
+	g.Has(rowOf(g, v, "  namespace"), nsFar)
+	g.Has(rowOf(g, v, "  machine"), "this one")
+	g.Has(rowOf(g, v, "  processes"), "worker pid 5, proxy pid 6")
 }

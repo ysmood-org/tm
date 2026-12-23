@@ -280,11 +280,18 @@ func (m Model) sessionState(s proto.Session) string {
 	return "running"
 }
 
-// processes is the session's worker and its shell, as far as they are known.
+// processes is the session's worker and what it runs, as far as they are
+// known: its shell, or, for one that forwards a port, the proxy that does.
 func processes(s proto.Session) string {
 	out := "worker pid " + strconv.Itoa(s.PID)
+
+	child := "shell"
+	if s.Forward != nil {
+		child = "proxy"
+	}
+
 	if s.ShellPID > 0 {
-		out += ", shell pid " + strconv.Itoa(s.ShellPID)
+		out += ", " + child + " pid " + strconv.Itoa(s.ShellPID)
 	}
 
 	return out
