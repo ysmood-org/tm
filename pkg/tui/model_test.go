@@ -63,6 +63,9 @@ type fakeAPI struct {
 	rename func(id, name string) error
 	// status, when set, stands in for what the server says of a namespace.
 	status func(ns string) (proto.Status, error)
+	// extra is sessions listed besides the store's, as the server lists those
+	// another machine said it forwards a port through this one.
+	extra []proto.Session
 }
 
 func (f fakeAPI) RenameNamespace(id, name string) error {
@@ -209,7 +212,28 @@ func (f fakeAPI) CreateSession(req proto.CreateSession) (proto.Session, error) {
 }
 
 // Sessions skips the core's reaping: the test sessions have no worker to find.
-func (f fakeAPI) Sessions(ns string) ([]proto.Session, error) { return f.Store().ListByNamespace(ns) }
+func (f fakeAPI) Sessions(ns string) ([]proto.Session, error) {
+	list, err := f.Store().ListByNamespace(ns)
+
+	for _, s := range f.extra {
+		if s.Namespace == ns || ns == proto.AllNamespaces {
+			list = append(list, s)
+		}
+	}
+
+	return list, err
+}
+
+// Session is one of extra, or the core's.
+func (f fakeAPI) Session(ns, id string) (proto.Session, error) {
+	for _, s := range f.extra {
+		if s.ID == id {
+			return s, nil
+		}
+	}
+
+	return f.Core.Session(ns, id)
+}
 
 func (f fakeAPI) KillSession(_, id string) error {
 	if f.kill != nil {

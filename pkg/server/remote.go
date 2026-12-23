@@ -75,6 +75,9 @@ type remote struct {
 	gone bool
 
 	closed chan struct{}
+	// kick has the watch loop tell the namespace's server what this machine
+	// forwards through it, which may have changed (see announce).
+	kick chan struct{}
 }
 
 // remote returns the remote namespace id, starting its tunnel when it isn't up,
@@ -113,7 +116,7 @@ func (s *Server) register(id string) *remote {
 
 	r := s.remotes[id]
 	if r == nil {
-		r = &remote{id: id, key: key, ns: ns, closed: make(chan struct{})}
+		r = &remote{id: id, key: key, ns: ns, closed: make(chan struct{}), kick: make(chan struct{}, 1)}
 		s.remotes[id] = r
 	}
 	s.mu.Unlock()
@@ -490,11 +493,18 @@ func (s *Server) followRemote(r *remote, c *client.Client) (stop bool) {
 		return false
 	}
 
+	// What the namespace's server was told on c, which knows nothing yet.
+	var told []proto.Session
+
+	s.announce(r, c, &told)
+
 	tick := time.NewTicker(s.checkEvery)
 	defer tick.Stop()
 
 	for {
 		select {
+		case <-r.kick:
+			s.announce(r, c, &told)
 		case ev := <-events:
 			if ev.Kind == proto.EventBye {
 				return s.remoteBye(r, ev.Reason)
@@ -504,6 +514,8 @@ func (s *Server) followRemote(r *remote, c *client.Client) (stop bool) {
 				return false
 			}
 		case <-tick.C:
+			s.announce(r, c, &told)
+
 			if s.idle(r) {
 				s.setRemoteState(r, proto.StateIdle)
 
@@ -565,9 +577,10 @@ func (s *Server) remoteBye(r *remote, reason string) (stop bool) {
 }
 
 // idle reports whether nothing has needed r for idleAfter: no menu shows it,
-// no terminal is attached through it, and no request was about it.
+// no terminal is attached through it, no request was about it, and no port is
+// forwarded through it, which its machine is to be told of (see announce).
 func (s *Server) idle(r *remote) bool {
-	if s.shown(r.id, false) {
+	if s.shown(r.id, false) || len(s.forwards(r.id)) > 0 {
 		return false
 	}
 

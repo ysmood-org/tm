@@ -8,7 +8,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/ysmood/tm/pkg/client"
-	"github.com/ysmood/tm/pkg/forward"
 	"github.com/ysmood/tm/pkg/proto"
 )
 
@@ -242,7 +241,7 @@ func (m Model) viewSessionInspection(s client.SessionInspection, now time.Time) 
 	}
 
 	if s.Forward != nil {
-		rows = append(rows, [2]string{"forwards", forward.Describe(*s.Forward, m.thisMachine(), m.nsLabel(s.Namespace))})
+		rows = append(rows, [2]string{"forwards", m.forwardOf(s.Session)})
 	} else {
 		rows = append(rows, [2]string{"shell", cmp.Or(s.Shell, "-")}, [2]string{"directory", cmp.Or(s.Cwd, "-")})
 	}
@@ -257,7 +256,10 @@ func (m Model) viewSessionInspection(s client.SessionInspection, now time.Time) 
 		rows = append(rows, [2]string{"restarted", ago(s.RestartedAt, now) + ", after its worker died"})
 	}
 
-	rows = append(rows, [2]string{rowDisk, humanBytes(s.Disk)})
+	// What one of another machine holds is on that machine's disk.
+	if s.Peer == "" {
+		rows = append(rows, [2]string{rowDisk, humanBytes(s.Disk)})
+	}
 
 	var b strings.Builder
 

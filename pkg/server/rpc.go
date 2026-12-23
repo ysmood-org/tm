@@ -25,6 +25,9 @@ var (
 func (s *Server) serveRPC(c *proto.Conn, scope string) {
 	c.KeepAlive(proto.PingEvery, proto.PingTimeout)
 
+	// What the machine on c forwards is listed while c lasts.
+	defer s.dropAnnounced(c)
+
 	for {
 		mt, payload, err := c.Read()
 		if err != nil {
@@ -101,6 +104,10 @@ func (s *Server) handle(c *proto.Conn, req proto.Request, scope string) (any, er
 		}
 	}
 
+	if handled, err := s.handlePeer(c, req.Op, a, scope); handled {
+		return handled, err
+	}
+
 	// A request with a path is another machine's to answer (see pass.go).
 	if len(a.Via) > 0 {
 		return s.passOn(req.Op, a)
@@ -132,10 +139,34 @@ func (s *Server) handle(c *proto.Conn, req proto.Request, scope string) (any, er
 		return res, err
 	}
 
-	res, err := s.handleSessions(req.Op, a)
+	res, err := s.handleSessions(req.Op, a, scope)
 	s.noteCreated(scope, req.Op, a, err)
 
 	return res, err
+}
+
+// handlePeer carries out what another machine says it forwards through the
+// namespace it came in by, and refuses request op when it would act on a
+// session another machine said it runs (see announce.go), which this one can
+// only look at: handled reports either, the refusal being err.
+func (s *Server) handlePeer(c *proto.Conn, op string, a proto.Args, scope string) (handled bool, err error) {
+	switch op {
+	case proto.OpForwardsAnnounce:
+		if scope == "" {
+			return true, errors.New("only another machine says what it forwards through a namespace of this one")
+		}
+
+		s.setAnnounced(c, scope, a.Name, a.Forwards)
+
+		return true, nil
+	case proto.OpSessionsRename, proto.OpSessionsKill, proto.OpSessionsClear, proto.OpSessionsDrive,
+		proto.OpSessionsView, proto.OpSessionsSwitch, proto.OpSessionsHold:
+		if sess, ok := s.announcedSession(a.ID); ok && scope == "" {
+			return true, errOnlyLooked(sess)
+		}
+	}
+
+	return false, nil
 }
 
 // handleStream carries out the requests that are about the rpc stream c
@@ -257,7 +288,8 @@ func (s *Server) narrow(op string, a *proto.Args, scope string) error {
 		return nil
 	case proto.OpNamespacesLetIn:
 		return s.narrowLetIn(a, scope)
-	case proto.OpStatus, proto.OpSessionsList, proto.OpDirsKnown, proto.OpDirsList, proto.OpPortsList:
+	case proto.OpStatus, proto.OpSessionsList, proto.OpDirsKnown, proto.OpDirsList, proto.OpPortsList,
+		proto.OpForwardsAnnounce:
 		a.NS = scope
 
 		return nil
@@ -417,24 +449,15 @@ func (s *Server) drop(id string) error {
 }
 
 // handleSessions carries out the session requests.
-func (s *Server) handleSessions(op string, a proto.Args) (any, error) {
+func (s *Server) handleSessions(op string, a proto.Args, scope string) (any, error) {
 	switch op {
 	case proto.OpSessionsList:
-		list, err := s.core.Sessions(a.NS)
-		if err != nil {
-			return nil, err
-		}
-
-		list = s.markIncompatible(list)
-
-		// Only a local caller asks for "*": a scoped one's list is narrowed to
-		// its namespace.
-		if a.NS == proto.AllNamespaces {
-			list = append(list, s.remoteSessions()...)
-		}
-
-		return list, nil
+		return s.listSessions(a.NS, scope)
 	case proto.OpSessionsGet:
+		if sess, ok := s.announcedSession(a.ID); ok && scope == "" {
+			return sess, nil
+		}
+
 		return s.core.Session(a.NS, a.ID)
 	case proto.OpSessionsPropose:
 		return s.core.ProposeName(a.NS, a.Cwd)
@@ -465,6 +488,29 @@ func (s *Server) handleSessions(op string, a proto.Args) (any, error) {
 	}
 
 	return nil, errors.New("unknown request: " + op)
+}
+
+// listSessions is the sessions of namespace ns a caller that came in through
+// scope sees. Only a local caller asks for "*": a scoped one's list is
+// narrowed to its namespace. Only a local one is shown the ports other
+// machines forward through this one: each of those knows its own.
+func (s *Server) listSessions(ns, scope string) ([]proto.Session, error) {
+	list, err := s.core.Sessions(ns)
+	if err != nil {
+		return nil, err
+	}
+
+	list = s.markIncompatible(list)
+
+	if ns == proto.AllNamespaces {
+		list = append(list, s.remoteSessions()...)
+	}
+
+	if scope == "" {
+		list = append(list, s.announcedIn(ns)...)
+	}
+
+	return list, nil
 }
 
 // reap restarts the sessions whose process has died (see Core.Reap), telling

@@ -32,11 +32,16 @@ type sessionRow struct {
 	Stopped     string         `json:"stopped,omitempty"`
 	OlderTM     bool           `json:"olderTm,omitempty"`
 	Forward     *proto.Forward `json:"forward,omitempty"`
+	// Peer is the machine that runs a session it said forwards a port through
+	// this one (see proto.Session.Peer).
+	Peer string `json:"peer,omitempty"`
 }
 
 // state is what a list says of a session that is not simply running a shell.
 func (r sessionRow) state() string {
 	switch {
+	case r.Peer != "":
+		return "forwarded by " + r.Peer + ", which runs it"
 	case r.Stopped != "":
 		return "stopped"
 	case r.OlderTM:
@@ -78,6 +83,7 @@ func SessionList(nsVal string, asJSON bool) error {
 			rows = append(rows, sessionRow{
 				ID: s.ID, Name: s.Name, Namespace: names[s.Namespace], NamespaceID: s.Namespace,
 				Cwd: s.Cwd, CreatedAt: s.CreatedAt, Stopped: s.Stopped, OlderTM: s.Incompatible, Forward: s.Forward,
+				Peer: s.Peer,
 			})
 		}
 

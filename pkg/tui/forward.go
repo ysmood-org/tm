@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"net"
 	"slices"
 	"strconv"
@@ -141,6 +142,13 @@ func (m *Model) selectForward(payload any) {
 // thisMachine is what this machine is called beside another: what its default
 // namespace is, which is named after it.
 func (m *Model) thisMachine() string { return m.nsLabel(m.defaultNamespace()) }
+
+// forwardOf says what session s forwards (see forward.Describe), between this
+// machine and the other: that of its namespace, or, for one another machine
+// said it forwards through this one, that machine.
+func (m *Model) forwardOf(s proto.Session) string {
+	return forward.Describe(*s.Forward, m.thisMachine(), cmp.Or(s.Peer, m.nsLabel(s.Namespace)))
+}
 
 // forwardEnds is where the port is listened on and where it goes to, as the
 // prompts say it: each machine by its name.

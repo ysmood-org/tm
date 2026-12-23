@@ -57,6 +57,10 @@ type Server struct {
 	checkEvery time.Duration
 	// remotes is each remote namespace being followed, by id (see remote.go).
 	remotes map[string]*remote
+	// announced is what the machines that connected namespaces of this one
+	// said they forward through them, by the rpc stream they said it on (see
+	// announce.go).
+	announced map[*proto.Conn]announced
 	// offered is the keys this machine made for namespaces another would
 	// have it connect, by namespace id, until it is told their addresses
 	// (see pass.go).
@@ -179,6 +183,7 @@ func New(core *Core) *Server {
 		idleAfter:    remoteIdle,
 		checkEvery:   remoteCheck,
 		remotes:      map[string]*remote{},
+		announced:    map[*proto.Conn]announced{},
 		far:          forward.NewFar(),
 		terms:        map[string]*terms{},
 		stopped:      make(chan struct{}),
@@ -201,6 +206,8 @@ func New(core *Core) *Server {
 // Serve accepts streams on ln until the server is stopped.
 func (s *Server) Serve(ln net.Listener) {
 	s.ln = ln
+
+	go s.linkForwards()
 
 	go func() {
 		for {
@@ -600,6 +607,11 @@ func (s *Server) broadcast(ev proto.Event) {
 	for _, c := range subs {
 		go func() { _ = c.Write(proto.MsgEvent, data) }()
 	}
+
+	// What this machine forwards may be among what changed.
+	if ev.Kind == proto.EventSessions {
+		s.kickAnnounce()
+	}
 }
 
 // serveAttach routes an attach stream to its session's worker: it opens the
@@ -617,6 +629,12 @@ func (s *Server) serveAttach(c *proto.Conn, scope string) {
 	att, err := proto.DecodeAttach(payload)
 	if mt != proto.MsgAttach || err != nil {
 		_ = c.WriteString(proto.MsgError, "expected an attach request")
+
+		return
+	}
+
+	if sess, ok := s.announcedSession(att.ID); ok && scope == "" {
+		_ = c.WriteString(proto.MsgError, errOnlyLooked(sess).Error())
 
 		return
 	}
@@ -807,6 +825,12 @@ func (s *Server) serveHistory(c *proto.Conn, scope string) {
 	req, err := proto.DecodeHistoryReq(payload)
 	if mt != proto.MsgHistory || err != nil {
 		_ = c.WriteString(proto.MsgError, "expected a history request")
+
+		return
+	}
+
+	if sess, ok := s.announcedSession(req.ID); ok && scope == "" {
+		_ = c.WriteString(proto.MsgError, errOnlyLooked(sess).Error())
 
 		return
 	}

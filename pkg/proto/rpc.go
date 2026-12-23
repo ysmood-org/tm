@@ -117,6 +117,13 @@ const (
 	// Args.NS's machine — this one, with none — each with the process that
 	// does (a []Port): what /forward-port lists to forward to.
 	OpPortsList = "ports.list"
+	// OpForwardsAnnounce is a machine that connected a namespace of this one
+	// saying which ports it forwards to or from this machine through it, all
+	// of them each time (Args.Forwards, its sessions that do), and what it is
+	// called (Args.Name). This machine lists them to its own clients among the
+	// namespace's sessions until the machine says otherwise or its connection
+	// ends. Only through a shared namespace.
+	OpForwardsAnnounce = "forwards.announce"
 
 	OpStatus        = "status"
 	OpServerStop    = "server.stop"
@@ -155,4 +162,6 @@ type Args struct {
 	Target *SwitchTarget  `json:"target,omitempty"`
 	Create *CreateSession `json:"create,omitempty"`
 	Drive  *Drive         `json:"drive,omitempty"`
+	// Forwards is what an OpForwardsAnnounce says is forwarded.
+	Forwards []Session `json:"forwards,omitempty"`
 }

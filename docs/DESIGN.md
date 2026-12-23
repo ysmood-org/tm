@@ -555,8 +555,15 @@ other. It is listed once a namespace of another machine is connected, and asks, 
   forwarded port from a shell. It is the one session there that runs on this machine: in
   place of a shell it runs tm itself, as the port's proxy (`tm __proxy`, kept in the session's
   `meta.json`). So a forwarded port is renamed, killed and looked at as any session is, and is
-  [restarted](#restarting-sessions) with the others after a reboot. The other machine doesn't
-  list it.
+  [restarted](#restarting-sessions) with the others after a reboot.
+- The other machine lists it too, to its own tm, in the namespace it goes through: this machine's
+  server tells that one's which ports it forwards through the namespace when it connects and each
+  time that changes, and that one lists them, said the same way — `proxy laptop 8080 -> devbox
+  3000` on `devbox` too —, until this machine says otherwise or its connection ends. There it can
+  be looked at, with `Ctrl-I` or `tm session inspect`, which names the machine that runs it, and
+  nothing more: attaching, renaming and killing it are refused, as it runs elsewhere. A forward
+  keeps the namespace connected meanwhile, so that list stays right; an older tm on either side
+  neither says nor lists them.
 - Attaching to it shows what the port is doing, a line each: where it listens, each connection as
   it opens and closes with how much it carried, and what failed. That is the session's history too
   (`/history`). `Ctrl-C` in it stops forwarding and ends the session, as `exit` ends a shell;

@@ -492,3 +492,76 @@ func TestRemoteLooksWaitForConnection(t *testing.T) {
 	_, err = b.c.ListDir(ns, "~")
 	b.E(err)
 }
+
+// A port forwarded through a namespace of another machine runs on this one,
+// which tells that machine's server of it: there it is listed to its own
+// clients among the namespace's sessions, as that machine sees it — the way
+// flipped, and this machine named —, can be looked at and nothing more, and is
+// gone once the port is. It keeps the namespace connected meanwhile, so the
+// list there stays right; and the machine itself, which has its own, isn't
+// listed it again.
+func TestForwardsAnnounced(t *testing.T) {
+	a := setupShare(t)
+	b := a.second(t)
+	b.srv.idleAfter, b.srv.checkEvery = 300*time.Millisecond, 50*time.Millisecond
+
+	ns := a.work().ID
+
+	addr, err := a.c.ShareNamespace(ns)
+	a.E(err)
+
+	_, err = b.c.Connect(addr)
+	b.E(err)
+
+	fwd := store.Session{
+		ID: "fwd1", Name: "web", Namespace: ns, PID: 7, ShellPID: 8,
+		Forward: &proto.Forward{Listen: "127.0.0.1:8181", Target: "localhost:3030"},
+	}
+	b.E(b.st.SaveSession(fwd))
+
+	listed := func() (proto.Session, bool) {
+		list, err := a.c.Sessions(ns)
+		a.E(err)
+
+		for _, s := range list {
+			if s.ID == fwd.ID {
+				return s, true
+			}
+		}
+
+		return proto.Session{}, false
+	}
+
+	a.eventually("the forward is listed there", func() bool {
+		_, ok := listed()
+
+		return ok
+	})
+
+	got, _ := listed()
+	a.Eq(got.Peer, b.srv.selfName())
+	a.Eq(*got.Forward, proto.Forward{Remote: true, Listen: "127.0.0.1:8181", Target: "localhost:3030"})
+
+	one, err := a.c.Session(ns, fwd.ID)
+	a.E(err)
+	a.Eq(one.Peer, got.Peer)
+
+	a.Has(a.c.KillSession(ns, fwd.ID).Error(), "can only be looked at here")
+	a.Has(a.c.RenameSession(ns, fwd.ID, "x").Error(), "can only be looked at here")
+
+	// The forward keeps the namespace connected, and isn't listed back.
+	b.stays(ns, "")
+
+	mine, err := b.c.Sessions(ns)
+	b.E(err)
+	b.Len(mine, 1)
+	b.Eq(mine[0].Peer, "")
+
+	// Gone here, it is gone there.
+	b.E(b.st.DeleteSession(fwd.ID))
+	a.eventually("the forward is no longer listed there", func() bool {
+		_, ok := listed()
+
+		return !ok
+	})
+}

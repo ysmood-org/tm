@@ -26,7 +26,6 @@ import (
 	"github.com/ysmood/tm/pkg/attach"
 	"github.com/ysmood/tm/pkg/client"
 	"github.com/ysmood/tm/pkg/dirs"
-	"github.com/ysmood/tm/pkg/forward"
 	"github.com/ysmood/tm/pkg/proto"
 	"github.com/ysmood/tm/pkg/service"
 )
@@ -871,7 +870,7 @@ func (m *Model) sessionDir(s proto.Session) string {
 	// One that forwards a port has no directory to speak of: what it forwards
 	// is what tells it from the others.
 	if s.Forward != nil {
-		return forward.Describe(*s.Forward, m.thisMachine(), m.nsLabel(s.Namespace))
+		return m.forwardOf(s)
 	}
 
 	if m.remoteNS(s.Namespace) != "" {
@@ -1628,6 +1627,12 @@ var sessionChoosers = map[cmdID]struct {
 
 func (m Model) selectMenu(p menuPayload) (tea.Model, tea.Cmd) {
 	if !p.isCmd {
+		if p.sess.Peer != "" {
+			m.status = p.sess.Name + " runs on " + p.sess.Peer + ": it can only be looked at here (Ctrl-I)"
+
+			return m, nil
+		}
+
 		return m.attach(p.sess.Namespace, p.sess.ID)
 	}
 

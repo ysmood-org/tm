@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -324,7 +325,16 @@ func TestForwardPortToAnotherMachine(t *testing.T) {
 	}
 
 	b.Eq(names(b.client().Sessions(ns.ID)), []string{theirs, forwarded})
-	b.Eq(names(a.client().Sessions(a.ns)), []string{theirs})
+
+	// The other machine lists it too, said the same way, and only to look at.
+	a.True(waitLong(func() bool { return slices.Equal(names(a.client().Sessions(a.ns)), []string{theirs, forwarded}) }))
+	a.Has(a.tmRun(cliSession, cliList), "forwarded by "+b.self()+", which runs it")
+
+	desc := "proxy " + b.self() + " " + portOf(port) + " -> " + lab + " " + target
+	a.Has(a.tmRun(cliSession, "inspect", forwarded), desc)
+
+	said, _ := a.tmFails(cliSession, "kill", forwarded)
+	a.Has(said, "can only be looked at here")
 
 	// The menu opened over it is in this machine's namespace still: the session
 	// is of the other's, and attaching to it is no switch.
@@ -354,6 +364,7 @@ func TestForwardPortToAnotherMachine(t *testing.T) {
 		return err != nil
 	}))
 	b.Eq(names(b.client().Sessions(ns.ID)), []string{theirs})
+	a.True(waitLong(func() bool { return slices.Equal(names(a.client().Sessions(a.ns)), []string{theirs}) }))
 }
 
 // The other way around, the other machine listens on the port, and what

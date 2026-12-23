@@ -107,7 +107,7 @@ func TestForwardStream(t *testing.T) {
 
 // A session that forwards a port is this machine's, listed among the
 // sessions of the other machine's namespace: what is asked about it is
-// answered here, not passed on to that machine, which doesn't have it.
+// answered here, not passed on to that machine, which only knows of it.
 func TestForwardSessionIsLocal(t *testing.T) {
 	a, b, work := connected(t, "")
 
@@ -130,7 +130,8 @@ func TestForwardSessionIsLocal(t *testing.T) {
 	}
 
 	b.eventually("both listed", func() bool { return slices.Equal(ids(b), []string{"w1", "f1"}) })
-	a.Eq(ids(a), []string{"w1"})
+	// The other machine lists it too, as one this machine said it forwards.
+	a.eventually("listed there too", func() bool { return slices.Equal(ids(a), []string{"w1", "f1"}) })
 
 	got, err := b.c.Session(work, "f1")
 	b.E(err)

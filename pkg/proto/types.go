@@ -43,6 +43,11 @@ type Session struct {
 	// of its namespace, one connected from another machine, in place of
 	// running a shell (see forward.go). The session itself is this machine's.
 	Forward *Forward `json:"forward,omitempty"`
+	// Peer is the machine that runs a session another machine told this one
+	// of: one that forwards a port to or from this machine through a namespace
+	// shared from here (see OpForwardsAnnounce), whose Forward is as this
+	// machine sees it. Such a session can be looked at here, and nothing more.
+	Peer string `json:"peer,omitempty"`
 }
 
 // CountRunning is how many of list run, which a stopped session doesn't (see

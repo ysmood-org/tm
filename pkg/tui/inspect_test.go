@@ -244,3 +244,31 @@ func TestInspectForwardSession(t *testing.T) {
 	g.Has(rowOf(g, v, "  machine"), "this one")
 	g.Has(rowOf(g, v, "  processes"), "worker pid 5, proxy pid 6")
 }
+
+// A port another machine said it forwards through a namespace of this one is
+// listed there as this machine sees it, the other machine named: Enter can't
+// attach to it, and Ctrl-I says where it runs.
+func TestPeerForwardRow(t *testing.T) {
+	g := got.T(t)
+
+	api := newAPI(newStore(g, t))
+	api.extra = []proto.Session{{
+		ID: "pf", Name: "tunnel", Namespace: nsDefault, PID: 7, ShellPID: 8, Peer: "notebook",
+		Forward: &proto.Forward{Remote: true, Listen: "127.0.0.1:9000", Target: "localhost:3000"},
+	}}
+
+	m := send(New(api), wide)
+	g.Has(ansi.Strip(m.View().Content), "tunnel  proxy notebook 9000 -> "+nsDefault+" 3000")
+
+	m = send(m, keyEnterMsg)
+	g.Eq(m.Result().Action, ActionNone)
+	g.Eq(m.status, "tunnel runs on notebook: it can only be looked at here (Ctrl-I)")
+
+	m = send(m, tea.KeyPressMsg{Code: 'i', Mod: tea.ModCtrl})
+	g.Eq(m.Result().Action, ActionPage)
+
+	v := ansi.Strip(m.Result().Page)
+	g.Has(rowOf(g, v, "  machine"), "notebook")
+	g.Has(rowOf(g, v, "  forwards"), "proxy notebook 9000 -> "+nsDefault+" 3000")
+	g.False(strings.Contains(v, "disk usage"))
+}

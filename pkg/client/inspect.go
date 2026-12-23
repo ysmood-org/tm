@@ -146,7 +146,8 @@ type SessionInspection struct {
 	Label         string `json:"label"`
 	NamespaceName string `json:"namespaceName"`
 	// Host is the machine the session runs on: empty for this one, as for one
-	// that forwards a port, which runs here whatever namespace it is in.
+	// that forwards a port, which runs here whatever namespace it is in, but
+	// one another machine said it forwards through this one (see Peer).
 	Host string `json:"host,omitempty"`
 	// Disk is what the session's directory holds: mostly its history log.
 	Disk int64 `json:"disk"`
@@ -178,7 +179,11 @@ func InspectSession(api interface {
 
 	s := SessionInspection{Session: sess, NamespaceName: DisplayNames(all)[sess.Namespace]}
 
-	if space.IsRemote() && sess.Forward == nil {
+	switch {
+	case sess.Peer != "":
+		// Another machine runs it, and said so (see proto.Session.Peer).
+		s.Host = sess.Peer
+	case space.IsRemote() && sess.Forward == nil:
 		s.Host = cmp.Or(space.Remote.Host, "unknown")
 	}
 
