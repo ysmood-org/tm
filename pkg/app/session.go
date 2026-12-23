@@ -137,8 +137,8 @@ type NewSession struct {
 
 // SessionNew is `tm session new`: it starts a session as the menu's
 // /new-session does — from where this tm runs, with its environment and
-// shell, under the name tm proposes for the directory when none is given —
-// and prints its id.
+// shell, under the name the server proposes for the directory when none is
+// given — and prints its id.
 func SessionNew(o NewSession) error {
 	return command(func(c *client.Client) error {
 		ns, err := namespaceOr(c, o.NS)
@@ -151,16 +151,10 @@ func SessionNew(o NewSession) error {
 		}
 
 		from := origin()
-		req := proto.CreateSession{NS: ns.ID, Name: o.Name, Env: from.Env, Shell: from.Shell}
+		req := proto.CreateSession{NS: ns.ID, Name: strings.TrimSpace(o.Name), Env: from.Env, Shell: from.Shell}
 
 		if req.Cwd, err = startDir(o.Cwd, from.Cwd, ns.IsRemote()); err != nil {
 			return err
-		}
-
-		if strings.TrimSpace(req.Name) == "" {
-			if req.Name, err = c.ProposeName(ns.ID, req.Cwd); err != nil {
-				return err
-			}
 		}
 
 		sess, err := c.CreateSession(req)

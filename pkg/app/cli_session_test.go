@@ -455,6 +455,16 @@ func TestSessionNewNoDirectory(t *testing.T) {
 		e.Has(said, "tm session new: "+says+filepath.Join(dir, name))
 	}
 
+	// One that can't be entered; to root any can.
+	if os.Getuid() != 0 {
+		locked := filepath.Join(dir, "locked")
+		e.E(os.Mkdir(locked, 0))
+
+		said, code := e.tmFails(cliSession, cliNew, "--cwd", locked)
+		e.Desc("%s", said).Eq(code, 1)
+		e.Has(said, "permission denied: "+locked)
+	}
+
 	cmd := exec.Command(testShell, "-c", `mkdir "$1" && cd "$1" && rmdir "$1" && exec "$2" session new`,
 		"sh", filepath.Join(dir, "deleted"), e.bin)
 	cmd.Env = e.env
@@ -464,6 +474,79 @@ func TestSessionNewNoDirectory(t *testing.T) {
 	list, err := e.client().Sessions(proto.AllNamespaces)
 	e.E(err)
 	e.Len(list, 0)
+}
+
+// Sessions started at once in one directory, as a script starts several, each
+// get a name of their own.
+func TestSessionNewAtOnce(t *testing.T) {
+	e := setupTM(t)
+	e.client() // the server is up, so they start together
+	dir := t.TempDir()
+
+	const many = 8
+
+	started := make([]chan ended, many)
+	for i := range started {
+		started[i] = e.tmBeside(cliSession, cliNew, "--cwd", dir)
+	}
+
+	ids := map[string]bool{}
+
+	for _, s := range started {
+		got := <-s
+		e.Desc("%s", got.out).Eq(got.code, 0)
+		ids[strings.TrimSpace(got.out)] = true
+	}
+
+	e.Len(ids, many)
+
+	list, err := e.client().Sessions(e.ns)
+	e.E(err)
+	e.Len(list, many)
+
+	names := map[string]bool{}
+	for _, s := range list {
+		e.Desc("%s", s.ID).True(ids[s.ID])
+		names[s.Name] = true
+	}
+
+	e.Desc("%v", names).Len(names, many)
+}
+
+// A shell that isn't there, or that leaves at once, starts no session, and tm
+// says that is why.
+func TestSessionNewBadShell(t *testing.T) {
+	e := setupTM(t)
+	dir := t.TempDir()
+
+	newWith := func(shell string) (string, bool) {
+		e.Helper()
+
+		cmd := exec.Command(e.bin, cliSession, cliNew)
+		cmd.Env = append(append([]string{}, e.env...), "SHELL="+shell)
+		out, err := cmd.CombinedOutput()
+
+		return string(out), err == nil
+	}
+
+	missing := filepath.Join(dir, "fish")
+	said, ok := newWith(missing)
+	e.Desc("%s", said).False(ok)
+	e.Has(said, "tm session new: the session didn't start: ")
+	e.Has(said, missing)
+
+	leaves := filepath.Join(dir, "leaves")
+	e.put(leaves, "#!/bin/sh\nexit 1\n")
+	e.E(os.Chmod(leaves, 0o755))
+
+	for range 5 {
+		// It may be seen before it leaves: then it is a session that ended.
+		if said, ok := newWith(leaves); !ok {
+			e.Has(said, "tm session new: the session ended as soon as it started")
+		}
+	}
+
+	e.True(gone(func() bool { return e.tmRun(cliSession, cliList) == "" }))
 }
 
 // A name another session of the namespace has, or none, is refused and changes

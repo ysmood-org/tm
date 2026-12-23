@@ -34,6 +34,9 @@ type Core struct {
 	host func() string
 	// reapMu keeps reaps to one at a time (see Reap).
 	reapMu sync.Mutex
+	// nameMu is held from proposing a new session's name to recording it, so
+	// sessions started at once in one directory get a name each.
+	nameMu sync.Mutex
 	// onRestart, when set, is told the id of each session restarted.
 	onRestart func(id string)
 	// often is the directories the user goes to often (see KnownDirs):
@@ -194,44 +197,89 @@ func (c *Core) CreateSession(req proto.CreateSession) (proto.Session, error) {
 		return proto.Session{}, err
 	}
 
-	// One with no name is named as the menu proposes.
-	if strings.TrimSpace(req.Name) == "" {
-		if req.Name, err = c.ProposeName(req.NS, req.Cwd); err != nil {
-			return proto.Session{}, err
-		}
-	}
-
-	name, err := store.SessionName(req.Name)
-	if err != nil {
-		return proto.Session{}, err
-	}
-
 	sess := store.Session{
 		ID:        id,
-		Name:      name,
+		Name:      req.Name,
 		Namespace: req.NS,
 		Shell:     req.Shell, // empty: the worker picks the platform's default
 		Cwd:       req.Cwd,
 		CreatedAt: time.Now(),
 		Forward:   req.Forward,
 	}
-	if err := c.st.SaveSession(sess); err != nil {
+	if err := c.saveNamed(sess); err != nil {
 		return proto.Session{}, err
 	}
 
 	if err := Spawn(c.exe, c.st.Paths(), sess, req.Env); err != nil {
+		err = c.whyNotStarted(sess.ID, err)
 		_ = c.st.DeleteSession(sess.ID)
 
 		return proto.Session{}, err
 	}
 
-	return c.st.GetSession(sess.ID)
+	if sess, err = c.st.GetSession(sess.ID); err != nil {
+		return proto.Session{}, errEndedAtOnce
+	}
+
+	return sess, nil
+}
+
+// saveNamed records the new session sess under the name it was given (see
+// store.SessionName), or, given none, under the one the menu proposes.
+func (c *Core) saveNamed(sess store.Session) error {
+	c.nameMu.Lock()
+	defer c.nameMu.Unlock()
+
+	var err error
+
+	if strings.TrimSpace(sess.Name) == "" {
+		if sess.Name, err = c.ProposeName(sess.Namespace, sess.Cwd); err != nil {
+			return err
+		}
+	}
+
+	if sess.Name, err = store.SessionName(sess.Name); err != nil {
+		return err
+	}
+
+	return c.st.SaveSession(sess)
+}
+
+// errEndedAtOnce is a new session whose shell left before anyone could see it,
+// as one that can't read its configuration may.
+var errEndedAtOnce = errors.New("the session ended as soon as it started: its shell left at once")
+
+// whyNotStarted is why the worker of new session id, whose start failed with
+// err, didn't start, as it said itself: its log goes with the session, so there
+// is no use in naming it.
+func (c *Core) whyNotStarted(id string, err error) error {
+	if _, gerr := c.st.GetSession(id); gerr != nil {
+		return errEndedAtOnce
+	}
+
+	said, _ := os.ReadFile(c.st.Paths().WorkerLogFile(id))
+
+	lines := strings.Split(strings.TrimSpace(string(said)), "\n")
+	if last := strings.TrimPrefix(lines[len(lines)-1], "tm worker: "); last != "" {
+		return errors.New("the session didn't start: " + last)
+	}
+
+	return err
 }
 
 // checkDir refuses a directory a session can't start in: one that isn't there,
-// or is none. "" is no directory asked for.
+// is none, or can't be entered. "" is no directory asked for.
 func checkDir(dir string) error {
-	if dir == "" || dirExists(dir) {
+	if dir == "" {
+		return nil
+	}
+
+	if dirExists(dir) {
+		// What is in it, itself too, is only seen by who may enter it.
+		if _, err := os.Stat(dir + string(filepath.Separator) + "."); errors.Is(err, os.ErrPermission) {
+			return errors.New("permission denied: " + dir)
+		}
+
 		return nil
 	}
 

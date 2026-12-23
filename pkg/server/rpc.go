@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"strings"
 
 	"github.com/ysmood-org/tm/pkg/dirs"
 	"github.com/ysmood-org/tm/pkg/proto"
@@ -342,24 +341,13 @@ func (s *Server) narrowLetIn(a *proto.Args, scope string) error {
 
 // narrowCreate fills in a session created from another machine. Its shell
 // starts in the directory the caller picked (see remoteCwd), with this server's
-// environment and shell: the caller's own belong to a different machine. The
-// name, unless given, is proposed from that directory.
+// environment and shell: the caller's own belong to a different machine.
 func (s *Server) narrowCreate(a *proto.Args, scope string) error {
 	if a.Create == nil {
 		return errors.New("create: no session")
 	}
 
 	req := proto.CreateSession{NS: scope, Name: a.Create.Name, Cwd: s.remoteCwd(scope, a.Create.Cwd)}
-
-	if strings.TrimSpace(req.Name) == "" {
-		name, err := s.core.ProposeName(scope, req.Cwd)
-		if err != nil {
-			return err
-		}
-
-		req.Name = name
-	}
-
 	a.Create = &req
 
 	return nil
@@ -546,6 +534,10 @@ func (s *Server) create(req *proto.CreateSession) (any, error) {
 	}
 
 	if err := s.connectWorker(sess.ID); err != nil {
+		if _, gerr := s.core.st.GetSession(sess.ID); gerr != nil {
+			err = errEndedAtOnce
+		}
+
 		return nil, err
 	}
 
