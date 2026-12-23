@@ -198,7 +198,7 @@ what the system has:
   command that asks a step at a time that is the step before, opened as the command first opened
   it — `/rename-session`'s name goes back to its sessions, `/copy`'s destination to what is
   copied; from a command's first step it is the main menu.
-- Leaving what a row of a list showed — a page in `less`, the address `/share-namespace` shows, the
+- Leaving what a row of a list showed — a page in the pager, the address `/share-namespace` shows, the
   screen that says what a `/service` action did — goes back to that list too: `/inspect-session`'s
   page to its sessions, Ctrl-I's to the list it was pressed in, with the cursor on the session or
   the namespace the page was about. A command that did what it was run for, such as a rename or a
@@ -246,13 +246,33 @@ what the system has:
   `[tm killed session <name>]`, ... — the same way tm notes attaching, switching and detaching, so
   it stays in your scrollback.
 - The menu renders inline, not on the alternate screen. Output that grows with its content —
-  `/help`, `/status`, `/inspect-namespace`, `/inspect-session`, `/history` — opens in `less` instead, so a long page
+  `/help`, `/status`, `/inspect-namespace`, `/inspect-session`, `/history` — opens in [a pager](#the-pager) instead, so a long page
   scrolls rather than running off the top of a short terminal; quitting it (`q`) goes back to the
   list it was opened from.
 - Pasting works in the filter and in every prompt, with the line breaks a copy picked up dropped:
   your terminal's paste (`Cmd-V` on macOS, `Ctrl-Shift-V` on Linux, `Ctrl-V` in Windows Terminal),
   or `Ctrl-V` where the terminal leaves it to tm, which reads the clipboard of the machine tm runs
   on (on Linux through `wl-paste`, `xclip` or `xsel`).
+
+### The pager
+
+tm pages with its own pager, so that there is one wherever it runs: Windows comes without `less`, and
+so do many containers. It has `less`'s keys, wraps what is too long for the terminal, keeps the
+colors, and gives the terminal its own screen back when you leave it.
+
+- The arrows, `j` and `k` move by a row, `d` and `u` by half a screen, space and `b` (or Page Down and
+  Page Up) by a screen, `g` and `G` to either end. Moving down goes on past the end, until the last
+  line is at the top. `q`, `esc` and `Ctrl-C` leave.
+- `/` searches down the text and `?` up it; `n` and `N` search on, that way and the other. What you
+  type is looked for as it is, brackets and dots included, and case matters only when you type some
+  upper case. The line it is found on goes to the top, with every match on screen in reverse. A search
+  through a long history goes on while you wait: `esc` stops it.
+- A text is read only as far as you look or search, so a history of hundreds of megabytes opens at
+  once.
+
+For another pager, or for `grep`, pipe what the [commands](#the-command-line) print:
+`tm session read --lines 0 --color <session> | less -R` is what `/history` shows, and `tm status` and
+`tm session inspect <session>` print the pages of those names.
 
 ## Sessions
 
@@ -333,8 +353,8 @@ adds nothing to the history, and a full-screen app (vim, htop, ...) never does. 
 terminal, resizing re-wraps long lines to the new width, and a wrapped line is recorded as the one
 line it is. Hyperlinks (OSC 8) are kept with their text.
 
-- `/history` opens the log, then what the screen shows now, in `less -R`, the way `git show` pages
-  its output: scrollable, searchable, colors kept. The session and your screen are not disturbed.
+- `/history` opens the log, then what the screen shows now, in [the pager](#the-pager), the way `git show`
+  pages its output: scrollable, searchable, colors kept. The session and your screen are not disturbed.
 - `/export-history` saves the same — the log, then what the screen shows now — to a file. It asks
   whether as plain text, without the colors and the links, for an editor or a search, or with them,
   as `less -R` reads it; then for the directory, picked as a new session's is; then for the file's
@@ -405,7 +425,7 @@ A slow link is otherwise made up for where it shows:
 - Attaching to a session on another machine takes one round trip before its screen starts to
   arrive: the connection is dialed ahead of need, and the request goes out with the greeting.
 - `/history` on a session of another machine opens at once on the recent end of a long history,
-  at its bottom, while the whole of it is fetched behind: `:n` in the pager moves to it.
+  at its bottom. `tab` in the pager moves to the whole of it, which is fetched as you look at it.
 
 ### The address
 

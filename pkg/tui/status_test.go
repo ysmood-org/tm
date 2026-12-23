@@ -104,7 +104,7 @@ func TestModelStatusPage(t *testing.T) {
 	g.Has(cur, lipgloss.NewStyle().Underline(true).Render(currentHint))
 
 	g.True(!strings.Contains(v, sessAPI))         // another namespace's session
-	g.False(strings.Contains(v, "press any key")) // less is quit with q
+	g.False(strings.Contains(v, "press any key")) // the pager is left with q
 }
 
 // In the "*" view the table lists every namespace's sessions, with a namespace

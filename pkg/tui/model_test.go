@@ -910,7 +910,7 @@ func TestModelClearHistoryNoSessions(t *testing.T) {
 }
 
 // /history picks a session and resolves to ActionHistory so app.Run can page
-// its recorded scrollback in less once the menu has torn down. Unlike a clear it
+// its recorded scrollback once the menu has torn down. Unlike a clear it
 // quits the menu (the pager needs the whole terminal) and touches no controller.
 func TestModelHistory(t *testing.T) {
 	g := got.T(t)
@@ -1196,7 +1196,7 @@ func TestModelShortcutHintHighlightsOnFocus(t *testing.T) {
 }
 
 // Selecting /help quits the menu with the detailed help as the page to show,
-// which app.Run pages in less (see ActionPage) — it can be taller than the
+// which app.Run pages (see ActionPage) — it can be taller than the
 // terminal. The key hints live there rather than cluttering every frame.
 func TestModelHelpPage(t *testing.T) {
 	g := got.T(t)
@@ -1210,7 +1210,7 @@ func TestModelHelpPage(t *testing.T) {
 	p := m.Result().Page
 	g.Has(p, "tm - help")
 	g.Has(p, "/new-session")
-	g.False(strings.Contains(p, "press any key")) // less is quit with q
+	g.False(strings.Contains(p, "press any key")) // the pager is left with q
 }
 
 // Typing just "h" opens /help — ahead of /clear-history, and of a session

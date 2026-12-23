@@ -665,11 +665,11 @@ func (m *Model) selectionKey(msg tea.KeyPressMsg) bool {
 	m.nameSelected = false
 
 	switch msg.String() {
-	case "left", "home", "ctrl+a":
+	case "left", keyHome, "ctrl+a":
 		m.input.CursorStart()
 
 		return true
-	case "right", "end", "ctrl+e", keyTab:
+	case "right", keyEnd, "ctrl+e", keyTab:
 		m.input.CursorEnd()
 
 		return true

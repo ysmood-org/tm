@@ -25,7 +25,7 @@ import (
 type keyHold struct {
 	tty  *os.File
 	held term.State // the mode the keys are held in
-	lent term.State // the mode what borrows the terminal gets (see lend)
+	lent term.State // the mode the terminal is lent in (see lend)
 	orig term.State // the mode the terminal was found in
 }
 
@@ -60,9 +60,9 @@ func holdKeys() *keyHold {
 	return k
 }
 
-// lend gives the terminal to run in the mode it was found in, for a pager or a
-// question, with Ctrl-C to stop it. Only Ctrl-\ is not its quit key: that would
-// end tm too, and it is the key one presses for tm's menu.
+// lend gives the terminal to run in the mode it was found in, for a question to
+// be answered in, or for Ctrl-C to stop a copy. Only Ctrl-\ is not its quit key:
+// that would end tm, and it is the key one presses for tm's menu.
 func (k *keyHold) lend(run func()) {
 	k.set(&k.lent)
 	defer k.set(&k.held)

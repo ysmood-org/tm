@@ -14,7 +14,7 @@ import (
 
 // /inspect-namespace pages how a namespace of another machine is doing, which
 // is connected for it, and its session there. On a terminal shorter than the
-// page the rest is a scroll away. Quitting less returns to the list the
+// page the rest is a scroll away. Leaving the pager returns to the list the
 // namespace was picked from.
 func TestInspectNamespacePage(t *testing.T) {
 	a, b, addr := sharedPair(t)
@@ -23,7 +23,6 @@ func TestInspectNamespacePage(t *testing.T) {
 	_, err := b.client().Connect(addr)
 	b.E(err)
 
-	b.env = append(b.env, pagerEnv)
 	b.rows = 12
 
 	tm := b.start()
@@ -39,7 +38,7 @@ func TestInspectNamespacePage(t *testing.T) {
 	tm.mustFrom(mark, "round trip")
 
 	mark = tm.mark()
-	tm.write("G") // less: to the end
+	tm.write("G") // to the end
 	tm.mustFrom(mark, "aaa")
 
 	tm.quitPage("Inspect namespace: ")
@@ -48,11 +47,10 @@ func TestInspectNamespacePage(t *testing.T) {
 }
 
 // Ctrl-I, the byte of Tab, in /use-namespace's list pages how the namespace the
-// cursor is on is doing, and quitting less goes back to that list: from a tm
+// cursor is on is doing, and leaving the pager goes back to that list: from a tm
 // run in a plain shell, and from one run inside a session.
 func TestInspectHighlightedNamespaceKey(t *testing.T) {
 	e := setupTM(t)
-	e.env = append(e.env, pagerEnv)
 	e.spawn("aaa")
 
 	_, err := e.client().CreateNamespace(lab)
@@ -84,7 +82,7 @@ func TestInspectHighlightedNamespaceKey(t *testing.T) {
 	inspect(tm)
 }
 
-// quitPage quits less, which goes back to the list that asks prompt, then goes
+// quitPage leaves the pager, which goes back to the list that asks prompt, then goes
 // back from there to the main menu.
 func (tm *term) quitPage(prompt string) {
 	tm.Helper()
@@ -169,7 +167,6 @@ func TestNamespaceInspectCommand(t *testing.T) {
 // byte of Tab, pages how it is doing.
 func TestHighlightedSessionKeys(t *testing.T) {
 	e := setupTM(t)
-	e.env = append(e.env, pagerEnv)
 	e.spawn("aaa")
 
 	tm := e.start()
@@ -193,10 +190,9 @@ func TestHighlightedSessionKeys(t *testing.T) {
 }
 
 // /inspect-session pages how a session is doing, on a terminal shorter than
-// the page too. Quitting less returns to the list the session was picked from.
+// the page too. Leaving the pager returns to the list the session was picked from.
 func TestInspectSessionPage(t *testing.T) {
 	e := setupTM(t)
-	e.env = append(e.env, pagerEnv)
 	e.rows = 12
 	pid := strconv.Itoa(e.spawn("alpha"))
 
@@ -207,14 +203,14 @@ func TestInspectSessionPage(t *testing.T) {
 	tm.write("/inspect-session" + keyEnter)
 	tm.mustFrom(mark, "Inspect session: ")
 
-	mark = tm.mark()
+	page := tm.mark()
 	tm.write("alpha" + keyEnter)
-	tm.mustFrom(mark, "tm - session")
+	tm.mustFrom(page, "tm - session")
 
 	mark = tm.mark()
-	tm.write("G") // less: to the end
-	tm.mustFrom(mark, "worker pid "+pid)
+	tm.write("G") // to the end
 	tm.mustFrom(mark, "disk usage")
+	tm.mustFrom(page, "worker pid "+pid)
 
 	tm.quitPage("Inspect session: ")
 	tm.write(keyEsc)

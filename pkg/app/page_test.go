@@ -8,17 +8,11 @@ import (
 	"testing"
 )
 
-// pagerEnv lets less run in a test terminal: it refuses to page on a terminal
-// it can't identify (it stops to warn first), and the test environment may have
-// no TERM; a user's terminal has one.
-const pagerEnv = "TERM=xterm-256color"
-
 // TestStatusShowsSessions opens /status in the real binary over a live session:
-// it pages in less, where the overview counts the session as running and its
-// row carries the pid its worker recorded. Quitting less returns to the menu.
+// it opens in the pager, where the overview counts the session as running and its
+// row carries the pid its worker recorded. Leaving the pager returns to the menu.
 func TestStatusShowsSessions(t *testing.T) {
 	e := setupTM(t)
-	e.env = append(e.env, pagerEnv)
 	pid := strconv.Itoa(e.spawn("alpha"))
 
 	tm := e.start()
@@ -51,7 +45,7 @@ func TestStatusShowsSessions(t *testing.T) {
 	e.Desc("status page: %s", screen.visible()).Has(row(screen), " B") // a disk usage column
 
 	mark = tm.mark()
-	tm.write("q") // quit less, back to the menu
+	tm.write("q") // back to the menu
 	tm.mustFrom(mark, renameRow)
 
 	tm.write(keyCtrlC)
@@ -60,11 +54,10 @@ func TestStatusShowsSessions(t *testing.T) {
 
 // TestHelpOnShortTerminal opens /help on a terminal shorter than the help. The
 // menu renders inline, and an inline view taller than the terminal loses its top
-// rows, so /help pages in less instead: its title and first section are on
+// rows, so /help opens in the pager instead: its title and first section are on
 // screen, the rest a scroll away.
 func TestHelpOnShortTerminal(t *testing.T) {
 	e := setupTM(t)
-	e.env = append(e.env, pagerEnv)
 	e.rows = 20 // the menu fits; the help, near 40 rows, does not
 
 	tm := e.start()
@@ -76,11 +69,11 @@ func TestHelpOnShortTerminal(t *testing.T) {
 	tm.mustFrom(mark, "fuzzy-filter the list") // the first section, Keys
 
 	mark = tm.mark()
-	tm.write("G") // less: to the end
+	tm.write("G") // to the end
 	tm.mustFrom(mark, "version")
 
 	mark = tm.mark()
-	tm.write("q") // quit less, back to the menu
+	tm.write("q") // back to the menu
 	tm.mustFrom(mark, renameRow)
 
 	tm.write(keyEsc)

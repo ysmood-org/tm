@@ -39,20 +39,13 @@ var sgr = regexp.MustCompile("\x1b\\[[0-9;:]*m")
 func WrapLine(line string, width int) []string {
 	rows := strings.Split(ansi.Hardwrap(line, max(1, width), true), "\n")
 
-	var on []string // the sequences in effect
+	var on stylesOn
 
 	for i, row := range rows {
-		lead := strings.Join(on, "")
+		lead := on.String()
 
 		for _, seq := range sgr.FindAllString(row, -1) {
-			switch params := seq[2 : len(seq)-1]; {
-			case params == "" || params == "0":
-				on = nil
-			case strings.HasPrefix(params, "0;"):
-				on = append(on[:0], seq)
-			default:
-				on = append(on, seq)
-			}
+			on.add(seq)
 		}
 
 		if row = lead + row; len(on) > 0 {
@@ -64,6 +57,22 @@ func WrapLine(line string, width int) []string {
 
 	return rows
 }
+
+// stylesOn is the sgr sequences in effect at some point of a line.
+type stylesOn []string
+
+func (on *stylesOn) add(seq string) {
+	switch params := seq[2 : len(seq)-1]; {
+	case params == "" || params == "0":
+		*on = nil
+	case strings.HasPrefix(params, "0;"):
+		*on = append((*on)[:0], seq)
+	default:
+		*on = append(*on, seq)
+	}
+}
+
+func (on *stylesOn) String() string { return strings.Join(*on, "") }
 
 // cursorStyle draws the cell the cursor is on, and a name that is selected
 // whole.
@@ -94,6 +103,11 @@ func renderSpans(spans []span) string {
 
 // inputView draws in's prompt and value, with the cursor where it is.
 func (m Model) inputView(in textarea.Model) string {
+	return strings.Join(drawInput(in, m.width), "\n")
+}
+
+// drawInput is inputView's rows, at most width cells wide.
+func drawInput(in textarea.Model, width int) []string {
 	st := in.Styles().Focused
 	val := []rune(in.Value())
 	col := min(max(0, in.Column()), len(val))
@@ -108,21 +122,26 @@ func (m Model) inputView(in textarea.Model) string {
 		spans = append(spans, span{text: " ", style: cursorStyle, cursor: true})
 	}
 
-	return m.wrapInput(spans)
+	return wrapInput(spans, width)
 }
 
-// wrapInput lays an input line out in the box's width: as many rows as it
-// takes, up to maxInputRows — those that end with the cursor's when there are
-// more.
+// wrapInput lays an input line out in the box's width.
 func (m Model) wrapInput(spans []span) string {
-	rows, cur := wrapSpans(spans, m.width, "", false)
+	return strings.Join(wrapInput(spans, m.width), "\n")
+}
+
+// wrapInput lays an input line out in rows of at most width cells: as many as
+// it takes, up to maxInputRows — those that end with the cursor's when there
+// are more.
+func wrapInput(spans []span, width int) []string {
+	rows, cur := wrapSpans(spans, width, "", false)
 
 	if over := len(rows) - maxInputRows; over > 0 {
 		start := min(max(0, cur-maxInputRows+1), over)
 		rows = rows[start : start+maxInputRows]
 	}
 
-	return strings.Join(rows, "\n")
+	return rows
 }
 
 // wrapSpans breaks spans into rows of at most w cells, each span's text in

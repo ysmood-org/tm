@@ -27,8 +27,8 @@ func connect(a, b *tmEnv, addr string) {
 }
 
 // /history on a session of another machine opens at once on the recent end of
-// a long history, at its bottom, and has the whole of it as the pager's next
-// file.
+// a long history, at its bottom, and has the whole of it a key away, which a
+// search goes through to the end.
 func TestRemoteHistoryOpensOnTheRecentEnd(t *testing.T) {
 	a, b, addr := sharedPair(t)
 	connect(a, b, addr)
@@ -40,7 +40,7 @@ func TestRemoteHistoryOpensOnTheRecentEnd(t *testing.T) {
 	sess.detach()
 	sess.waitExit()
 
-	b.env = append(b.env, "TERM=xterm-256color", config.EnvNamespace+"="+a.ns)
+	b.env = append(b.env, styledEnv, config.EnvNamespace+"="+a.ns)
 
 	tm := b.start()
 	tm.must(renameRow)
@@ -51,16 +51,19 @@ func TestRemoteHistoryOpensOnTheRecentEnd(t *testing.T) {
 
 	pager := tm.mark()
 	tm.write(keyEnter)
-	tm.mustFrom(pager, "recent history - :n for all of it")
+	tm.mustFromRemote(pager, "recent history | tab: all history")
 
+	tm.mustFromRemote(pager, "LAST-4")
 	recent := tm.since(pager)
-	b.Has(recent, "LAST-4")
 	b.Desc("the recent end must not hold the start of the history").False(strings.Contains(recent, "FIRST-2"))
 
 	whole := tm.mark()
-	tm.write(":n")
-	tm.mustFrom(whole, "all history")
-	b.Has(tm.since(whole), "FIRST-2")
+	tm.write("\t")
+	tm.mustFromRemote(whole, "FIRST-2")
+
+	found := tm.mark()
+	tm.write("/last-4" + keyEnter)
+	tm.mustFromRemote(found, "\x1b[7mLAST-4")
 
 	tm.quitPage("Show history of: ")
 	tm.write(keyEsc)

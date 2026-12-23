@@ -78,17 +78,17 @@ const (
 	// restarted the server from it: app.Run starts tm again, from the new binary.
 	ActionUpgraded
 	// ActionHistory is /history aimed at Result.ID: page that session's recorded
-	// scrollback log in less, the way `git show` opens its output in a pager.
+	// scrollback log, the way `git show` opens its output in a pager.
 	// Unlike a clear — done inline — the pager takes over the whole terminal, so
-	// (like an attach) the menu quits and app.Run runs less after it has torn down,
-	// then reopens the menu.
+	// (like an attach) the menu quits and app.Run runs the pager (see ShowPages)
+	// after it has torn down, then reopens the menu.
 	ActionHistory
 	// ActionPage is /help, /status, /inspect-namespace or /inspect-session: page Result.Page — the
-	// screen, rendered — in less, as /history does. They are pages rather than
+	// screen, rendered — as /history does. They are pages rather than
 	// menu screens because the menu renders inline, and an inline view taller than
-	// the terminal loses its top rows, out of reach; less scrolls instead. Like
-	// ActionHistory, the menu quits and app.Run runs less after it has torn down,
-	// then reopens the menu.
+	// the terminal loses its top rows, out of reach; the pager scrolls instead. Like
+	// ActionHistory, the menu quits and app.Run runs the pager after it has torn
+	// down, then reopens the menu.
 	ActionPage
 	// ActionCopy is /copy: copy Result.Copy between this machine and another.
 	// A copy can take long, and says on the terminal how far it is, so, like
@@ -184,7 +184,7 @@ var palette = []paletteCmd{
 	{cmdNewSession, "/new-session", "ctrl+t", "Ctrl-T", "start a new session"},
 	{cmdRenameSession, "/rename-session", "", "", "rename a session"},
 	{cmdKillSession, "/kill-session", "", "", "end a session and delete it"},
-	{cmdHistory, "/history", "", "", "page a session's scrollback in less"},
+	{cmdHistory, "/history", "", "", "page a session's scrollback"},
 	{cmdExportHistory, "/export-history", "", "", "save a session's scrollback to a file"},
 	{cmdClearHistory, "/clear-history", "", "", "wipe a session's scrollback"},
 	{cmdDetachSession, "/detach-session", "ctrl+\\", "Ctrl-\\", "back to the menu; the session keeps running"},
@@ -968,7 +968,7 @@ var chooserPrompts = map[pickPurpose]string{
 // Unlike the main attach list they keep the session this tm is running inside,
 // marked "current". That is deliberate for each: renaming or clearing the
 // session you are in is the common case (a secret was just echoed there) and
-// neither disturbs what is on screen; paging your own history in less restores
+// neither disturbs what is on screen; paging your own history restores
 // the terminal on quit; and killing it, which does end what this terminal shows
 // (see ActionKillCurrent), is how a stuck shell gets put down without leaving it
 // first.
@@ -1118,7 +1118,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.PasteMsg:
 		return m.onPaste(msg)
 	case clipboardFailed:
-		m.status = "can't read the clipboard: " + msg.err.Error()
+		m.status = cantPaste(msg.err)
 
 		return m, nil
 	case tea.KeyPressMsg:
@@ -1147,7 +1147,7 @@ func (m Model) onNamespaceDone(msg tea.Msg) (tea.Model, tea.Cmd) {
 // what the screen being shown does with it.
 func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
-	case "ctrl+c":
+	case keyCtrlC:
 		m.quit = true
 
 		return m, tea.Quit
@@ -1226,6 +1226,8 @@ func oneLine(s string) string {
 // clipboardFailed reports a Ctrl-V that could not read the clipboard.
 type clipboardFailed struct{ err error }
 
+func cantPaste(err error) string { return "can't read the clipboard: " + err.Error() }
+
 // readClipboard reads the system clipboard for Ctrl-V and hands it on as a
 // paste (see onPaste). It is for the terminals that send Ctrl-V to the app
 // rather than pasting themselves, as most on Linux and Terminal.app do; it
@@ -1233,9 +1235,10 @@ type clipboardFailed struct{ err error }
 // through wl-paste, xclip or xsel on Linux. That is the clipboard of the machine
 // tm runs on, so over ssh it is the terminal's own paste that brings the
 // user's; a failed read says why in the header.
-func (m Model) readClipboard() tea.Cmd {
-	read := m.clipboard
+func (m Model) readClipboard() tea.Cmd { return pasteFrom(m.clipboard) }
 
+// pasteFrom is readClipboard for the clipboard read reads.
+func pasteFrom(read func() (string, error)) tea.Cmd {
 	return func() tea.Msg {
 		text, err := read()
 		if err != nil {
@@ -1417,11 +1420,14 @@ func (m Model) WithCurrentSession(ns, id, name string) Model {
 const (
 	keyEsc   = "esc"
 	keyEnter = "enter"
+	keyCtrlC = "ctrl+c"
 	keyCtrlD = "ctrl+d"
 	keyCtrlI = "ctrl+i"
 	keyCtrlR = "ctrl+r"
 	keyCtrlV = "ctrl+v"
 	keyTab   = "tab"
+	keyHome  = "home"
+	keyEnd   = "end"
 )
 
 func (m Model) updatePick(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -1756,8 +1762,8 @@ func (m Model) selectMenu(p menuPayload) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// page records text as the page to show and quits, so app.Run pages it in less
-// once the menu has torn down (see ActionPage), and reopens the menu in back.
+// page records text as the page to show and quits, so app.Run pages it once
+// the menu has torn down (see ActionPage), and reopens the menu in back.
 func (m Model) page(text string, back List) (Model, tea.Cmd) {
 	m.result = Result{Action: ActionPage, Page: text, Back: back}
 	m.quit = true
@@ -1852,7 +1858,7 @@ func (m Model) clearHistory(p sessPayload) (tea.Model, tea.Cmd) {
 }
 
 // viewHistory records the /history pick and quits so app.Run can page the
-// chosen session's recorded scrollback log in less once the menu has torn down.
+// chosen session's recorded scrollback log once the menu has torn down.
 // Like attach it does no work here: the pager takes over the whole terminal, so
 // it can only run after Bubble Tea has released it (see ActionHistory).
 func (m Model) viewHistory(p sessPayload) (tea.Model, tea.Cmd) {
@@ -2539,7 +2545,7 @@ func helpCommands(switchHint string) [][2]string {
 		{"/rename-session", "rename a session; it keeps running"},
 		{"/kill-session", "end a session's shell and delete it (the current one too)"},
 		{"/clear-history", "wipe a session's recorded scrollback (its log file), e.g. leaked secrets"},
-		{"/history", "page a session's recorded scrollback in less (like git show)"},
+		{"/history", "page a session's recorded scrollback (like git show)"},
 		{"/export-history", "save a session's recorded scrollback to a file: as plain text or with its colors, " +
 			"in a directory picked, under a name that can be changed"},
 		{"/detach-session", "detach back to the menu; the session keeps running (shown inside a session)"},

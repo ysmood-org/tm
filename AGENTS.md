@@ -39,8 +39,9 @@ truncate; wrap. A box has no sides, only the rules above, between and below its 
 the one upright in the list is the dim `|` before each line a row wraps to (`moreGlyph`): it
 tells such a line from the next row. Anything whose length grows with its content or could outgrow a short terminal
 — `/help`, `/status`, `/inspect-namespace`, `/history` — is paged instead: the menu quits with the rendered text as
-its result (`tui.ActionPage`) and `app` shows it in `less` (`page` in `pkg/app/menu.go`), then
-reopens the menu. Cover such a page with a test on a short terminal (set `e.rows` before
+its result (`tui.ActionPage`) and `app` shows it in tm's own pager (`page` in `pkg/app/menu.go`,
+`tui.ShowPages` in `pkg/tui/pager.go`), then
+reopens the menu. tm runs no `less`: many systems have none. Cover such a page with a test on a short terminal (set `e.rows` before
 `e.start()`).
 
 A list to pick several rows from is the same picker with `setMulti` (`pkg/tui/picker.go`): it

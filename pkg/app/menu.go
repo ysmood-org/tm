@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,7 +13,6 @@ import (
 	"github.com/ysmood-org/tm/pkg/attach"
 	"github.com/ysmood-org/tm/pkg/client"
 	"github.com/ysmood-org/tm/pkg/config"
-	"github.com/ysmood-org/tm/pkg/launch"
 	"github.com/ysmood-org/tm/pkg/proc"
 	"github.com/ysmood-org/tm/pkg/proto"
 	"github.com/ysmood-org/tm/pkg/store"
@@ -270,34 +268,28 @@ func menuAction(
 func borrowTerminal(
 	api client.API, keys *keyHold, res tui.Result, cur menuState, over string,
 ) (next menuState, handled bool) {
-	var run func()
-
 	switch res.Action {
 	case tui.ActionHistory:
-		// /history pages a session's log in less.
-		run = func() { cur.status = viewSessionHistory(api, res.NS, res.ID) }
+		// /history pages a session's log.
+		cur.status = viewSessionHistory(api, res.NS, res.ID)
 	case tui.ActionPage:
 		// /help, /status and the inspections page what they show the same way.
-		run = func() {
-			if err := page(strings.NewReader(res.Page)); err != nil {
-				cur.status = "failed to open the pager: " + err.Error()
-			}
+		if err := page(strings.NewReader(res.Page)); err != nil {
+			cur.status = "failed to open the pager: " + err.Error()
 		}
 	case tui.ActionCopy:
 		// /copy copies with the menu out of the way; what came of it stays in
 		// the scrollback.
-		run = func() { copyItem(api, res.Copy, over) }
+		keys.lend(func() { copyItem(api, res.Copy, over) })
 	case tui.ActionExport:
 		// /export-history writes its file the same way.
-		run = func() { exportHistory(api, res.Export, over) }
+		keys.lend(func() { exportHistory(api, res.Export, over) })
 	case tui.ActionServiceInstall:
 		// /service install asks on the terminal.
-		run = func() { cur.status = installService(over) }
+		keys.lend(func() { cur.status = installService(over) })
 	default:
 		return cur, false
 	}
-
-	keys.lend(run)
 
 	cur.back = res.Back
 
@@ -453,8 +445,8 @@ func killCurrentSession(api client.API, cur menuState) menuState {
 
 // viewSessionHistory pages a session's history (see viewHistory) and returns
 // the status to reopen the menu with — empty on success, the failure otherwise,
-// so a pager that could not start (say, less not on PATH) is reported rather
-// than silently swallowed.
+// so a history that could not be read is reported rather than silently
+// swallowed.
 func viewSessionHistory(api client.API, ns, id string) string {
 	if err := viewHistory(api, ns, id); err != nil {
 		return "failed to view history: " + err.Error()
@@ -499,18 +491,12 @@ func isRemote(api client.API, ns string) bool {
 // the pager opens: a few thousand lines, which a slow link brings in a moment.
 const recentHistory = 256 << 10
 
-// historyPrompt is less's prompt over a remote session's history: on the
-// recent part it says how to reach the rest (":n", the next file), on the
-// whole it says so. In a less prompt "?x" asks whether there is a next file,
-// and ":" and "." are its else and end, so the ":" meant as text is escaped.
-const historyPrompt = `-Ps?xrecent history - \:n for all of it:all history.`
-
 // viewRemoteHistory pages the history of a session on another machine, whose
 // whole log may take a slow link a long while. It fetches the recent end
 // first and opens the pager at its bottom — where the session is now, and what
-// one usually came to read — while the whole history is fetched behind it, as
-// the pager's next file. A history short enough to arrive whole is paged as a
-// local one is.
+// one usually came to read — with the whole history a key away, fetched once
+// it is looked at. A history short enough to arrive whole is paged as a local
+// one is.
 func viewRemoteHistory(api client.API, ns, id string) error {
 	recent, partial, err := api.HistoryTail(ns, id, recentHistory)
 	if err != nil {
@@ -523,86 +509,24 @@ func viewRemoteHistory(api client.API, ns, id string) error {
 		return page(recent)
 	}
 
-	// The pager needs files to move between. They hold what the session
-	// printed, so they are the user's alone and gone once the pager is.
-	dir, err := os.MkdirTemp("", "tm-history-")
-	if err != nil {
-		return err
-	}
-
-	defer func() { _ = os.RemoveAll(dir) }()
-
-	recentPath, allPath := filepath.Join(dir, "recent"), filepath.Join(dir, "all")
-
-	if err := saveTo(recentPath, recent); err != nil {
-		return err
-	}
-
-	all, err := api.History(ns, id)
-	if err != nil {
-		return pageFiles("+G", recentPath)
-	}
-
-	fetched := make(chan struct{})
-
-	go func() {
-		defer close(fetched)
-
-		_ = saveTo(allPath, all)
-	}()
-
-	// Closing the stream stops the fetch, if the pager is left before it ends.
-	defer func() {
-		_ = all.Close()
-
-		<-fetched
-	}()
-
-	return pageFiles("+G", historyPrompt, recentPath, allPath)
+	return tui.ShowPages(
+		tui.PageText{
+			Label: "recent history", AtEnd: true, Open: func() (io.ReadCloser, error) { return recent, nil },
+		},
+		tui.PageText{
+			Label: "all history", Open: func() (io.ReadCloser, error) { return api.History(ns, id) },
+		},
+	)
 }
 
-// saveTo writes r to a new file at path, readable by the user alone.
-func saveTo(path string, r io.Reader) error {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
-	if err != nil {
-		return err
-	}
-
-	_, err = io.Copy(f, r)
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-
-	return err
-}
-
-// page shows r in less, connected to the terminal, and returns once the user
-// quits the pager. It backs /history, /help and /status, whose text can run
-// longer than the terminal is tall. The text is clean text and color; the -R
-// flag passes the color escapes through so it renders in color rather than as
-// literal escape sequences.
+// page shows r, clean text and color, in tm's pager (see tui.ShowPages) and
+// returns once the user leaves it. It backs /history, /help and /status, whose
+// text can run longer than the terminal is tall.
 //
-// It can only run once the menu (or relay) has released the terminal: less
-// takes it over wholesale, reading keys from the terminal itself since its input
-// is r.
+// It can only run once the menu (or relay) has released the terminal, which the
+// pager takes over wholesale.
 func page(r io.Reader) error {
-	cmd := launch.Command("less", []string{"-R"}, nil)
-	cmd.Stdin = r
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-
-	return cmd.Run()
-}
-
-// pageFiles is page for files, with the options and files in args: less reads
-// them itself, and moves between them.
-func pageFiles(args ...string) error {
-	cmd := launch.Command("less", append([]string{"-R"}, args...), nil)
-	cmd.Stdin = os.Stdin
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-
-	return cmd.Run()
+	return tui.ShowPages(tui.PageText{Open: func() (io.ReadCloser, error) { return io.NopCloser(r), nil }})
 }
 
 // announceAttach writes the terminal reset and status notice for moving the relay

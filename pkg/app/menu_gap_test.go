@@ -6,6 +6,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/ysmood-org/tm/pkg/config"
 )
 
 // freezeServer stops the server's process where it is, so that what tm asks it
@@ -74,7 +76,6 @@ func TestTypeBeforeMenuIsUp(t *testing.T) {
 // Ctrl-\ in the pager is not the terminal's quit key either.
 func TestMenuKeyInPager(t *testing.T) {
 	e := setupTM(t)
-	e.env = append(e.env, pagerEnv)
 	e.rows = 20 // the help's list of commands, which the menu has too, is below
 
 	tm := e.start()
@@ -92,6 +93,50 @@ func TestMenuKeyInPager(t *testing.T) {
 	tm.mustFrom(mark, renameRow)
 
 	tm.write(keyEsc)
+	tm.waitExit()
+}
+
+// Ctrl-\ while an export runs, which leaves the terminal its own keys so that
+// Ctrl-C stops it, doesn't end tm there: the export is done, and then the key is
+// the menu's, which it leaves.
+func TestMenuKeyWhileExporting(t *testing.T) {
+	a, b, addr := sharedPair(t)
+	connect(a, b, addr)
+
+	b.env = append(b.env, config.EnvNamespace+"="+a.ns)
+
+	tm := b.start()
+	tm.must("aaa")
+
+	mark := tm.mark()
+	tm.write("/export" + keyEnter)
+	tm.mustFrom(mark, "history of:")
+
+	mark = tm.mark()
+	tm.write(keyEnter) // the session
+	tm.mustFrom(mark, "as:")
+
+	mark = tm.mark()
+	tm.write(keyEnter) // plain text
+	tm.mustFrom(mark, "to:")
+
+	tm.send(b.shortDir() + "/")
+
+	mark = tm.mark()
+	tm.write(keyEnter)
+	tm.mustFrom(mark, "File name:")
+
+	// The machine the history is on doesn't answer for a while.
+	thaw := a.freezeServer()
+
+	mark = tm.mark()
+	tm.write(keyEnter)
+	tm.mustFrom(mark, "tm exporting history of")
+	tm.send(keyMenu)
+	thaw()
+
+	tm.mustFromRemote(mark, "tm exported history of")
+	tm.mustFrom(mark, exitedMsg)
 	tm.waitExit()
 }
 

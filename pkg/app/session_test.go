@@ -159,10 +159,6 @@ func TestHistoryShowsScreen(t *testing.T) {
 	e.Desc("the marker must still be on screen, not in the log").
 		False(strings.Contains(string(log), "ON-SCREEN-2"))
 
-	// less refuses to page on a terminal it can't identify (it stops to warn
-	// first), and the test environment may have no TERM; a user's terminal has one.
-	e.env = append(e.env, "TERM=xterm-256color")
-
 	tm := e.start()
 	tm.must(renameRow) // the menu is up with its command list
 
@@ -171,7 +167,7 @@ func TestHistoryShowsScreen(t *testing.T) {
 	tm.mustFrom(chooser, "hst")
 
 	pager := tm.mark()
-	tm.write(keyEnter) // pick the session -> less opens on its history
+	tm.write(keyEnter) // pick the session -> the pager opens on its history
 	tm.mustFrom(pager, "ON-SCREEN-2")
 
 	tm.quitPage("Show history of: ") // back to the list of sessions, then to the menu
