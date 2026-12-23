@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -474,8 +473,7 @@ func TestForwardPortSession(t *testing.T) {
 	b.Len(st.Rows, 2) // the other machine's session, and this one
 
 	// Its processes die without a word, and the server starts it again.
-	b.E(syscall.Kill(got.PID, syscall.SIGKILL))
-	b.E(syscall.Kill(got.ShellPID, syscall.SIGKILL))
+	b.crash(got.PID, got.ShellPID)
 
 	b.True(b.logged(ns.ID, sess.ID, "[tm restarted this session]"))
 	b.True(gone(func() bool {

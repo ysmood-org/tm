@@ -17,6 +17,7 @@ package app_test
 //     process-global and forbids parallel tests outright.
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -868,6 +869,16 @@ func (e *tmEnv) recordGone(id string) bool {
 
 		return err != nil
 	})
+}
+
+// crash kills a session's worker and shell, neither with a word. The shell may
+// be gone before its turn comes: its terminal hangs up as the worker dies.
+func (e *tmEnv) crash(worker, shell int) {
+	e.E(syscall.Kill(worker, syscall.SIGKILL))
+
+	if err := syscall.Kill(shell, syscall.SIGKILL); !errors.Is(err, syscall.ESRCH) {
+		e.E(err)
+	}
 }
 
 // pidGone reports whether pid stops existing in time.

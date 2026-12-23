@@ -10,7 +10,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 )
 
@@ -47,8 +46,7 @@ func TestRebootRestartsSession(t *testing.T) {
 	stop := exec.Command(e.bin, "server", "stop")
 	stop.Env = e.env
 	e.E(stop.Run())
-	e.E(syscall.Kill(sess.PID, syscall.SIGKILL))
-	e.E(syscall.Kill(sess.ShellPID, syscall.SIGKILL))
+	e.crash(sess.PID, sess.ShellPID)
 	e.True(pidGone(sess.PID))
 
 	tm = e.start()
