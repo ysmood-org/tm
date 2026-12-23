@@ -147,3 +147,50 @@ func TestClearAttachedSession(t *testing.T) {
 	tm.detach()
 	tm.waitExit()
 }
+
+// A tm run in a session whose namespace was dropped works where the session is
+// now, in the default namespace, though the shell still has the id of the one it
+// was started in: it makes no namespace called that. One renamed is still it.
+func TestCommandsInDroppedNamespace(t *testing.T) {
+	e := setupTM(t)
+	c := e.client()
+	work := e.namespace(nsWork)
+	e.spawn(sessB)
+
+	_, err := c.CreateSession(proto.CreateSession{ID: sessA, NS: work, Name: sessA, Shell: testShell})
+	e.E(err)
+
+	inside := func(args string) string {
+		e.Helper()
+
+		return e.tmRun(cliSession, cliSend, sessA, cliEnter, e.bin+" "+args, cliDone)
+	}
+
+	e.tmRun(cliNamespace, "rename", nsWork, "job")
+	e.Has(strings.Fields(inside("session list")), "job")
+
+	e.tmRun(cliNamespace, "drop", "job")
+
+	out := inside("session list")
+	e.Has(out, sessA)
+	e.Has(out, sessB)
+	inside("session new --name made-inside")
+	inside("status")
+
+	sessions, err := c.Sessions(e.ns)
+	e.E(err)
+	e.Len(sessions, 3)
+
+	// The menu, too, and it switches the terminal to a session there.
+	tm := e.attachRelay(sessA)
+	mark := tm.innerTM()
+	tm.mustFrom(mark, sessionHint+" "+sessA)
+	tm.switchTo(sessB)
+	tm.quiet()
+	tm.detach()
+	tm.waitExit()
+
+	list, err := c.Namespaces()
+	e.E(err)
+	e.Len(list, 1)
+}

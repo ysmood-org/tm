@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"uuid"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/term"
@@ -892,6 +893,10 @@ func useRecent(key string) {
 // name or a prefix of its id ("*" for every session); a name no namespace has
 // yet makes that namespace, so `TM_NAMESPACE=work tm` starts in work whether or
 // not it exists, and a value matching several namespaces is an error naming them.
+//
+// A whole id is no name to make a namespace of: it is what the shell of a
+// session has for the namespace it was started in, which was dropped since. Its
+// sessions moved to the default one, which is where tm opens then.
 func resolveNamespace(api client.API, val string) (string, error) {
 	val = strings.TrimSpace(val)
 	if val == "" {
@@ -913,6 +918,10 @@ func resolveNamespace(api client.API, val string) (string, error) {
 	}
 
 	if !found {
+		if _, err := uuid.Parse(val); err == nil {
+			return "", nil
+		}
+
 		if ns, err = api.CreateNamespace(val); err != nil {
 			return "", err
 		}

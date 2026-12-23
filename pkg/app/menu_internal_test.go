@@ -90,6 +90,21 @@ func TestResolveNamespace(t *testing.T) {
 	ns, err := st.GetNamespace(id)
 	g.E(err)
 	g.Eq(ns.Name, "fresh")
+
+	// The id of a namespace that is gone, which the shells of its sessions still
+	// have, opens the default one, and makes none called that.
+	g.E(st.DeleteNamespace(id))
+
+	before, err := st.ListNamespaces()
+	g.E(err)
+
+	id, err = resolveNamespace(api, id)
+	g.E(err)
+	g.Eq(id, "")
+
+	after, err := st.ListNamespaces()
+	g.E(err)
+	g.Eq(after, before)
 }
 
 // inProcess runs a server over st in this process and connects a client to it.

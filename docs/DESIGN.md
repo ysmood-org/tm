@@ -388,8 +388,10 @@ A namespace groups sessions; the menu shows only the current namespace's session
   does, and picking one in `*` — leaves the menu, and the one `Ctrl-\` opens over that session, in
   the namespace it was in. `TM_NAMESPACE` overrides that, and new sessions land in it.
   It takes a name or the first few characters of an id — `TM_NAMESPACE=work tm` starts in `work`,
-  creating it if there is none; a value that matches more than one namespace is refused with the
-  candidates listed.
+  creating it if there is none; a name goes before the start of an id, and a value that matches more
+  than one namespace is refused with the candidates listed. A session's shell has it set to the id
+  of the session's namespace: once that namespace is dropped, a `tm` run there opens in the default
+  one, where the session is now.
 - Each namespace has a name, which you can change, and a fixed id (a UUID) that its sessions refer
   to it by, so renaming never moves them. Names are unique among your namespaces; should two on
   screen ever share one (yours and a connected one, say), each is shown with the start of its id,
