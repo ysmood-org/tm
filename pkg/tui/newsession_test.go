@@ -3,6 +3,7 @@ package tui
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -206,6 +207,7 @@ func TestNewSessionNameSelected(t *testing.T) {
 // a file there.
 const (
 	farHome  = "/home/far"
+	farCode  = "~/code" // in farHome, as it is shown
 	farSrv   = "/srv"
 	farData  = "/srv/data"
 	farJobs  = "/srv/jobs"
@@ -325,13 +327,61 @@ func TestNewSessionDirRemote(t *testing.T) {
 	// "~" is the other machine's home directory, there and in what is shown.
 	m.pick.setQuery("")
 	m = typeFar(m, "~/")
-	g.Eq(rows(m), []string{"~", "~/code"})
+	g.Eq(rows(m), []string{"~", farCode})
 
 	m = sendFar(m, tea.KeyPressMsg{Code: tea.KeyDown})
 	g.Eq(m.pick.input.Value(), "~/code/")
 
 	send(send(m, keyEnterMsg), keyEnterMsg)
 	g.Eq((*created)[0].Cwd, farHome+"/code")
+}
+
+// A session on another machine shows its directory from "~" when it is in the
+// home directory there, in every list, whatever the home is here: the main
+// menu, the choosers, the "*" view, and the directory picker before the
+// machine was asked for anything. One that isn't, or that an older tm lists
+// without saying, is shown whole.
+func TestRemoteSessionDirFromHome(t *testing.T) {
+	g := got.T(t)
+
+	const here = "/home/here"
+
+	st := newStore(g, t)
+	g.E(st.SaveNamespace(store.Namespace{ID: nsFar, Name: nsFar, Remote: &store.Remote{Host: devbox}}))
+
+	for id, s := range map[string]store.Session{
+		"in": {Cwd: farHome + "/code", Home: farHome}, "at": {Cwd: farHome, Home: farHome},
+		"out": {Cwd: farSrv}, "old": {Cwd: here + "/x"},
+	} {
+		s.ID, s.Name, s.Namespace = id, id, nsFar
+		g.E(st.SaveSession(s))
+	}
+
+	m := New(newAPI(st))
+	m.homes = []string{here}
+	m = send(m, tea.WindowSizeMsg{Width: 200, Height: 40})
+
+	descs := func(m Model) map[string]string {
+		out := map[string]string{}
+
+		for _, it := range m.pick.all {
+			if !it.isCmd {
+				out[it.text] = it.desc
+			}
+		}
+
+		return out
+	}
+	want := map[string]string{"in": farCode, "at": "~", "out": farSrv, "old": here + "/x"}
+
+	far := m.WithNamespace(nsFar)
+	g.Eq(descs(far), want)
+	g.Eq(descs(m.WithNamespace(proto.AllNamespaces)), want)
+	g.Eq(descs(send(typeStr(far, "/kill-session"), keyEnterMsg)), want)
+
+	listed := rows(send(far, ctrlKey('t')))
+	slices.Sort(listed)
+	g.Eq(listed, []string{here + "/x", farSrv, "~", farCode})
 }
 
 // A machine that can't say what a directory holds — an older tm, a directory
@@ -344,7 +394,7 @@ func TestNewSessionDirRemoteUnknown(t *testing.T) {
 	g.Eq(rows(m), []string{farSite})
 
 	// A "~" only that machine could make sense of.
-	m = typeFar(m, "~/code")
+	m = typeFar(m, farCode)
 	g.Len(rows(m), 0)
 
 	m.pick.setQuery("")

@@ -78,6 +78,26 @@ func TestExpand(t *testing.T) {
 	}
 }
 
+// A path in a home directory is shown from "~", whichever form of the home it
+// has and whatever separates it; any other is shown whole.
+func TestShort(t *testing.T) {
+	g := got.T(t)
+
+	homes := []string{"", "/home/u", "/data/u", `C:\Users\u`}
+
+	for path, want := range map[string]string{
+		"/home/u": "~", "/home/u/a/b": "~/a/b", "/data/u/a": "~/a", `C:\Users\u\a`: "~/a",
+		"/home/u2/a": "/home/u2/a", "/srv": "/srv", "": "",
+	} {
+		g.Desc("%s", path).Eq(dirs.Short(path, homes, `/\`), want)
+	}
+
+	home, err := os.UserHomeDir()
+	g.E(err)
+	g.Eq(dirs.Homes()[0], home)
+	g.Eq(dirs.HomeOf(filepath.Join(home, "a"), dirs.Homes(), string(filepath.Separator)), home)
+}
+
 // A directory's key among the rows used recently names it, and nothing else
 // does.
 func TestRecentKey(t *testing.T) {

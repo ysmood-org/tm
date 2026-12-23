@@ -11,7 +11,6 @@
 package tui
 
 import (
-	"os"
 	"path/filepath"
 	"runtime/debug"
 	"slices"
@@ -173,7 +172,7 @@ type paletteCmd struct {
 // also carry a direct shortcut (see cmdForKey), shown dimmed beside the label.
 var palette = []paletteCmd{
 	{cmdNewSession, "/new-session", "ctrl+t", "Ctrl-T", "start a new session"},
-	{cmdRenameSession, "/rename-session", "ctrl+r", "Ctrl-R", "rename a session"},
+	{cmdRenameSession, "/rename-session", "", "", "rename a session"},
 	{cmdKillSession, "/kill-session", "", "", "end a session and delete it"},
 	{cmdHistory, "/history", "", "", "page a session's scrollback in less"},
 	{cmdExportHistory, "/export-history", "", "", "save a session's scrollback to a file"},
@@ -183,8 +182,8 @@ var palette = []paletteCmd{
 	{cmdUseNamespace, "/use-namespace", "ctrl+g", "Ctrl-G", "switch to a namespace, or create one"},
 	{cmdDropNamespace, "/drop-namespace", "", "", "delete a namespace"},
 	{cmdRenameNamespace, "/rename-namespace", "", "", "rename a namespace"},
-	{cmdInspectNamespace, "/inspect-namespace", "", "", "how a namespace is doing: its machine, sharing and sessions"},
-	{cmdInspectSession, "/inspect-session", "", "", "how a session is doing: its state, directory and disk use"},
+	{cmdInspectNamespace, "/inspect-namespace", "", "", "how a namespace is doing"},
+	{cmdInspectSession, "/inspect-session", "", "", "how a session is doing"},
 	{cmdShareNamespace, "/share-namespace", "", "", "share this namespace with another machine"},
 	{cmdConnect, "/connect", "", "", "add a namespace another machine shared"},
 	{cmdPassNamespaces, "/pass-namespaces", "", "", "have a machine connect namespaces another has"},
@@ -374,6 +373,10 @@ type Model struct {
 
 	pendingNS string // the namespace of the session awaiting a new name
 	pendingID string // session (or namespace) awaiting a new name
+	// renameDirect is set while the session awaiting a new name was picked on
+	// the main menu, with Ctrl-R, rather than from /rename-session's chooser:
+	// it is where esc goes back to (see inputBack).
+	renameDirect bool
 	// newDir is the directory picked for the session being made, which its
 	// name prompt shows and the session starts in (see showNewSessionDir).
 	// nameSelected is set while the name it proposes is selected whole (see
@@ -414,11 +417,10 @@ type Model struct {
 	// change.
 	pendingName string
 
-	// home is the user's home directory, shown as "~" at the head of the session
-	// directories in the lists (see sessionDir); "" when it cannot be found.
-	// realHome is the same directory with any symlinks resolved, the form a
-	// session's live directory comes in; "" when it is home itself.
-	home, realHome string
+	// homes is the user's home directory on this machine, shown as "~" at the
+	// head of the directories in the lists (see sessionDir), in each form it
+	// has (see dirs.Homes).
+	homes []string
 
 	// width is the terminal width, used to size the boxes and the picker
 	// content inside them (see setWidth, box).
@@ -502,7 +504,7 @@ func New(api client.API) Model {
 	}
 
 	m.ns = m.defaultNamespace()
-	m.home, m.realHome = homeDirs()
+	m.homes = dirs.Homes()
 	m.setWidth(80) // a sane default until the first WindowSizeMsg
 	m.showMenu()
 
@@ -760,17 +762,24 @@ func (m *Model) menuItems() []pickerItem {
 // sessionRow is how a session reads as a list row: its label among the listed
 // sessions (see client.SessionNames), carrying its namespace in the "*" (all
 // sessions) view where names from different namespaces sit side by side — one
-// on another machine after its mark, as in the header (see remoteMark).
+// on another machine after its mark, as in the header (see remoteMark). A query
+// finds it by its directory too, and in that view by its namespace and the host
+// that one is on.
 func (m *Model) sessionRow(s proto.Session, names map[string]string) pickerItem {
-	name := names[s.ID]
-	it := pickerItem{label: name, text: name, desc: m.sessionDir(s), descArrow: s.Forward != nil, key: sessionKey(s.ID)}
+	name, dir := names[s.ID], m.sessionDir(s)
+	it := pickerItem{
+		label: name, text: name, also: []string{dir}, desc: dir, descArrow: s.Forward != nil, key: sessionKey(s.ID),
+	}
 
 	if m.ns != proto.AllNamespaces {
 		return it
 	}
 
 	ns := m.nsLabel(s.Namespace)
+	it.also = append(it.also, ns)
+
 	if n, ok := m.nsByID(s.Namespace); ok && n.IsRemote() {
+		it.also = append(it.also, hostOf(n)...)
 		it.mark, it.markAt = markOf(n), len(name+"  (")
 		ns = it.mark.glyph() + " " + ns
 	}
@@ -854,25 +863,10 @@ func (m *Model) nsLabel(id string) string {
 	return id
 }
 
-// homeDirs is the user's home directory and, when resolving its symlinks gives
-// another path, that path (see Model.realHome).
-func homeDirs() (home, realHome string) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", ""
-	}
-
-	realHome, err = filepath.EvalSymlinks(home)
-	if err != nil || realHome == home {
-		return home, ""
-	}
-
-	return home, realHome
-}
-
 // sessionDir is the directory a session's row shows after its name: where its
 // shell is working now (see proto.Session.Cwd), with the home directory
-// abbreviated to "~".
+// abbreviated to "~": that of the session's own machine, which says which it
+// is. An older tm there doesn't, and the path is shown whole.
 func (m *Model) sessionDir(s proto.Session) string {
 	// One that forwards a port has no directory to speak of: what it forwards
 	// is what tells it from the others.
@@ -880,21 +874,11 @@ func (m *Model) sessionDir(s proto.Session) string {
 		return forward.Describe(*s.Forward, m.nsLabel(s.Namespace))
 	}
 
-	for _, home := range []string{m.home, m.realHome} {
-		if home == "" {
-			continue
-		}
-
-		if s.Cwd == home {
-			return "~"
-		}
-
-		if rest, ok := strings.CutPrefix(s.Cwd, home+string(filepath.Separator)); ok {
-			return filepath.Join("~", rest)
-		}
+	if m.remoteNS(s.Namespace) != "" {
+		return dirs.Short(s.Cwd, []string{s.Home}, anySep)
 	}
 
-	return s.Cwd
+	return dirs.Short(s.Cwd, m.homes, string(filepath.Separator))
 }
 
 // showMenu returns to the main command/session list.
@@ -1030,7 +1014,7 @@ func (m *Model) showNamespaces(p pickPurpose) {
 
 		label := m.nsLabel(n.ID)
 		item := pickerItem{
-			label: label, key: nsKey(n.ID), payload: nsPayload{id: n.ID, label: label},
+			label: label, also: hostOf(n), key: nsKey(n.ID), payload: nsPayload{id: n.ID, label: label},
 			hint: nsHint(n), mark: markOf(n), markAt: -1,
 		}
 
@@ -1396,6 +1380,8 @@ const (
 	keyEsc   = "esc"
 	keyEnter = "enter"
 	keyCtrlD = "ctrl+d"
+	keyCtrlI = "ctrl+i"
+	keyCtrlR = "ctrl+r"
 	keyCtrlV = "ctrl+v"
 	keyTab   = "tab"
 )
@@ -1415,6 +1401,10 @@ func (m Model) updatePick(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 
 			return m.selectMenu(menuPayload{isCmd: true, cmdID: id})
+		}
+
+		if next, cmd, ok := m.highlightedKey(msg); ok {
+			return next, cmd
 		}
 	}
 
@@ -1443,6 +1433,52 @@ func (m Model) updatePick(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 
 	return m, cmd
+}
+
+// highlightedKey handles the keys that act on the session the cursor is on, on
+// the main menu, reporting whether msg is one: Ctrl-R asks for its new name and
+// Ctrl-I pages how it is doing, as picking it from the chooser of
+// /rename-session or /inspect-session does. On a command they do nothing. Most
+// terminals send Ctrl-I as Tab, which does nothing else on the main menu, so
+// Tab is taken as it.
+func (m Model) highlightedKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
+	key := msg.String()
+	if key != keyCtrlR && key != keyCtrlI && key != keyTab {
+		return m, nil, false
+	}
+
+	it, ok := m.pick.selected()
+	if !ok {
+		return m, nil, true
+	}
+
+	row, ok := it.payload.(menuPayload)
+	if !ok || row.isCmd {
+		return m, nil, true
+	}
+
+	m.use(it.key)
+
+	s := row.sess
+	p := sessPayload{ns: s.Namespace, id: s.ID, name: s.Name, label: m.sessionName(s.Namespace, s.ID, s.Name)}
+
+	if key == keyCtrlR {
+		m.askSessionName(p)
+		m.renameDirect = true
+
+		return m, nil, true
+	}
+
+	next, cmd := m.inspectSession(p)
+
+	return next, cmd, true
+}
+
+// askSessionName asks for the new name of session p, the one it has filled in.
+func (m *Model) askSessionName(p sessPayload) {
+	m.pendingNS, m.pendingID, m.pendingName = p.ns, p.id, p.label
+	m.renameDirect = false
+	m.enterInput(inputRenameSession, "Rename session to:", p.name)
 }
 
 func (m Model) selectPicked(it pickerItem) (tea.Model, tea.Cmd) {
@@ -1514,8 +1550,7 @@ func (m Model) selectStep(payload any) (tea.Model, tea.Cmd) {
 func (m Model) selectSession(p sessPayload) (tea.Model, tea.Cmd) {
 	switch m.pickFor {
 	case pickRenameSession:
-		m.pendingNS, m.pendingID, m.pendingName = p.ns, p.id, p.label
-		m.enterInput(inputRenameSession, "Rename session to:", p.name)
+		m.askSessionName(p)
 	case pickKillSession:
 		return m.killSession(p)
 	case pickClearHistory:
@@ -1926,7 +1961,7 @@ func (m *Model) inputBack() {
 		m.showForwardTargets()
 	case inputRenameSession:
 		// The sessions may all have ended since one was picked.
-		if !m.showSessions(pickRenameSession) {
+		if m.renameDirect || !m.showSessions(pickRenameSession) {
 			m.showMenu()
 		}
 	case inputRenameNamespace:
@@ -2467,7 +2502,7 @@ func (m Model) viewHelp() string {
 	section("Keys", [][2]string{
 		{"up/down", "move the cursor (also Ctrl-P/N or Ctrl-K/J)"},
 		{"Ctrl-H/L", "to the top or bottom of the page; again for the page before or after (also PgUp/PgDn)"},
-		{"type", "fuzzy-filter the list"},
+		{"type", "fuzzy-filter the list, by name, a session's directory or a namespace's host"},
 		{"/", "as the first letter: list only the commands"},
 		{"enter", "select the highlighted row"},
 		{"esc", "go back a step; from the main menu: resume the session, or leave tm"},
@@ -2477,7 +2512,8 @@ func (m Model) viewHelp() string {
 		{"tab", "picking a directory (a new session's, a copy's): fill it in; again, or /, to enter it"},
 		{"down/up", "picking a directory: to the next or previous one, filled in " +
 			"(also Ctrl-N/P, Ctrl-J/K)"},
-		{"Ctrl-R", "rename session (from the main menu): pick it, then type its new name"},
+		{"Ctrl-R", "rename the highlighted session (from the main menu)"},
+		{"Ctrl-I", "inspect the highlighted session (from the main menu; also tab)"},
 		{"Ctrl-G", "use namespace (from the main menu)"},
 		{"Ctrl-D", "like esc when the filter is empty (EOF)"},
 		{"Ctrl-V", "paste the clipboard; the terminal's own paste works too"},

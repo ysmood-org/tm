@@ -68,6 +68,56 @@ func IsDir(path string) bool {
 	return err == nil && info.IsDir()
 }
 
+// Homes is the user's home directory and, when resolving its symlinks gives
+// another path, that path: the form a shell's live directory comes in. It is
+// empty when there is no telling.
+func Homes() []string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return nil
+	}
+
+	realHome, err := filepath.EvalSymlinks(home)
+	if err != nil || realHome == home {
+		return []string{home}
+	}
+
+	return []string{home, realHome}
+}
+
+// HomeOf is which of homes path is, or is in, or "" for none of them. A path
+// goes on from its home with any character of seps: a path of another machine
+// may be separated otherwise than this one's.
+func HomeOf(path string, homes []string, seps string) string {
+	for _, home := range homes {
+		if home == "" {
+			continue
+		}
+
+		rest, ok := strings.CutPrefix(path, home)
+		if ok && (rest == "" || strings.ContainsRune(seps, rune(rest[0]))) {
+			return home
+		}
+	}
+
+	return ""
+}
+
+// Short is path with the one of homes it is in shown as "~", or path as it is
+// when it is in none (see HomeOf).
+func Short(path string, homes []string, seps string) string {
+	home := HomeOf(path, homes, seps)
+
+	switch {
+	case home == "":
+		return path
+	case path == home:
+		return "~"
+	}
+
+	return "~/" + filepath.ToSlash(path[len(home)+1:])
+}
+
 // Expand turns a path as typed into an absolute one: "~" is the home
 // directory. A relative path is refused: there is nothing it could start
 // from on a machine the user isn't at.

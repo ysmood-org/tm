@@ -22,6 +22,9 @@ import (
 type pickerItem struct {
 	label string
 	text  string
+	// also is what else a query finds the row by, after the rows whose text it
+	// matches: a session's directory, the host a namespace is on.
+	also  []string
 	isCmd bool
 	hint  string
 	desc  string

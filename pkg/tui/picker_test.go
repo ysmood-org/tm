@@ -120,7 +120,7 @@ func TestPickerSessionDir(t *testing.T) {
 	}
 
 	m := New(newAPI(st))
-	m.home, m.realHome = "/home/u", "/data/u"
+	m.homes = []string{"/home/u", "/data/u"}
 	m.showMenu()
 
 	const webDir = "~/repos/webserver"

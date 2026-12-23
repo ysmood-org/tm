@@ -22,7 +22,12 @@ type Session struct {
 	// Cwd is where the session's shell started, as stored. A server's session
 	// listings replace it with where the shell — or the program it runs in the
 	// foreground — is working now, when that can be read (see proc.ForegroundCwd).
-	Cwd       string    `json:"cwd"`
+	Cwd string `json:"cwd"`
+	// Home is the home directory of the user the session runs as, on its own
+	// machine, when Cwd is in it, in the form Cwd has it: with symlinks
+	// resolved or not. A server's session listings set it, so another machine
+	// can show it as "~"; it is never stored.
+	Home      string    `json:"home,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
 	// RestartedAt is when the server last restarted the session after its worker
 	// died without ending it (see server.Core.Reap); zero if it never has.

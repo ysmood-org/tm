@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -138,7 +139,11 @@ func TestRemoteNamespace(t *testing.T) {
 	events := b.c.Events()
 	_, _ = b.c.Namespaces()
 
-	a.E(a.st.SaveSession(store.Session{ID: "w1", Name: "w1", Namespace: work.ID}))
+	home, err := os.UserHomeDir()
+	a.E(err)
+	a.E(a.st.SaveSession(store.Session{
+		ID: "w1", Name: "w1", Namespace: work.ID, Cwd: filepath.Join(home, "code"),
+	}))
 	a.E(a.c.RenameNamespace(work.ID, "job"))
 
 	select {
@@ -181,6 +186,7 @@ func TestRemoteNamespace(t *testing.T) {
 	got, err := b.c.Session(work.ID, "w1")
 	b.E(err)
 	b.Eq(got.Name, "w1")
+	b.Eq(got.Home, home) // its machine says which home its directory is in
 
 	_, err = a.c.RotateNamespace(work.ID)
 	a.E(err)

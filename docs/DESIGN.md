@@ -195,6 +195,11 @@ what the system has:
   command that asks a step at a time that is the step before, opened as the command first opened
   it — `/rename-session`'s name goes back to its sessions, `/copy`'s destination to what is
   copied; from a command's first step it is the main menu.
+- Two keys on the main menu act on the session the cursor is on: Ctrl-R renames it, going straight
+  to the name, with esc from there back to the main menu, and Ctrl-I pages how it is doing. On a
+  command they do nothing. Most terminals send Ctrl-I as Tab, so Tab does the same there. The
+  session the menu is open over isn't listed, so `/rename-session` and `/inspect-session` are what
+  act on that one.
 - `tm` run inside a session opens its menu inline there, framed in that session. While it runs,
   `Ctrl-\` is its: the key goes to the innermost tm, so it closes that menu rather than opening the
   outer one.
@@ -207,6 +212,10 @@ what the system has:
   doesn't count as a use. Rows an Enter out of habit would regret are never remembered, so they
   never come first: `/exit`, `/detach-session`, `/stop-server`, rotating or no longer sharing an
   address, and uninstalling the service.
+- What is typed is matched with a row's name first; after those come the rows it matches by
+  something else: a session's directory, as its row shows it, and the hostname of the machine a
+  namespace is on, though its row doesn't show it. In the `*` view a session is found by its
+  namespace's name and host too.
 - A list that selects several rows rather than one draws each after a box, `[x]` or `[ ]`. Space
   selects or deselects the row the cursor is on, instead of going into the filter; typing filters
   as in any list, and Enter takes everything selected, whichever row the cursor is on. Tab turns
@@ -258,7 +267,9 @@ what the system has:
   keep it to edit. `Esc` goes back to the directory. Renaming only changes the label, the session keeps running.
 - A session's row in the menu shows where it is working now, as tmux's pane path does: the
   directory of the program in its foreground (the shell at its prompt), read from the OS each time
-  the list is drawn. Where that can't be read (Windows), it shows where the session started.
+  the list is drawn. Where that can't be read (Windows), it shows where the session started. A
+  directory in the user's home is shown from `~`, on another machine too: the home there, which
+  its server says with each session. An older tm there doesn't say, and the path is shown whole.
 - Renaming refuses a name another session of the namespace holds. Should two still share one — a
   name typed for a new session, or the sessions a dropped namespace moved in — each is shown with
   the start of its id, e.g. `api (3f2a)`, in the menu, `/status` and the notices; typing that picks

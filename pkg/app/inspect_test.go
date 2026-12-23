@@ -114,6 +114,33 @@ func TestNamespaceInspectCommand(t *testing.T) {
 	b.Has(said, `no namespace "nothing"`)
 }
 
+// On the main menu Ctrl-R renames the session the cursor is on, and Ctrl-I, the
+// byte of Tab, pages how it is doing.
+func TestHighlightedSessionKeys(t *testing.T) {
+	e := setupTM(t)
+	e.env = append(e.env, pagerEnv)
+	e.spawn("aaa")
+
+	tm := e.start()
+	tm.must(renameRow)
+
+	mark := tm.mark()
+	tm.write("\x12")
+	tm.mustFrom(mark, renameTo)
+
+	tm.write("-zzz" + keyEnter)
+	tm.mustFrom(mark, "aaa -> aaa-zzz")
+
+	mark = tm.mark()
+	tm.write("\t")
+	tm.mustFrom(mark, "tm - session")
+	tm.mustFrom(mark, "disk usage")
+
+	mark = tm.mark()
+	tm.write("q")
+	tm.mustFrom(mark, renameRow)
+}
+
 // /inspect-session pages how a session is doing, on a terminal shorter than
 // the page too. Quitting less returns to the menu.
 func TestInspectSessionPage(t *testing.T) {

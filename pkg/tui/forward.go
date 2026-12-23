@@ -60,7 +60,7 @@ func (m *Model) showForwardWays() {
 			}
 
 			items = append(items, pickerItem{
-				label: label, labelArrow: true, desc: desc, brief: true,
+				label: label, also: hostOf(n), labelArrow: true, desc: desc, brief: true,
 				hint: nsHint(n), mark: markOf(n), markAt: -1,
 				payload: forwardWay{ns: n.ID, remote: remote},
 			})

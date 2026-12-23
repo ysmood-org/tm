@@ -23,6 +23,10 @@ import (
 // stay on top; with one, only those it matches from the start of a word go
 // first — a fuzzy match can pick its letters from anywhere, and "h" should
 // still find /help ahead of a recently used /share-namespace.
+//
+// What a query matches only by a row's other texts (see pickerItem.also) — a
+// session by its directory, a namespace by its host — comes after everything it
+// matches by name: a path is long enough for a few letters to be in most.
 func rankItems(items []pickerItem, query string) []int {
 	if query == "" {
 		idx := make([]int, len(items))
@@ -58,7 +62,38 @@ func rankItems(items []pickerItem, query string) []int {
 		return cmp.Or(byGroup(items[a], items[b]), byRecent(items[a], items[b]))
 	})
 
-	return append(lifted, rest...)
+	named := slices.Concat(lifted, rest)
+
+	return append(named, rankAlso(items, query, named)...)
+}
+
+// rankAlso returns the indices of the items query matches by one of their other
+// texts (see pickerItem.also), best match first, leaving out those in named.
+func rankAlso(items []pickerItem, query string, named []int) []int {
+	var (
+		texts []string
+		owner []int // the item each of texts is of
+	)
+
+	for i, it := range items {
+		if slices.Contains(named, i) {
+			continue
+		}
+
+		for _, text := range it.also {
+			texts, owner = append(texts, text), append(owner, i)
+		}
+	}
+
+	var out []int
+
+	for _, m := range fuzzy.Find(query, texts) {
+		if i := owner[m.Index]; !slices.Contains(out, i) {
+			out = append(out, i)
+		}
+	}
+
+	return out
 }
 
 // byPinned orders a pinned item first (see pickerItem.pinned).

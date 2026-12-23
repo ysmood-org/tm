@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"slices"
+
 	tea "charm.land/bubbletea/v2"
 	"github.com/ysmood/tm/pkg/client"
 	"github.com/ysmood/tm/pkg/proto"
@@ -45,9 +47,32 @@ type farAnswer struct {
 type farDirs struct {
 	answers map[farAsk]*farAnswer
 	asks    []farAsk
+	// homes is the home directories the sessions of a namespace said they are
+	// in (see learnHomes).
+	homes map[string][]string
 }
 
-func newFarDirs() *farDirs { return &farDirs{answers: map[farAsk]*farAnswer{}} }
+func newFarDirs() *farDirs {
+	return &farDirs{answers: map[farAsk]*farAnswer{}, homes: map[string][]string{}}
+}
+
+// learnHomes keeps which home directory the sessions of ns are in: it is known
+// at once, where the machine is yet to be asked for its own, and in the form
+// their directories have it (see proto.Session.Home).
+func (f *farDirs) learnHomes(ns string, sessions []proto.Session) {
+	for _, s := range sessions {
+		// One that forwards a port runs on this machine.
+		if s.Forward == nil && s.Home != "" && !slices.Contains(f.homes[ns], s.Home) {
+			f.homes[ns] = append(f.homes[ns], s.Home)
+		}
+	}
+}
+
+// homesOf is what is known of the home directory on ns's machine, in each form
+// it has.
+func (f *farDirs) homesOf(ns string) []string {
+	return append(slices.Clone(f.homes[ns]), f.peek(farAsk{ns: ns, known: true}).dirs.Home)
+}
 
 // get is what is known of ask, which is asked — once — when nothing is.
 func (f *farDirs) get(ask farAsk) farAnswer {

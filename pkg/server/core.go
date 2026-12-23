@@ -10,6 +10,7 @@ import (
 	"io"
 	"log"
 	"os"
+	"path/filepath"
 	"strconv"
 	"sync"
 	"time"
@@ -82,8 +83,10 @@ func (c *Core) Sessions(ns string) ([]proto.Session, error) {
 		return nil, err
 	}
 
+	homes := dirs.Homes()
+
 	for i := range list {
-		list[i] = withLiveCwd(list[i])
+		list[i] = withLiveCwd(list[i], homes)
 	}
 
 	return list, nil
@@ -96,7 +99,7 @@ func (c *Core) Session(_, id string) (proto.Session, error) {
 		return s, err
 	}
 
-	return withLiveCwd(s), nil
+	return withLiveCwd(s, dirs.Homes()), nil
 }
 
 // withLiveCwd is s with where its shell is working now in place of where it
@@ -104,11 +107,14 @@ func (c *Core) Session(_, id string) (proto.Session, error) {
 // was. Asked at listing time — a few syscalls a session — rather than tracked,
 // so it is never stale and costs nothing between listings. s keeps the start
 // directory when the live one can't be read: on Windows, or for a session whose
-// worker hasn't recorded its shell yet.
-func withLiveCwd(s proto.Session) proto.Session {
+// worker hasn't recorded its shell yet. homes is the user's home directory (see
+// dirs.Homes), which s says when it works there.
+func withLiveCwd(s proto.Session, homes []string) proto.Session {
 	if dir := proc.ForegroundCwd(s.ShellPID); dir != "" {
 		s.Cwd = dir
 	}
+
+	s.Home = dirs.HomeOf(s.Cwd, homes, string(filepath.Separator))
 
 	return s
 }

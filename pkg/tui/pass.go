@@ -212,7 +212,7 @@ func (m *Model) showPassTo() {
 		}
 
 		items = append(items, pickerItem{
-			label: mc.Label, hint: hint, mark: mark, markAt: -1, payload: i,
+			label: mc.Label, also: []string{mc.Host}, hint: hint, mark: mark, markAt: -1, payload: i,
 		})
 	}
 
@@ -263,7 +263,7 @@ func (m *Model) showPassNamespaces(dest client.ReachMachine) {
 		n := src.NS
 		name := w.labels[n.ID]
 
-		item := pickerItem{label: name, text: name, payload: i, checked: !src.Local && !src.Offline}
+		item := pickerItem{label: name, text: name, also: hostOf(n), payload: i, checked: !src.Local && !src.Offline}
 
 		if src.Local {
 			item.hint = "this machine's, to be shared"

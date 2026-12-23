@@ -29,9 +29,9 @@ Everything else is a command in the menu: type a few letters to fuzzy match it, 
 
 | Command              | What it does                                            |
 | -------------------- | ------------------------------------------------------- |
-| `<session name>`     | attach to a session                                     |
+| `<session name>`     | attach to it (`Ctrl-R` renames, `Ctrl-I` inspects it)   |
 | `/new-session`       | start a new session (`Ctrl-T`)                          |
-| `/rename-session`    | rename a session (`Ctrl-R`)                             |
+| `/rename-session`    | rename a session                                        |
 | `/kill-session`      | end a session and delete it                             |
 | `/history`           | page a session's scrollback                             |
 | `/export-history`    | save a session's scrollback to a file                   |

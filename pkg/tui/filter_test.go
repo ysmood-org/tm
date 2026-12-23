@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/ysmood/got"
+	"github.com/ysmood/tm/pkg/proto"
 	"github.com/ysmood/tm/pkg/store"
 )
 
@@ -97,4 +98,56 @@ func TestFilterMatchesSessions(t *testing.T) {
 	order := rankItems(items, "web")
 	g.Gt(len(order), 0)
 	g.Eq(items[order[0]].label, sessWeb)
+}
+
+// A query finds a row by its other texts too, after every row it matches by
+// name, however loosely, and each row once.
+func TestFilterMatchesAlso(t *testing.T) {
+	g := got.T(t)
+
+	items := []pickerItem{
+		{label: "one", also: []string{"~/repos/shop", "shop-host"}},
+		{label: "s-h-o-p"},
+		{label: "two", also: []string{"~/other"}},
+		{label: "shop", also: []string{"~/shop"}},
+	}
+
+	g.Eq(labels(items, rankItems(items, "shop")), []string{"shop", "s-h-o-p", "one"})
+	g.Len(rankItems(items, "zzz"), 0)
+}
+
+// The menu finds a session by its directory, and a namespace by the hostname
+// of its machine, as it does the sessions there in the "*" view.
+func TestMenuMatchesDirAndHost(t *testing.T) {
+	g := got.T(t)
+
+	const id, farID, host = "a1", "a2", "quux.local"
+
+	st := newStore(g, t)
+	g.E(st.SaveNamespace(store.Namespace{ID: nsFar, Name: nsFar, Remote: &store.Remote{Host: host}}))
+	g.E(st.SaveSession(store.Session{ID: id, Name: id, Namespace: nsDefault, Cwd: "/srv/zebra"}))
+	g.E(st.SaveSession(store.Session{ID: farID, Name: farID, Namespace: nsFar, Cwd: "/opt"}))
+
+	// Copies of a menu share what was typed: each query gets a menu of its own.
+	menu := func() Model { return New(newAPI(st)) }
+	found := func(m Model, query string) []string {
+		items := typeStr(m, query).pick.list.Items()
+		out := make([]string, 0, len(items))
+
+		for _, it := range items {
+			out = append(out, it.(listAdapter).matchText())
+		}
+
+		return out
+	}
+
+	g.Eq(found(menu(), "zebra"), []string{id})
+	g.Eq(send(typeStr(menu(), "zebra"), keyEnterMsg).Result().ID, id)
+
+	g.Eq(found(menu().WithNamespace(proto.AllNamespaces), "quux"), []string{farID})
+	g.True(slices.Contains(found(menu().WithNamespace(proto.AllNamespaces), nsFar), farID))
+
+	m := menu()
+	m.showNamespaces(pickRenameNamespace)
+	g.Eq(found(m, "quux"), []string{nsFar})
 }

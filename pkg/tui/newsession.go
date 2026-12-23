@@ -137,6 +137,11 @@ func (m *Model) openDirPicker(p pickPurpose, prompt string) {
 func (m *Model) dirItems() []pickerItem {
 	l := dirList{m: m, at: map[string]int{}}
 
+	sessions, _ := m.api.Sessions(m.dirSessionsNS())
+	if m.dirNS != "" {
+		m.far.learnHomes(m.dirNS, sessions)
+	}
+
 	def, from := m.defaultDir()
 	l.add(def, from)
 
@@ -148,7 +153,6 @@ func (m *Model) dirItems() []pickerItem {
 		l.add(m.origin.Cwd, "where tm started")
 	}
 
-	sessions, _ := m.api.Sessions(m.dirSessionsNS())
 	names := client.SessionNames(sessions)
 
 	for _, s := range sessions {
@@ -468,10 +472,12 @@ func matching(l proto.DirList, prefix string, files bool) []entry {
 // directory.
 func (m *Model) expandPath(q string) string {
 	switch {
-	case q == "~":
-		return m.home
-	case strings.HasPrefix(q, "~/"):
-		return filepath.Join(m.home, q[2:])
+	case q == "~", strings.HasPrefix(q, "~/"):
+		if len(m.homes) == 0 {
+			return ""
+		}
+
+		return filepath.Join(m.homes[0], q[1:])
 	case filepath.IsAbs(q):
 		return filepath.Clean(q)
 	}
@@ -481,32 +487,19 @@ func (m *Model) expandPath(q string) string {
 	return filepath.Join(def, q)
 }
 
+// anySep is what may separate the path of another machine, whose system isn't
+// known.
+const anySep = `/\`
+
 // shortPath is path with the home directory shown as "~", as the session
 // lists show directories: this machine's, or that of the machine the picker
-// looks at, once it has said which it is.
+// looks at, once it — or a session there — has said which it is.
 func (m *Model) shortPath(path string) string {
-	homes, seps := []string{m.home, m.realHome}, string(filepath.Separator)
 	if m.dirNS != "" {
-		homes, seps = []string{m.far.peek(farAsk{ns: m.dirNS, known: true}).dirs.Home}, `/\`
+		return dirs.Short(path, m.far.homesOf(m.dirNS), anySep)
 	}
 
-	for _, home := range homes {
-		if home == "" {
-			continue
-		}
-
-		if path == home {
-			return "~"
-		}
-
-		for _, sep := range seps {
-			if rest, ok := strings.CutPrefix(path, home+string(sep)); ok {
-				return "~/" + filepath.ToSlash(rest)
-			}
-		}
-	}
-
-	return path
+	return dirs.Short(path, m.homes, string(filepath.Separator))
 }
 
 // here is what this machine is called, where another is named beside it.

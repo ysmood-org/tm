@@ -332,6 +332,16 @@ func nsHint(n proto.Namespace, more ...string) string {
 	return strings.TrimSpace(markOf(n).glyph() + " " + strings.Join(more, ", "))
 }
 
+// hostOf is the hostname of the machine a remote namespace lives on, for a query
+// to find its row by (see pickerItem.also), or none for a local one.
+func hostOf(n proto.Namespace) []string {
+	if n.Remote == nil || n.Remote.Host == "" {
+		return nil
+	}
+
+	return []string{n.Remote.Host}
+}
+
 // nsNote is what the header says after a namespace's name: that a local one is
 // shared, and how it is doing.
 func nsNote(n proto.Namespace) string {
