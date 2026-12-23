@@ -177,11 +177,11 @@ func (wt *wait) over(has bool, quiet time.Duration, now time.Time) bool {
 // in — `echo done` is typed to wait for "done". Inside a full-screen app
 // there is no such line, and the whole screen is matched.
 func (wt *wait) matches(w *Worker, typed bool) bool {
-	text, alt, _ := w.sb.Since(wt.view)
-
-	if typed && !alt {
-		_, text, _ = strings.Cut(text, "\n")
+	if typed {
+		return wt.pattern.MatchString(w.sb.Answer(wt.view))
 	}
+
+	text, _, _ := w.sb.Since(wt.view)
 
 	return wt.pattern.MatchString(text)
 }

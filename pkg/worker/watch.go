@@ -1,6 +1,9 @@
 package worker
 
-import "bytes"
+import (
+	"bytes"
+	"strings"
+)
 
 // This file is how a wait reads what a session printed since it began (see
 // wait.go), as plain text, a logical line a line.
@@ -21,8 +24,11 @@ type watch struct {
 	// there: what was on that row before it is not text printed since.
 	mark int64
 	col  int
-	// resizes is the screen's count of resizes when mark was taken.
-	resizes int
+	// resizes and clears are the screen's counts of them when mark was taken.
+	resizes, clears int
+	// anew reports that the row the wait began on was cleared with nothing on it
+	// kept, so that mark is the first row of what was printed after that.
+	anew bool
 	// gone is the text of the rows from mark down that have left the screen,
 	// and cut that its start was dropped (see watchCap).
 	gone []byte
@@ -56,7 +62,23 @@ func (s *scrollback) Watch() *watch {
 
 // remark has w begin at the top of the screen as it is now.
 func (s *scrollback) remark(w *watch) {
-	w.mark, w.col, w.resizes = s.scr.pushed, 0, s.scr.resizes
+	w.mark, w.col, w.resizes, w.clears = s.scr.pushed, 0, s.scr.resizes, s.scr.clears
+}
+
+// afterClear has w begin at the top of the screen when it was cleared since w
+// was marked, unless the row w began on left it with text on it, which is kept.
+// That row was blank then, below all the text: what is printed after a clear
+// may be above it.
+func (s *scrollback) afterClear(w *watch) {
+	if w.clears == s.scr.clears {
+		return
+	}
+
+	w.clears = s.scr.clears
+
+	if w.mark >= s.scr.cleared {
+		w.mark, w.col, w.anew = s.scr.cleared, 0, true
+	}
 }
 
 // Unwatch ends watch w.
@@ -82,6 +104,8 @@ func (s *scrollback) Unwatch(w *watch) {
 // screen.tap), under the scrollback's lock.
 func (s *scrollback) tapRow(n int64, r *row) {
 	for _, w := range s.watches {
+		s.afterClear(w)
+
 		if n < w.mark {
 			continue
 		}
@@ -119,9 +143,31 @@ func (s *scrollback) Since(w *watch) (text string, alt, cut bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	return s.since(w)
+}
+
+// Answer is what the session printed since watch w began less the line w began
+// on, which what was typed then is echoed on. Inside a full-screen app there is
+// no such line, nor is there after the screen was cleared with nothing on it.
+func (s *scrollback) Answer(w *watch) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	text, alt, _ := s.since(w)
+	if !alt && !w.anew {
+		_, text, _ = strings.Cut(text, "\n")
+	}
+
+	return text
+}
+
+// since is Since, with the scrollback's lock held.
+func (s *scrollback) since(w *watch) (text string, alt, cut bool) {
 	if w.resizes != s.scr.resizes {
 		s.remark(w)
 	}
+
+	s.afterClear(w)
 
 	if s.scr.onAlt {
 		return string(plainRows(nil, s.scr.alt, 0)), true, false

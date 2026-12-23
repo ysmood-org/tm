@@ -69,6 +69,45 @@ func TestWatchSince(t *testing.T) {
 	g.Nil(sb.scr.tap)
 }
 
+// Programs that run on, tsc --watch for one, clear the screen each time they
+// print: by a reset of the terminal, or an erase of all of it. What they print
+// then is seen, from the top row on, also when the cursor was far below the last
+// text as the watch began; and so are the rows that scroll off after that.
+func TestWatchAcrossClears(t *testing.T) {
+	for _, clr := range []string{"\x1bc", "\x1b[H\x1b[2J", "\x1b[2J\x1b[3J\x1b[H", "\x1b[H\x1b[J"} {
+		g, sb, w := watched(t, 20, 6, "$ ")
+
+		sb.Write([]byte("tsc\r\nbuilding" + clr + "one\r\n"))
+		g.Desc("%q", clr).Eq(since(sb, w), "tsc\nbuilding\none\n")
+		g.Desc("%q", clr).Eq(sb.Answer(w), "building\none\n")
+
+		sb.Write([]byte(clr + "two\r\n"))
+		g.Desc("%q", clr).Eq(since(sb, w), "tsc\nbuilding\none\ntwo\n")
+		sb.Unwatch(w)
+
+		// Begun with the cursor two blank rows below what it printed.
+		sb.Write([]byte("0 errors\r\n\r\n\r\n"))
+		w = sb.Watch()
+		sb.Write([]byte(clr + "1 error\r\nin a.ts\r\n"))
+		g.Desc("%q", clr).Eq(since(sb, w), "1 error\nin a.ts\n")
+		// Nothing was typed on the first row of that.
+		g.Desc("%q", clr).Eq(sb.Answer(w), "1 error\nin a.ts\n")
+
+		sb.Write([]byte("b\r\nc\r\nd\r\ne\r\nf\r\ng"))
+		g.Desc("%q", clr).Eq(since(sb, w), "1 error\nin a.ts\nb\nc\nd\ne\nf\ng\n")
+		sb.Unwatch(w)
+
+		// A resize after a reset is one like any other. The first line is what was
+		// left of the row it began on, behind the g: nothing.
+		w = sb.Watch()
+		sb.Write([]byte(clr))
+		sb.Resize(30, 6)
+		sb.Write([]byte("resized"))
+		g.Desc("%q", clr).Eq(since(sb, w), "\nresized\n")
+		sb.Unwatch(w)
+	}
+}
+
 // A line the terminal wrapped is one line, on the screen and once it left it.
 func TestWatchJoinsWrappedRows(t *testing.T) {
 	g, sb, w := watched(t, 10, 3, "$ ")

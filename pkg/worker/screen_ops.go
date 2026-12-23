@@ -306,6 +306,9 @@ func (s *screen) pushScreen() {
 	if last >= 0 && s.main[last].wrapped {
 		s.out = append(s.out, '\n')
 	}
+
+	s.clears++
+	s.cleared = s.pushed
 }
 
 // push records a row leaving the main screen as history. A wrapped row runs on

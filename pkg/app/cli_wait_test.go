@@ -242,6 +242,34 @@ func TestWaitForFirst(t *testing.T) {
 	e.tmRun(cliSession, cliWait, sessA, cliDone)
 }
 
+// What a program prints after it cleared the screen is waited for as any output
+// is: one that watches files, as tsc --watch and vite do, clears it each time,
+// some by a reset of the terminal.
+func TestWaitAcrossClears(t *testing.T) {
+	e := setupTM(t)
+	e.spawn(sessA)
+
+	for _, clr := range []string{`\033c`, `\033[2J\033[3J\033[H`} {
+		// It prints how many builds it did, with blank lines below, when it starts
+		// and at each line it reads.
+		watcher := `n=40; while n=$((n+1)); do printf '` + clr + `build %d ok\n\n\n' $n; read x || break; done`
+
+		out := e.tmRun(cliSession, cliSend, sessA, cliEnter, watcher, cliFor, "^build 41 ok$")
+		e.Desc("%s: %s", clr, out).Has(out, "build 41 ok\n")
+
+		out = e.tmRun(cliSession, cliKey, sessA, "enter", cliFor, "^build 42 ok$")
+		e.Desc("%s: %s", clr, out).Has(out, "build 42 ok\n")
+
+		// What it showed before the wait doesn't end it.
+		_, code := e.tmFails(cliSession, cliWait, sessA, cliFor, "build 42", cliTimeout, "300ms")
+		e.Eq(code, 124)
+
+		e.tmRun(cliSession, cliKey, sessA, "ctrl-c", cliDone)
+	}
+
+	e.Has(e.tmRun(cliSession, "read", sessA, "--lines", "0"), "build 41 ok\n")
+}
+
 // ended is how a tm that ran beside the test ended.
 type ended struct {
 	out  string

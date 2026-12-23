@@ -91,6 +91,11 @@ type screen struct {
 	// and so makes those names mean nothing.
 	pushed  int64
 	resizes int
+	// clears counts how often the main screen was cleared whole, and cleared is
+	// what pushed was the last time: all that is on the screen since was printed
+	// after it.
+	clears  int
+	cleared int64
 	// tap, when set, is given each row as it leaves the main screen, with the
 	// number that names it.
 	tap func(n int64, r *row)
@@ -532,7 +537,8 @@ func (s *screen) setAlt(on bool) {
 
 // fullReset is RIS: the terminal back to its power-on state. What the main
 // screen showed is kept as history first, the way a clear keeps it (see
-// eraseDisplay).
+// eraseDisplay). What names a row of it goes on (see pushed): a wait sees past
+// a reset, which is how some programs, tsc --watch for one, clear the screen.
 func (s *screen) fullReset() {
 	s.setAlt(false)
 	s.pushScreen()
@@ -540,6 +546,7 @@ func (s *screen) fullReset() {
 	*s = screen{
 		cols: s.cols, rows: s.rows, main: s.main, alt: s.alt,
 		held: s.held, joined: s.joined, params: s.params, scratch: s.scratch, out: s.out,
+		pushed: s.pushed, resizes: s.resizes, clears: s.clears, cleared: s.cleared, tap: s.tap,
 	}
 	s.clearRows(s.main)
 	s.clearRows(s.alt)
