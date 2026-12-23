@@ -783,7 +783,8 @@ begins before anything is typed.
   paints where it likes; it is matched only once something was printed after the wait began, so
   what the screen showed before doesn't end it.
 - **`--done`** is read off the terminal: its foreground process group is the shell's own again,
-  and nothing was printed for 200ms, which covers the moment a shell takes to start a command. It
+  and has been for 200ms with nothing printed, which covers the moment a shell takes to start a
+  command, and to print its prompt after one, however long that one had printed nothing. It
   needs no pattern, and it works for a command that prints nothing, which `--idle` would take for
   over at once. A command run inside something the shell runs (an ssh, a REPL) is not seen to end.
   Where the group can't be read (Windows) the wait is refused before anything is typed. tm doesn't

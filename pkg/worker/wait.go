@@ -20,9 +20,9 @@ const (
 	// since the last look, and at the clock. A flood of output so costs a
 	// render a tick, not one a chunk.
 	waitTick = 20 * time.Millisecond
-	// doneQuiet is how long a session whose shell has its terminal back must
-	// print nothing before its command counts as over: the time a shell takes
-	// to start what was typed, and to print its prompt after it.
+	// doneQuiet is how long a session must print nothing, its shell having its
+	// terminal back all the while, before its command counts as over: the time
+	// a shell takes to start what was typed, and to print its prompt after it.
 	doneQuiet = 200 * time.Millisecond
 )
 
@@ -40,6 +40,10 @@ type wait struct {
 	// last is when the latest came. w.mu guards both.
 	chunks int
 	last   time.Time
+
+	// back is when the shell got its terminal back, as last seen, or when the
+	// wait began (see over).
+	back time.Time
 }
 
 // errNoForeground refuses a wait for a command to be over where there is no
@@ -112,6 +116,7 @@ func (w *Worker) printed(now time.Time) {
 func (w *Worker) await(wt *wait, typed bool, deadline <-chan time.Time) proto.Driven {
 	w.mu.Lock()
 	wt.last = time.Now()
+	wt.back = wt.last
 	w.mu.Unlock()
 
 	tick := time.NewTicker(waitTick)
@@ -144,11 +149,26 @@ func (w *Worker) await(wt *wait, typed bool, deadline <-chan time.Time) proto.Dr
 				return wt.result(w, proto.DriveQuiet)
 			}
 
-			if wt.done && quiet >= doneQuiet && proc.Foreground(w.pty.PID()) == w.pty.PID() {
+			if wt.done && wt.over(proc.Foreground(w.pty.PID()) == w.pty.PID(), quiet, time.Now()) {
 				return wt.result(w, proto.DriveDone)
 			}
 		}
 	}
+}
+
+// over reports whether the command waited for is over at now, when the session
+// has printed nothing for quiet: whether the shell has had its terminal, as has
+// says it does now, for doneQuiet with nothing printed. Both count: a command
+// may have printed nothing for long by the time the shell has its terminal back,
+// which says nothing of the prompt that is to come.
+func (wt *wait) over(has bool, quiet time.Duration, now time.Time) bool {
+	if !has {
+		wt.back = now
+
+		return false
+	}
+
+	return min(quiet, now.Sub(wt.back)) >= doneQuiet
 }
 
 // matches reports whether what the session printed since wt began matches
