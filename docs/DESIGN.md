@@ -403,7 +403,8 @@ A namespace groups sessions; the menu shows only the current namespace's session
 A shared namespace works in another machine's menu like one of its own: its sessions are listed,
 and attaching, creating, renaming and killing them all work. A session created from another machine
 starts in the directory picked there, and is named after it; one this machine doesn't have is
-replaced by the directory of the namespace's newest session. That directory then leads the other
+replaced by the directory of the namespace's newest session, or the home directory when that one is
+gone too. That directory then leads the other
 machine's picker, among those sessions were started in lately.
 
 Connections go over [tailcat](https://github.com/tailscale/tailcat). They start through Tailscale's
@@ -761,7 +762,10 @@ the menu without.
   machine's namespaces and those connected right now, or in the one `-n` names: a name, or the
   start of an id. A name that matches several is an error that lists them.
 - `tm session new` lands where `/new-session` would: in `TM_NAMESPACE`, which a session's shell
-  has, else the namespace last switched to. `-n` never makes a namespace, as a typo would.
+  has, else the namespace last switched to. `-n` never makes a namespace, as a typo would. Its
+  `--cwd` is taken from the directory it is run in, `~` being the home directory, or, for a
+  namespace of another machine, from the home directory there, as `tm copy` takes a path of it. A
+  directory this machine doesn't have is refused.
 - What is wrong with what was asked leaves with status 2: an unknown session, a bad flag.
 - A command that lists takes `--json`, as do `tm status`, `tm namespace inspect` and
   `tm session inspect`.

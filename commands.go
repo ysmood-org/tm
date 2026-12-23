@@ -125,7 +125,9 @@ func sessionNew() *cli.Command {
 		Usage: "start a session and print its id",
 		Description: "The session starts as the menu's /new-session starts one: in the directory tm is run\n" +
 			"in, with its environment and shell. With no -n it lands in the namespace the menu\n" +
-			"would open in: $TM_NAMESPACE, which a session's shell has, else the one last used.",
+			"would open in: $TM_NAMESPACE, which a session's shell has, else the one last used.\n" +
+			"In a namespace of another machine, DIR is a directory there, from its home directory\n" +
+			"unless it starts at the root.",
 		Flags: []cli.Flag{
 			&cli.StringFlag{Name: name, Usage: "the session's `NAME`; tm proposes one from the directory otherwise"},
 			&cli.StringFlag{Name: cwd, Usage: "start its shell in `DIR` instead"},

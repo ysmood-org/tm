@@ -331,18 +331,122 @@ func TestSessionNewNames(t *testing.T) {
 	e.Eq(newIn(), first)
 }
 
-// A directory that is not there, or is a file, starts no session, and leaves
-// none behind in the list.
+// --cwd is a directory as any command takes one: a relative one is from where tm
+// is run, not from where its server is, and "~" is the home directory also where
+// the shell left it as it is.
+func TestSessionNewCwd(t *testing.T) {
+	e := setupTM(t)
+
+	home, err := filepath.EvalSymlinks(e.shortDir())
+	e.E(err)
+	e.E(os.MkdirAll(filepath.Join(home, "proj", "my pkg"), 0o755))
+
+	e.env = append(e.env, "HOME="+home)
+	proj := filepath.Join(home, "proj")
+
+	for _, c := range []struct{ cwd, want, name string }{
+		{"", proj, lastPart(home) + "/proj"},
+		{".", proj, lastPart(home) + "/proj-2"},
+		{"..", home, ""},
+		{"my pkg", filepath.Join(proj, "my pkg"), "proj/my pkg"},
+		{"./my pkg/", filepath.Join(proj, "my pkg"), "proj/my pkg-2"},
+		{proj + "//my pkg/", filepath.Join(proj, "my pkg"), "proj/my pkg-3"},
+		{"~", home, ""},
+		{"~/proj/", proj, lastPart(home) + "/proj-3"},
+	} {
+		cmd := exec.Command(e.bin, cliSession, cliNew, "--cwd", c.cwd)
+		cmd.Env, cmd.Dir = e.env, proj
+		out, err := cmd.CombinedOutput()
+		e.Desc("%q: %s", c.cwd, out).E(err)
+
+		id := strings.TrimSpace(string(out))
+
+		sess, err := e.st.GetSession(id)
+		e.E(err)
+		e.Desc("%q", c.cwd).Eq(sess.Cwd, c.want)
+
+		if c.name != "" {
+			e.Desc("%q", c.cwd).Eq(sess.Name, c.name)
+		}
+
+		// Its shell is there, not only its record.
+		e.Desc("%q", c.cwd).Has(e.tmRun(cliSession, cliSend, id, cliEnter, "echo AT=$(pwd)", cliDone), "AT="+c.want+"\n")
+	}
+}
+
+// On another machine --cwd is a directory there, one that starts nowhere being
+// from its home directory. One it doesn't have is left for that of the
+// namespace's last session, or, when that is gone, for the home directory.
+func TestSessionNewCwdElsewhere(t *testing.T) {
+	a := setupTM(t)
+
+	home, err := filepath.EvalSymlinks(a.shortDir())
+	a.E(err)
+
+	proj, last := filepath.Join(home, "proj"), filepath.Join(home, "last")
+	a.E(os.Mkdir(proj, 0o755))
+	a.E(os.Mkdir(last, 0o755))
+
+	// Before the server starts: it is what says where home is.
+	a.env = append(a.env, "HOME="+home)
+	opt := a.withRelay(t)
+
+	b := a.otherHome()
+	b.useRelay(opt)
+
+	addr, err := a.client().ShareNamespace(a.ns)
+	a.E(err)
+	a.E(a.client().RenameNamespace(a.ns, lab))
+
+	_, err = b.client().Connect(addr)
+	b.E(err)
+
+	starts := func(cwd, want string) string {
+		b.Helper()
+
+		id := strings.TrimSpace(b.tmRun(cliSession, cliNew, cliNS, lab, "--cwd", cwd))
+
+		sess, err := a.st.GetSession(id)
+		a.E(err)
+		a.Desc("%q", cwd).Eq(sess.Cwd, want)
+
+		return id
+	}
+
+	// No session yet to start beside.
+	starts("nowhere", home)
+	starts("proj", proj)
+	starts("~/proj/", proj)
+	starts("~", home)
+	id := starts(last, last)
+	starts("nowhere", last)
+
+	b.tmRun(cliSession, "kill", cliNS, lab, id)
+	a.E(os.RemoveAll(last))
+	starts("", home)
+}
+
+// A directory that is not there, or is a file, starts no session, says so, and
+// leaves none behind in the list. Nor does tm run where the directory it is run
+// in was deleted.
 func TestSessionNewNoDirectory(t *testing.T) {
 	e := setupTM(t)
 	dir := t.TempDir()
 	e.put(filepath.Join(dir, "file"), "")
 
-	for _, name := range []string{"gone", "file"} {
+	for name, says := range map[string]string{
+		"gone": "no such directory: ", "file": "not a directory: ", "file/x": "no such directory: ",
+	} {
 		said, code := e.tmFails(cliSession, cliNew, "--cwd", filepath.Join(dir, name))
 		e.Desc("%s: %s", name, said).Eq(code, 1)
-		e.Has(said, "tm session new: ")
+		e.Has(said, "tm session new: "+says+filepath.Join(dir, name))
 	}
+
+	cmd := exec.Command(testShell, "-c", `mkdir "$1" && cd "$1" && rmdir "$1" && exec "$2" session new`,
+		"sh", filepath.Join(dir, "deleted"), e.bin)
+	cmd.Env = e.env
+	out, err := cmd.CombinedOutput()
+	e.Desc("%s", out).Err(err)
 
 	list, err := e.client().Sessions(proto.AllNamespaces)
 	e.E(err)

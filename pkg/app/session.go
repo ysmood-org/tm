@@ -5,12 +5,15 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/term"
 	"github.com/ysmood-org/tm/pkg/client"
 	"github.com/ysmood-org/tm/pkg/config"
+	"github.com/ysmood-org/tm/pkg/dirs"
 	"github.com/ysmood-org/tm/pkg/proto"
 	"github.com/ysmood-org/tm/pkg/tui"
 )
@@ -148,12 +151,10 @@ func SessionNew(o NewSession) error {
 		}
 
 		from := origin()
-		req := proto.CreateSession{NS: ns.ID, Name: o.Name, Cwd: o.Cwd, Env: from.Env, Shell: from.Shell}
+		req := proto.CreateSession{NS: ns.ID, Name: o.Name, Env: from.Env, Shell: from.Shell}
 
-		// A directory of this machine means nothing on another: there the
-		// session starts where that machine puts it, unless one was named.
-		if req.Cwd == "" && !ns.IsRemote() {
-			req.Cwd = from.Cwd
+		if req.Cwd, err = startDir(o.Cwd, from.Cwd, ns.IsRemote()); err != nil {
+			return err
 		}
 
 		if req.Name == "" {
@@ -171,6 +172,29 @@ func SessionNew(o NewSession) error {
 
 		return err
 	})
+}
+
+// startDir is the directory a session asked to start in dir starts in, as the
+// server takes it: one that starts nowhere is from cwd, where this tm runs, not
+// from where the server does. With none asked for it is cwd. A directory of
+// this machine means nothing on another: there one that starts nowhere is from
+// the home directory, as `tm copy` has it, and with none asked for the session
+// starts where that machine puts it.
+func startDir(dir, cwd string, far bool) (string, error) {
+	switch {
+	case dir == "" && far:
+		return "", nil
+	case dir == "" && cwd == "":
+		return "", errors.New("the directory tm is run in is gone: say where to start with --cwd")
+	case dir == "":
+		return cwd, nil
+	case far:
+		return farAbs(dir), nil
+	case dir == "~", strings.HasPrefix(dir, "~/"):
+		return dirs.Expand(dir)
+	}
+
+	return filepath.Abs(dir)
 }
 
 // SessionAttach is `tm session attach`: tm opened on a session, as picking

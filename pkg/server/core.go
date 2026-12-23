@@ -187,6 +187,12 @@ func (c *Core) CreateSession(req proto.CreateSession) (proto.Session, error) {
 		return proto.Session{}, err
 	}
 
+	// Refused here, where it can be said: a shell that can't start in it only
+	// takes its worker down.
+	if err := checkDir(req.Cwd); err != nil {
+		return proto.Session{}, err
+	}
+
 	sess := store.Session{
 		ID:        id,
 		Name:      req.Name,
@@ -207,6 +213,20 @@ func (c *Core) CreateSession(req proto.CreateSession) (proto.Session, error) {
 	}
 
 	return c.st.GetSession(sess.ID)
+}
+
+// checkDir refuses a directory a session can't start in: one that isn't there,
+// or is none. "" is no directory asked for.
+func checkDir(dir string) error {
+	if dir == "" || dirExists(dir) {
+		return nil
+	}
+
+	if fileExists(dir) {
+		return errors.New("not a directory: " + dir)
+	}
+
+	return errors.New("no such directory: " + dir)
 }
 
 // newSessionID is the id for a new session: want when the request picks one —

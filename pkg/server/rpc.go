@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"path/filepath"
 
 	"github.com/ysmood-org/tm/pkg/dirs"
 	"github.com/ysmood-org/tm/pkg/proto"
@@ -366,15 +365,15 @@ func (s *Server) narrowCreate(a *proto.Args, scope string) error {
 }
 
 // remoteCwd is where a session created from another machine starts: picked,
-// the directory the caller picked from this machine's — when it is one here —
-// else that of the namespace's most recently created session, else the home
-// directory.
+// the directory the caller picked from this machine's, "~" being the home
+// directory — when it is one here — else that of the namespace's most recently
+// created session, while it is there, else the home directory.
 func (s *Server) remoteCwd(ns, picked string) string {
-	if filepath.IsAbs(picked) && dirExists(picked) {
-		return filepath.Clean(picked)
+	if dir, err := dirs.Expand(picked); err == nil && dirExists(dir) {
+		return dir
 	}
 
-	if cwd := s.core.st.LastCwd(ns); cwd != "" {
+	if cwd := s.core.st.LastCwd(ns); dirExists(cwd) {
 		return cwd
 	}
 
