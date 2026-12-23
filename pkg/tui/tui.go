@@ -192,7 +192,7 @@ var palette = []paletteCmd{
 	{cmdService, "/service", "", "", "start the server at login"},
 	{cmdStopServer, "/stop-server", "", "", "stop tm's server; sessions keep running"},
 	{cmdUpgrade, "/self-upgrade", "", "", "upgrade tm to its latest release"},
-	{cmdRemoteUpgrade, "/remote-upgrade", "", "", "upgrade tm on the machines of connected namespaces"},
+	{cmdRemoteUpgrade, "/remote-upgrade", "", "", "upgrade tm on connected namespaces"},
 	{cmdHelp, "/help", "", "", "keys and commands"},
 }
 
