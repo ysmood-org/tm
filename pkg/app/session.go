@@ -193,7 +193,10 @@ func SessionAttach(nsVal, sel string) error {
 
 		askDiskAccess(c)
 
-		return menuLoop(c, menuState{}, sess.Namespace, sess.ID)
+		keys := holdKeys()
+		defer keys.release()
+
+		return menuLoop(c, keys, menuState{}, sess.Namespace, sess.ID)
 	})
 }
 
@@ -209,7 +212,10 @@ func attachFromSession(c *client.Client, host string, sess proto.Session) error 
 
 	err := c.SwitchSession(host, tgt)
 	if proto.IsOutOfReach(err) {
-		return runNested(c, currentSession(c), sess.Namespace, sess.ID)
+		keys := holdKeys()
+		defer keys.release()
+
+		return runNested(c, keys, currentSession(c), sess.Namespace, sess.ID)
 	}
 
 	return err

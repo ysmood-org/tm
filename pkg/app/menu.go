@@ -129,14 +129,18 @@ func pickTarget(
 // scrollback — sane, and the relay resets the terminal itself whenever it hands
 // it back.
 func runMenu(api client.API) error {
-	return menuLoop(api, menuState{}, "", "")
+	keys := holdKeys()
+	defer keys.release()
+
+	return menuLoop(api, keys, menuState{}, "", "")
 }
 
 // menuLoop is runMenu, for a tm nested inside session host's shell too (see
 // runNested): it attaches session firstNS/firstID before the first menu, when
 // one is given, and leaves tm — back to host's shell — instead of attaching
-// host, which would show the session inside itself.
-func menuLoop(api client.API, host menuState, firstNS, firstID string) error {
+// host, which would show the session inside itself. keys is the caller's hold on
+// the terminal's keys, for all the while tm is between the menu and the relay.
+func menuLoop(api client.API, keys *keyHold, host menuState, firstNS, firstID string) error {
 	var cur menuState // the session the relay is (or just was) on; empty at the top level
 
 	ns, status := startNamespace(api)
@@ -174,7 +178,7 @@ func menuLoop(api client.API, host menuState, firstNS, firstID string) error {
 			cur.curName = sessionName(api, cur.curNS, cur.curID)
 		}
 
-		next, leave := afterMenu(api, res, cur, host)
+		next, leave := afterMenu(api, keys, res, cur, host)
 		if leave {
 			return nil
 		}
@@ -187,8 +191,8 @@ func menuLoop(api client.API, host menuState, firstNS, firstID string) error {
 // afterMenu carries out what the menu resolved to, res, from the framing cur it
 // opened with, and returns the next menu's framing; leave reports that tm
 // leaves — for the launching shell, or a nested tm for host's.
-func afterMenu(api client.API, res tui.Result, cur, host menuState) (next menuState, leave bool) {
-	if next, handled, leave := menuAction(api, res, cur); handled || leave {
+func afterMenu(api client.API, keys *keyHold, res tui.Result, cur, host menuState) (next menuState, leave bool) {
+	if next, handled, leave := menuAction(api, keys, res, cur); handled || leave {
 		return next, leave
 	}
 
@@ -217,7 +221,9 @@ func afterMenu(api client.API, res tui.Result, cur, host menuState) (next menuSt
 // menuAction carries out the menu results that are neither an attach nor a
 // plain way out, returning the menu's next framing; handled=false leaves res to
 // the caller, and leave=true means leave tm.
-func menuAction(api client.API, res tui.Result, cur menuState) (next menuState, handled, leave bool) {
+func menuAction(
+	api client.API, keys *keyHold, res tui.Result, cur menuState,
+) (next menuState, handled, leave bool) {
 	switch res.Action {
 	case tui.ActionKillCurrent:
 		// /kill-session aimed at the session this menu sits over: neither an attach
@@ -243,6 +249,8 @@ func menuAction(api client.API, res tui.Result, cur menuState) (next menuState, 
 
 		_, _ = os.Stdout.Write(attach.UpgradedNotice(res.Version))
 
+		keys.release() // the new tm is to find the terminal as this one did
+
 		if err := startAgain(); err != nil {
 			fmt.Fprintln(os.Stderr, "tm: run tm again to use the new version:", err)
 		}
@@ -250,7 +258,7 @@ func menuAction(api client.API, res tui.Result, cur menuState) (next menuState, 
 		return cur, true, true
 	}
 
-	next, handled = borrowTerminal(api, res, cur, cur.curID)
+	next, handled = borrowTerminal(api, keys, res, cur, cur.curID)
 
 	return next, handled, false
 }
@@ -259,29 +267,37 @@ func menuAction(api client.API, res tui.Result, cur menuState) (next menuState, 
 // menu for a while and then give it back, reporting whether res is one. It
 // returns the framing the menu reopens with: cur, in the list it left off in.
 // over is the session whose screen is up around the menu, if any.
-func borrowTerminal(api client.API, res tui.Result, cur menuState, over string) (next menuState, handled bool) {
+func borrowTerminal(
+	api client.API, keys *keyHold, res tui.Result, cur menuState, over string,
+) (next menuState, handled bool) {
+	var run func()
+
 	switch res.Action {
 	case tui.ActionHistory:
 		// /history pages a session's log in less.
-		cur.status = viewSessionHistory(api, res.NS, res.ID)
+		run = func() { cur.status = viewSessionHistory(api, res.NS, res.ID) }
 	case tui.ActionPage:
 		// /help, /status and the inspections page what they show the same way.
-		if err := page(strings.NewReader(res.Page)); err != nil {
-			cur.status = "failed to open the pager: " + err.Error()
+		run = func() {
+			if err := page(strings.NewReader(res.Page)); err != nil {
+				cur.status = "failed to open the pager: " + err.Error()
+			}
 		}
 	case tui.ActionCopy:
 		// /copy copies with the menu out of the way; what came of it stays in
 		// the scrollback.
-		copyItem(api, res.Copy, over)
+		run = func() { copyItem(api, res.Copy, over) }
 	case tui.ActionExport:
 		// /export-history writes its file the same way.
-		exportHistory(api, res.Export, over)
+		run = func() { exportHistory(api, res.Export, over) }
 	case tui.ActionServiceInstall:
 		// /service install asks on the terminal.
-		cur.status = installService(over)
+		run = func() { cur.status = installService(over) }
 	default:
 		return cur, false
 	}
+
+	keys.lend(run)
 
 	cur.back = res.Back
 
@@ -740,6 +756,10 @@ func (g promptGuard) restorePrompt(notices []string, at, below int) {
 // attached to host pass Ctrl-\ through to it, so the menu that opens is the
 // innermost tm's.
 func runInSession(api *client.Client, host string) error {
+	// Before the menu key is this tm's, which it is from the next request on.
+	keys := holdKeys()
+	defer keys.release()
+
 	// An older server doesn't know the request; the outer relay keeps the key.
 	_ = api.Hold(host)
 
@@ -751,7 +771,7 @@ func runInSession(api *client.Client, host string) error {
 	// is framed in anyway; it matters only when the session is gone.
 	ns, status := startNamespace(api)
 
-	res, err := inSessionMenu(api, status, ns, cur)
+	res, err := inSessionMenu(api, keys, status, ns, cur)
 	if err != nil {
 		return err
 	}
@@ -763,7 +783,7 @@ func runInSession(api *client.Client, host string) error {
 
 		serr := api.SwitchSession(cur.curID, tgt)
 		if proto.IsOutOfReach(serr) {
-			return runNested(api, cur, res.NS, res.ID)
+			return runNested(api, keys, cur, res.NS, res.ID)
 		}
 
 		if serr != nil {
@@ -794,7 +814,7 @@ func runInSession(api *client.Client, host string) error {
 // is carried out here, and the menu reopened, as at the top level. This tm is a
 // command run in the session's shell: what it says is some of its output, so
 // there is no session's screen to spare around the menu.
-func inSessionMenu(api client.API, status, ns string, cur menuState) (tui.Result, error) {
+func inSessionMenu(api client.API, keys *keyHold, status, ns string, cur menuState) (tui.Result, error) {
 	for {
 		menu, err := showMenu(api, status, ns, cur)
 		if err != nil {
@@ -803,7 +823,7 @@ func inSessionMenu(api client.API, status, ns string, cur menuState) (tui.Result
 
 		res := menu.Result()
 
-		next, reopen := borrowTerminal(api, res, cur, "")
+		next, reopen := borrowTerminal(api, keys, res, cur, "")
 		if !reopen {
 			return res, nil
 		}
@@ -818,10 +838,10 @@ func inSessionMenu(api client.API, status, ns string, cur menuState) (tui.Result
 // a shared namespace and can't reach ns/id itself. It is a whole tm, menu and
 // relay, like one run from a plain shell; leaving it — or picking host — returns
 // to host's shell.
-func runNested(api client.API, host menuState, ns, id string) error {
+func runNested(api client.API, keys *keyHold, host menuState, ns, id string) error {
 	host.curID = os.Getenv(config.EnvSession) // even when host's record is gone
 
-	return menuLoop(api, host, ns, id)
+	return menuLoop(api, keys, host, ns, id)
 }
 
 // currentSession is the session this tm runs inside, from the marker the worker

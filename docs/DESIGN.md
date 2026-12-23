@@ -192,6 +192,8 @@ what the system has:
 - Inside a session, `Ctrl-\` opens the menu over it. `esc` resumes the session right where you
   left off; `Ctrl-\` again (`/detach-session`) detaches back to the top-level menu, the session
   still running. At the top level, `esc`, `Ctrl-D` or `Ctrl-\` leave tm (`/exit`).
+- What you type before a menu is up, which over a slow link takes a moment, waits for it and counts
+  as typed into it, a second `Ctrl-\` included.
 - Anywhere else in the menu, `esc` goes back one step, and so does `Ctrl-D` on an empty line. In a
   command that asks a step at a time that is the step before, opened as the command first opened
   it — `/rename-session`'s name goes back to its sessions, `/copy`'s destination to what is
