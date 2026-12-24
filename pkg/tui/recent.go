@@ -24,13 +24,10 @@ func commandKey(c paletteCmd) string {
 	}
 }
 
-// WithRecent gives the menu the keys of the rows used lately, most recent
-// first, and what remembers a new use.
-func (m Model) WithRecent(list []string, use func(key string)) Model {
-	m.pick.recent, m.useRecent = list, use
-	m.showMenu() // rebuild the list in that order
-
-	return m
+// Recent gives the menu the keys of the rows used lately, most recent first,
+// which lead its lists in that order, and what remembers a new use.
+func Recent(list []string, use func(key string)) Option {
+	return func(m *Model) { m.pick.recent, m.useRecent = list, use }
 }
 
 // use notes that the row with key was used now ("" for one never remembered).

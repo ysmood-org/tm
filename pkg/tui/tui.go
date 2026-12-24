@@ -349,7 +349,7 @@ type Model struct {
 	// saveNS remembers the namespace the user switches to, so the next tm opens
 	// in it (see WithSaveNamespace); nil remembers nothing.
 	saveNS func(ns string)
-	// useRecent remembers that a row was used (see WithRecent); nil remembers
+	// useRecent remembers that a row was used (see Recent); nil remembers
 	// nothing. The picker holds what was used, most recent first.
 	useRecent func(key string)
 	// nsList is every namespace, and nsNames maps each one's id to the label it
@@ -515,8 +515,14 @@ const (
 	ruleLead  = 2
 )
 
-// New builds the menu model over api. It opens in the default namespace.
-func New(api client.API) Model {
+// Option is what a menu is made with that says which rows it opens with, or in
+// what order: New lists them once every one is applied, as asking the server
+// for them is most of what opening the menu takes.
+type Option func(m *Model)
+
+// New builds the menu model over api. It opens in the default namespace, unless
+// one of opts says otherwise.
+func New(api client.API, opts ...Option) Model {
 	m := Model{
 		api: api, input: newInput(menuPrompt), pick: newPicker(), clipboard: clipboard.ReadAll,
 		closed: make(chan struct{}), dirHistory: dirs.Zoxide, far: newFarDirs(),
@@ -528,6 +534,11 @@ func New(api client.API) Model {
 	m.ns = m.defaultNamespace()
 	m.homes = dirs.Homes()
 	m.setSize(80, 0) // a sane default until the first WindowSizeMsg
+
+	for _, opt := range opts {
+		opt(&m)
+	}
+
 	m.showMenu()
 
 	return m
@@ -1373,20 +1384,17 @@ func (m Model) WithStatus(s string) Model {
 	return m
 }
 
-// WithNamespace opens the menu filtered to ns instead of the default namespace:
+// InNamespace opens the menu filtered to ns instead of the default namespace:
 // the one TM_NAMESPACE names, the one the menu was last switched to, or the one
 // a menu this tm showed before ended in. New sessions created from the menu then
 // land in ns (see targetNamespace). A namespace that is gone — dropped meanwhile
 // — leaves the menu in the default one.
-func (m Model) WithNamespace(ns string) Model {
-	if _, ok := m.nsByID(ns); !ok && ns != proto.AllNamespaces {
-		return m
+func InNamespace(ns string) Option {
+	return func(m *Model) {
+		if _, ok := m.nsByID(ns); ok || ns == proto.AllNamespaces {
+			m.ns = ns
+		}
 	}
-
-	m.ns = ns
-	m.showMenu() // rebuild the list so it shows ns's sessions
-
-	return m
 }
 
 // WithList opens the menu in list l, as its command opens it, with the cursor
@@ -1461,7 +1469,7 @@ func (m Model) WithOrigin(o Origin) Model {
 	return m
 }
 
-// WithCurrentSession frames the menu as running inside the given session (in
+// OverSession frames the menu as running inside the given session (in
 // namespace ns): the header hint, hiding the current session from the list, and
 // esc meaning "back to it". app.Run sets it for a tm launched from a session's
 // shell ($TM_SESSION), and when Ctrl-\ reopens the menu from the relay.
@@ -1471,14 +1479,8 @@ func (m Model) WithOrigin(o Origin) Model {
 // session of another — one /forward-port starts, one picked in the "*" view —
 // is no switch. A tm launched from a session's shell opens in the session's
 // namespace all the same, which TM_NAMESPACE there names.
-func (m Model) WithCurrentSession(ns, id, name string) Model {
-	m.curSessionID = id
-	m.curSessionNS = ns
-	m.curSession = name
-
-	m.showMenu() // rebuild the list so the current session drops out of it
-
-	return m
+func OverSession(ns, id, name string) Option {
+	return func(m *Model) { m.curSessionNS, m.curSessionID, m.curSession = ns, id, name }
 }
 
 // Key names compared against tea.KeyMsg.String().

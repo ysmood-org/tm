@@ -800,18 +800,18 @@ func currentSession(api client.API) menuState {
 func showMenu(api client.API, status, ns string, cur menuState) (tui.Model, error) {
 	_, _ = api.Reap()
 
-	m := tui.New(api).WithOrigin(origin()).WithUpgrader(newUpgrader()).WithSaveNamespace(saveNamespace).
-		WithRecent(recentUses(), useRecent)
-	if svc, err := newService(); err == nil {
-		m = m.WithService(svc)
-	}
-
+	opts := []tui.Option{tui.Recent(recentUses(), useRecent)}
 	if ns != "" {
-		m = m.WithNamespace(ns)
+		opts = append(opts, tui.InNamespace(ns))
 	}
 
 	if cur.curID != "" {
-		m = m.WithCurrentSession(cur.curNS, cur.curID, cur.curName)
+		opts = append(opts, tui.OverSession(cur.curNS, cur.curID, cur.curName))
+	}
+
+	m := tui.New(api, opts...).WithOrigin(origin()).WithUpgrader(newUpgrader()).WithSaveNamespace(saveNamespace)
+	if svc, err := newService(); err == nil {
+		m = m.WithService(svc)
 	}
 
 	m = m.WithList(cur.back)

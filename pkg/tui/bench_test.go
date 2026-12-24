@@ -61,8 +61,8 @@ func BenchmarkMenuOpen(b *testing.B) {
 		api = countedAPI{API: api, lists: &lists}
 
 		for b.Loop() {
-			m := New(api).WithRecent([]string{sessionKey("id-3")}, nil).WithNamespace(nsDefault).
-				WithCurrentSession(nsDefault, "id-1", "project-1").WithList(List{}).WithSize(120, 40)
+			m := New(api, Recent([]string{sessionKey("id-3")}, nil), InNamespace(nsDefault),
+				OverSession(nsDefault, "id-1", "project-1")).WithList(List{}).WithSize(120, 40)
 			_ = m.View()
 		}
 
