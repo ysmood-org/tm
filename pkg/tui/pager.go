@@ -45,7 +45,7 @@ func LoadPages(load func() ([]PageText, error)) error {
 func (p *pager) show() error {
 	defer p.close()
 
-	if _, err := tea.NewProgram(p).Run(); err != nil {
+	if _, err := NewProgram(p).Run(); err != nil {
 		return err
 	}
 

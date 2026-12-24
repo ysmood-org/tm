@@ -641,6 +641,15 @@ func wordKey(in *textarea.Model, msg tea.KeyPressMsg) bool {
 	return true
 }
 
+// framesPerSecond is how often the menu and the pager may draw: the most Bubble
+// Tea does. What a key does waits for the next frame, and so does the first one.
+const framesPerSecond = 120
+
+// NewProgram is the program that runs the menu, or the pager, m.
+func NewProgram(m tea.Model) *tea.Program {
+	return tea.NewProgram(m, tea.WithFPS(framesPerSecond))
+}
+
 // Init satisfies tea.Model.
 func (m Model) Init() tea.Cmd { return m.waitEvent() }
 

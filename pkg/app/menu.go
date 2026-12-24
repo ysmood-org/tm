@@ -9,7 +9,6 @@ import (
 	"strings"
 	"uuid"
 
-	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/term"
 	"github.com/ysmood-org/tm/pkg/attach"
 	"github.com/ysmood-org/tm/pkg/client"
@@ -827,7 +826,7 @@ func showMenu(api client.API, status, ns string, cur menuState) (tui.Model, erro
 		m = m.WithSize(width, height)
 	}
 
-	final, err := tea.NewProgram(m).Run()
+	final, err := tui.NewProgram(m).Run()
 
 	m.Close()
 
