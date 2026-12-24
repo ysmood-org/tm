@@ -1836,7 +1836,7 @@ func TestModelRowsMarkRemoteNamespace(t *testing.T) {
 	// The choosers: the mark is after the name, in a column of its own as the
 	// main menu's descriptions are, and the hostname of the machine after it.
 	m = send(m, ctrlKey('g'))
-	g.Regex(`(?m)^  far {13}  @ `+devbox+`$`, ansi.Strip(m.View().Content)) // as wide as "* (all sessions)"
+	g.Regex(`(?m)^  far {4}  @ `+devbox+`$`, ansi.Strip(m.View().Content)) // as wide as the default one's name
 	g.Has(m.View().Content, th.online.Render("@"))
 }
 
@@ -1924,6 +1924,41 @@ func TestModelMarkKeepsItsColor(t *testing.T) {
 		g.Has(ns.rowView(true, 80)[0], mark+th.desc.Bold(true).Render(desc[1:]))
 		g.Has(sess.rowView(false, 80)[0], th.item.Render("zed  (")+mark+th.item.Render(" far)"))
 		g.Has(sess.rowView(true, 80)[0], th.sel.Render("> zed  (")+mark+th.sel.Render(" far)"))
+	}
+}
+
+// The list of namespaces says of the default one that it is this machine's, of "*"
+// that it is every session, and of whichever the menu is in that it is the
+// current one, underlined each. "*" is found by what it says.
+func TestModelNamespaceListSays(t *testing.T) {
+	g := got.T(t)
+	th := styles()
+
+	st := newStore(g, t)
+	g.E(st.SaveNamespace(store.Namespace{ID: nsDefault, Name: nsDefault, Default: true, Shared: true}))
+	g.E(st.SaveNamespace(store.Namespace{ID: nsWork, Name: nsWork}))
+	g.E(st.SaveNamespace(store.Namespace{ID: nsFar, Name: nsFar, Remote: &store.Remote{Host: devbox}}))
+
+	for ns, want := range map[string]map[string]string{
+		nsDefault: {"*": allNote, nsDefault: "current machine, shared, current", nsWork: "", nsFar: "@ " + devbox},
+		nsFar:     {"*": allNote, nsDefault: "current machine, shared", nsWork: "", nsFar: "@ " + devbox + ", current"},
+		proto.AllNamespaces: {
+			"*": "all sessions, current", nsDefault: "current machine, shared", nsWork: "", nsFar: "@ " + devbox,
+		},
+	} {
+		m := send(send(New(newAPI(st)).WithNamespace(ns), wide), ctrlKey('g'))
+
+		said := map[string]string{}
+		for _, it := range m.pick.all {
+			said[it.label] = it.desc
+		}
+
+		g.Desc("in %s", ns).Eq(said, want)
+
+		v := m.View().Content
+		g.Has(v, th.desc.Underline(true).Render(machineNote))
+		g.Has(v, th.desc.Bold(true).Underline(true).Render(allNote)) // the cursor is on it
+		g.Eq(rows(typeStr(m, "all s"))[0], "*")
 	}
 }
 

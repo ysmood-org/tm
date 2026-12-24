@@ -299,8 +299,8 @@ func (it pickerItem) descSpans(style lipgloss.Style) []span {
 
 // keywordSpans is text, what a row or the header says of a namespace or of a
 // session, a comma between one thing and the next, in style, with the keywords
-// among them underlined: that it is the current one, and that it is shared. A
-// word of a hostname or of a state is not one of them.
+// among them underlined: that it is the current one, say, or that it is shared
+// (see keywords). A word of a hostname or of a state is not one of them.
 func keywordSpans(text string, style lipgloss.Style) []span {
 	const comma = ", "
 
@@ -309,7 +309,7 @@ func keywordSpans(text string, style lipgloss.Style) []span {
 	at, from := 0, 0 // where what is said now starts, and what is in no span yet
 
 	for said := range strings.SplitSeq(text, comma) {
-		if said == currentHint || said == sharedNote {
+		if slices.Contains(keywords, said) {
 			if from < at {
 				spans = append(spans, span{text: text[from:at], style: style})
 			}

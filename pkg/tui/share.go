@@ -351,20 +351,31 @@ func (k remoteMark) render() string { return k.style().Render(k.glyph()) }
 // nsDesc is what a namespace's row says after its name, the same in every
 // list: for a remote one its mark (see remoteMark) and the hostname of the
 // machine it lives on, "@ devbox", which its name, being the user's to change,
-// may not tell; that a local one is shared; how it is doing; and whether the
-// menu is in it.
+// may not tell; for the default one, which stands for this machine, that it is
+// the current one's; that a local one is shared; how it is doing; and whether
+// the menu is in it.
 func (m *Model) nsDesc(n proto.Namespace) string {
 	parts := hostOf(n)
+
+	if n.Default && !n.IsRemote() {
+		parts = append(parts, machineNote)
+	}
 
 	if note := nsNote(n); note != "" {
 		parts = append(parts, note)
 	}
 
-	if n.ID == m.ns {
-		parts = append(parts, currentHint)
+	return strings.TrimSpace(markOf(n).glyph() + " " + strings.Join(m.inIt(n.ID, parts), ", "))
+}
+
+// inIt is parts, what the row of namespace ns says, with that the menu is in it
+// when it is.
+func (m *Model) inIt(ns string, parts []string) []string {
+	if ns == m.ns {
+		return append(parts, currentHint)
 	}
 
-	return strings.TrimSpace(markOf(n).glyph() + " " + strings.Join(parts, ", "))
+	return parts
 }
 
 // hostOf is the hostname of the machine a remote namespace lives on, for its row
@@ -378,8 +389,16 @@ func hostOf(n proto.Namespace) []string {
 	return []string{n.Remote.Host}
 }
 
-// sharedNote says that a namespace of this machine is shared.
-const sharedNote = "shared"
+// sharedNote says that a namespace of this machine is shared, machineNote that
+// one is this machine's own, and allNote what "*" lists.
+const (
+	sharedNote  = "shared"
+	machineNote = "current machine"
+	allNote     = "all sessions"
+)
+
+// keywords is what is underlined where it is said (see keywordSpans).
+var keywords = []string{currentHint, sharedNote, machineNote, allNote}
 
 // nsNote is what the header says after a namespace's name: that a local one is
 // shared, and how it is doing.

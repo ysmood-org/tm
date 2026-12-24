@@ -1028,8 +1028,9 @@ func (m *Model) showNamespaces(p pickPurpose) {
 	var items []pickerItem
 	if p == pickUseNamespace {
 		items = append(items, pickerItem{
-			label: "* (all sessions)", text: "* all sessions", key: nsKey(proto.AllNamespaces),
+			label: proto.AllNamespaces, text: "* " + allNote, key: nsKey(proto.AllNamespaces),
 			payload: nsPayload{id: proto.AllNamespaces, label: proto.AllNamespaces},
+			desc:    strings.Join(m.inIt(proto.AllNamespaces, []string{allNote}), ", "), markAt: -1,
 		})
 	}
 

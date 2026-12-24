@@ -487,7 +487,9 @@ the header, and in the `*` view, is marked the same way. Every list says the sam
 that of `/use-namespace` as those of `/copy` or `/pass-namespaces`: its name, which
 `/rename-namespace` changes and which may not tell the machine, then the hostname, how it is doing,
 and whether the menu is in it, in a column after the names, where the main menu has its descriptions.
-The words `current` and `shared` are underlined there, as in the header and the lists of sessions.
+The default namespace, which stands for this machine, says `current machine` there, and `*` says `all
+sessions`. These are underlined, as are the words `current`, for the one the menu is in, and
+`shared`, there and in the header and the lists of sessions.
 
 - Once a namespace is added, `/connect` asks what to call it, with the name it has filled in: enter
   keeps it. A namespace has one name, so a new one is asked of the machine it lives on, as
