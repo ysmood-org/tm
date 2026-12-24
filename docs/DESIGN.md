@@ -501,6 +501,8 @@ The words `current` and `shared` are underlined there, as in the header and the 
   meanwhile waits for it, up to 15 seconds, rather than failing as connecting: a rename, and what
   the pickers of `/forward-port`, `/copy` and `/new-session` ask of that machine. So a hundred
   connected namespaces cost what the few in use do.
+- A machine is told only what changes in the namespace it connected, so two that each connected one of
+  the other's have nothing to say while nothing happens.
 - While a menu shows a namespace, the server also asks it every 15 seconds what it holds, though a
   change comes as an event anyway, and keeps a connection dialed ahead for the next attach. One
   nothing shows is neither asked nor dialed ahead for: the pings that keep its connection alive

@@ -118,7 +118,7 @@ func (s *Server) handle(c *proto.Conn, req proto.Request, scope string) (any, er
 		}
 	}
 
-	if s.handleStream(c, req.Op, a) {
+	if s.handleStream(c, req.Op, a, scope) {
 		return true, nil
 	}
 
@@ -169,13 +169,13 @@ func (s *Server) handlePeer(c *proto.Conn, op string, a proto.Args, scope string
 }
 
 // handleStream carries out the requests that are about the rpc stream c
-// they come on — what it is sent, and what the client on it shows or runs
-// inside — reporting false for any other.
-func (s *Server) handleStream(c *proto.Conn, op string, a proto.Args) bool {
+// they come on, which came in through scope — what it is sent, and what the
+// client on it shows or runs inside — reporting false for any other.
+func (s *Server) handleStream(c *proto.Conn, op string, a proto.Args, scope string) bool {
 	switch op {
 	case proto.OpSubscribe:
 		s.mu.Lock()
-		s.subs[c] = struct{}{}
+		s.subs[c] = scope
 		s.mu.Unlock()
 	case proto.OpWatch:
 		s.watch(c, a.NS)

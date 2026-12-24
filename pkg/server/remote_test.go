@@ -3,6 +3,7 @@
 package server
 
 import (
+	"context"
 	"io"
 	"net"
 	"os"
@@ -601,6 +602,65 @@ func TestForwardsAnnounced(t *testing.T) {
 	})
 }
 
+// Two machines that each connected a namespace of the other hear of nothing
+// while nothing happens: what one hears from the other isn't news to it. They
+// used to tell one another of it without end. A change still reaches the other,
+// and that is it.
+func TestConnectedBothWaysIsQuiet(t *testing.T) {
+	a := setupShare(t)
+	b := a.second(t)
+	ofA, ofB := a.work(), b.work()
+
+	for _, p := range []struct {
+		from, to *shareEnv
+		ns       string
+	}{{a, b, ofA.ID}, {b, a, ofB.ID}} {
+		addr, err := p.from.c.ShareNamespace(p.ns)
+		a.E(err)
+
+		_, err = p.to.c.Connect(addr)
+		a.E(err)
+	}
+
+	// heard is how many events a's clients are told of until none comes for a
+	// while, as many as max.
+	events := a.c.Events()
+	heard := func(atMost int) (n int) {
+		for n < atMost {
+			select {
+			case <-events:
+				n++
+			case <-time.After(500 * time.Millisecond):
+				return n
+			}
+		}
+
+		return n
+	}
+
+	const many = 50
+
+	a.Lt(heard(many), many)
+
+	a.E(b.c.RenameNamespace(ofB.ID, "renamed"))
+	a.eventually("the rename reaches a", func() bool {
+		ns, _ := a.namespace(ofB.ID)
+
+		return ns.Name == "renamed"
+	})
+	a.Lt(heard(many), many)
+}
+
+// An event is told to another machine only when it may be about the namespace it
+// came in through.
+func TestEventAbout(t *testing.T) {
+	g := got.T(t)
+
+	g.True(about(proto.Event{Kind: proto.EventSessions}, "a"))
+	g.True(about(proto.Event{Kind: proto.EventSessions, NS: "a"}, "a"))
+	g.False(about(proto.Event{Kind: proto.EventSessions, NS: "b"}, "a"))
+}
+
 // A status measures the links it is asked for: every connected namespace's, that
 // of the one asked about, or none. Its rows are there whichever it is.
 func TestStatusLinks(t *testing.T) {
@@ -645,4 +705,74 @@ func TestStatusLinks(t *testing.T) {
 	b.eventually("both are measured", func() bool { return len(measured(proto.LinksAll)) == 2 })
 	b.Eq(measured(proto.LinksOwn), names[:1])
 	b.Len(measured(proto.LinksNone), 0)
+}
+
+// A server that is stopping takes connections still, only to say that it is: it
+// is tried again after a while, and a longer one each time, not over and over,
+// which would leave it no time to stop.
+func TestStoppingServerIsLeftToStop(t *testing.T) {
+	a := setupShare(t)
+	b := a.second(t)
+
+	work := a.work()
+
+	addr, err := a.c.ShareNamespace(work.ID)
+	a.E(err)
+
+	_, err = b.c.Connect(addr)
+	b.E(err)
+
+	r := b.srv.remote(work.ID)
+	_, err = r.await()
+	b.E(err)
+
+	// a is stopping, and doesn't get any further.
+	a.srv.mu.Lock()
+	a.srv.stopping = true
+
+	streams := make([]*proto.Conn, 0, len(a.srv.streams))
+	for c := range a.srv.streams {
+		streams = append(streams, c)
+	}
+	a.srv.mu.Unlock()
+
+	defer func() {
+		a.srv.mu.Lock()
+		a.srv.stopping = false // for the cleanup to stop it
+		a.srv.mu.Unlock()
+	}()
+
+	for _, c := range streams {
+		_ = c.WriteString(proto.MsgBye, proto.ByeStopping)
+		_ = c.Close()
+	}
+
+	b.eventually("b hears of it", func() bool {
+		ns, _ := b.namespace(work.ID)
+
+		return strings.HasPrefix(ns.State, proto.StateOffline)
+	})
+
+	sent := func() int64 {
+		r.mu.Lock()
+		tun := r.tun
+		r.mu.Unlock()
+
+		if tun == nil {
+			return 0
+		}
+
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+
+		l, _ := tun.Link(ctx)
+
+		return l.Sent
+	}
+
+	// Each try sends a few hundred bytes.
+	before := sent()
+
+	time.Sleep(2 * time.Second)
+	b.Lt(sent()-before, int64(10<<10))
 }

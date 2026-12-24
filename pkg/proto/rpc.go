@@ -22,7 +22,8 @@ type Reply struct {
 type Event struct {
 	// Kind is EventSessions or EventNamespaces.
 	Kind string `json:"kind"`
-	// NS is the namespace whose sessions changed, when Kind is EventSessions.
+	// NS is the namespace it is about, when that is known: whose sessions
+	// changed, or whose state. Empty, it may be any.
 	NS string `json:"ns,omitempty"`
 	// Reason is the Bye's reason, when Kind is EventBye.
 	Reason string `json:"reason,omitempty"`

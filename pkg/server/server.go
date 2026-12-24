@@ -35,9 +35,10 @@ type Server struct {
 	mu sync.Mutex
 	// streams is every open client stream, so stopping can say Bye on each.
 	streams map[*proto.Conn]struct{}
-	// subs is the rpc streams that subscribed to events, and views the
-	// namespace the menu of the client on an rpc stream shows (see watch).
-	subs  map[*proto.Conn]struct{}
+	// subs is the rpc streams that subscribed to events, each with the scope it
+	// came in through, and views the namespace the menu of the client on an rpc
+	// stream shows (see watch).
+	subs  map[*proto.Conn]string
 	views map[*proto.Conn]string
 	// workers is the control connection to each session's worker, by id.
 	workers map[string]*proto.Conn
@@ -174,7 +175,7 @@ func New(core *Core) *Server {
 		started:      time.Now(),
 		access:       func() proto.Access { return proto.Access{} },
 		streams:      map[*proto.Conn]struct{}{},
-		subs:         map[*proto.Conn]struct{}{},
+		subs:         map[*proto.Conn]string{},
 		views:        map[*proto.Conn]string{},
 		workers:      map[string]*proto.Conn{},
 		incompatible: map[string]bool{},
@@ -587,7 +588,11 @@ func (s *Server) dropStream(c *proto.Conn, scope string) {
 	s.unshown(shown)
 }
 
-// broadcast pushes ev to every subscribed rpc stream.
+// broadcast pushes ev to every subscribed rpc stream, but to one of another
+// machine, which came in through a shared namespace, only when ev may be about
+// that. It is none of the others' business; and two machines that each connected
+// a namespace of the other would never be done telling one another: what one
+// hears of has it ask again, and say so.
 func (s *Server) broadcast(ev proto.Event) {
 	data, err := json.Marshal(ev)
 	if err != nil {
@@ -597,8 +602,10 @@ func (s *Server) broadcast(ev proto.Event) {
 	s.mu.Lock()
 	subs := make([]*proto.Conn, 0, len(s.subs))
 
-	for c := range s.subs {
-		subs = append(subs, c)
+	for c, scope := range s.subs {
+		if scope == "" || about(ev, scope) {
+			subs = append(subs, c)
+		}
 	}
 	s.mu.Unlock()
 
@@ -613,6 +620,9 @@ func (s *Server) broadcast(ev proto.Event) {
 		s.kickAnnounce()
 	}
 }
+
+// about reports whether ev may be about namespace ns.
+func about(ev proto.Event, ns string) bool { return ev.NS == "" || ev.NS == ns }
 
 // serveAttach routes an attach stream to its session's worker: it opens the
 // worker's side of the stream, then copies frames both ways, holding output

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log"
 	"net"
+	"reflect"
 	"slices"
 	"sync"
 	"time"
@@ -425,7 +426,7 @@ func (s *Server) keyFor(addr string) *transport.Identity {
 // watchRemote keeps remote namespace r connected while it is needed: it opens
 // an rpc stream through the tunnel, keeps the session list cached from the
 // remote server's events, and marks the namespace offline — retrying with
-// backoff — when it can't be reached.
+// backoff — when it can't be reached, or ends the connection as it begins.
 func (s *Server) watchRemote(r *remote) {
 	defer func() {
 		r.mu.Lock()
@@ -456,31 +457,56 @@ func (s *Server) watchRemote(r *remote) {
 			continue
 		}
 
-		backoff = time.Second
+		began := time.Now()
 
-		r.mu.Lock()
-		r.c = c
-		r.mu.Unlock()
-
-		s.spare(r)
-
-		stop := s.followRemote(r, c)
-
-		r.mu.Lock()
-		r.c = nil
-		r.mu.Unlock()
-
-		// The connection was lost, or is being let go: a stream dialed while
-		// it was up may be as dead.
-		r.dropSpare()
-
-		_ = c.Close()
-
-		if stop {
+		if s.serveRemote(r, c) {
 			return
 		}
+
+		if time.Since(began) >= lasted {
+			backoff = time.Second // it was lost: it may be back at once
+
+			continue
+		}
+
+		// A server that is stopping still takes connections, only to say so:
+		// asked again and again it would have no time to stop.
+		if !s.wait(r, backoff) {
+			return
+		}
+
+		backoff = min(2*backoff, maxBackoff)
 	}
 }
+
+// serveRemote has requests about remote namespace r go through c, a new
+// connection to its server, for as long as that lasts, and reports whether
+// there is no reason for another (see followRemote).
+func (s *Server) serveRemote(r *remote, c *client.Client) (stop bool) {
+	r.mu.Lock()
+	r.c = c
+	r.mu.Unlock()
+
+	s.spare(r)
+
+	stop = s.followRemote(r, c)
+
+	r.mu.Lock()
+	r.c = nil
+	r.mu.Unlock()
+
+	// The connection was lost, or is being let go: a stream dialed while it was
+	// up may be as dead.
+	r.dropSpare()
+
+	_ = c.Close()
+
+	return stop
+}
+
+// lasted is how long a connection to a remote namespace's server is up for
+// having been one: one that ended sooner is a failed attempt.
+const lasted = time.Second
 
 // followRemote follows a connected remote namespace until the connection is
 // lost (false: reconnect) or there is no reason to go on (true): the address
@@ -508,6 +534,11 @@ func (s *Server) followRemote(r *remote, c *client.Client) (stop bool) {
 		case ev := <-events:
 			if ev.Kind == proto.EventBye {
 				return s.remoteBye(r, ev.Reason)
+			}
+
+			// An older tm there says what changes in its other namespaces too.
+			if !about(ev, r.id) {
+				continue
 			}
 
 			if s.refreshRemote(r, c) != nil {
@@ -603,10 +634,23 @@ func (s *Server) wait(r *remote, d time.Duration) bool {
 	}
 }
 
-// refreshRemote refetches the remote namespace's sessions — and its name and
-// host, which can change there — and tells local subscribers.
+// refreshRemote refetches the remote namespace's sessions — and, at the same
+// time, its name and host, which can change there — and tells local subscribers
+// what changed.
 func (s *Server) refreshRemote(r *remote, c *client.Client) error {
-	err := r.fetchSessions(func() ([]proto.Session, error) {
+	type answer struct {
+		list []proto.Namespace
+		err  error
+	}
+
+	named := make(chan answer, 1)
+
+	go func() {
+		list, err := timed(c.Namespaces)
+		named <- answer{list, err}
+	}()
+
+	changed, err := r.fetchSessions(func() ([]proto.Session, error) {
 		return timed(func() ([]proto.Session, error) { return c.Sessions(r.id) })
 	})
 	if err != nil {
@@ -616,21 +660,24 @@ func (s *Server) refreshRemote(r *remote, c *client.Client) error {
 		return err
 	}
 
-	list, err := timed(c.Namespaces)
-	if err == nil && len(list) == 1 && list[0].ID == r.id {
-		s.syncRemote(r, list[0].Name, c.Host())
+	if ns := <-named; ns.err == nil && len(ns.list) == 1 && ns.list[0].ID == r.id {
+		s.syncRemote(r, ns.list[0].Name, c.Host())
 	}
 
 	s.setRemoteState(r, "")
-	s.broadcast(proto.Event{Kind: proto.EventSessions, NS: r.id})
+
+	if changed {
+		s.broadcast(proto.Event{Kind: proto.EventSessions, NS: r.id})
+	}
 
 	return nil
 }
 
 // fetchSessions keeps the session list fetch returns as r's, fetching again
 // when a session was dropped while it was on its way: a list the remote server
-// made before the session ended would put it back.
-func (r *remote) fetchSessions(fetch func() ([]proto.Session, error)) error {
+// made before the session ended would put it back. It reports whether the list
+// is another than r had.
+func (r *remote) fetchSessions(fetch func() ([]proto.Session, error)) (changed bool, err error) {
 	for {
 		r.mu.Lock()
 		drops := r.drops
@@ -638,22 +685,25 @@ func (r *remote) fetchSessions(fetch func() ([]proto.Session, error)) error {
 
 		sessions, err := fetch()
 		if err != nil {
-			return err
+			return false, err
 		}
 
 		r.mu.Lock()
 
 		fresh := r.drops == drops
 		if fresh {
+			changed = !slices.EqualFunc(r.sessions, sessions, sameSession)
 			r.sessions = sessions
 		}
 		r.mu.Unlock()
 
 		if fresh {
-			return nil
+			return changed, nil
 		}
 	}
 }
+
+func sameSession(a, b proto.Session) bool { return reflect.DeepEqual(a, b) }
 
 // drop takes session id, which ended, off r's list.
 func (r *remote) drop(id string) {
@@ -742,7 +792,7 @@ func (s *Server) syncRemote(r *remote, name, host string) {
 		log.Printf("save remote namespace %s: %v", ns.ID, err)
 	}
 
-	s.broadcast(proto.Event{Kind: proto.EventNamespaces})
+	s.broadcast(proto.Event{Kind: proto.EventNamespaces, NS: r.id})
 }
 
 // setRemoteState records r's state, telling subscribers — and the log — when
@@ -755,7 +805,7 @@ func (s *Server) setRemoteState(r *remote, state string) {
 
 	if changed {
 		log.Printf("remote namespace %s: %s", r.id, cmp.Or(state, "connected"))
-		s.broadcast(proto.Event{Kind: proto.EventNamespaces})
+		s.broadcast(proto.Event{Kind: proto.EventNamespaces, NS: r.id})
 	}
 }
 
