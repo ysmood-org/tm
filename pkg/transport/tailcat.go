@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -117,15 +118,24 @@ type Options struct {
 	Identity *Identity
 }
 
+// verbose matches what starts tailcat's verbose debug lines, after the name of
+// the part of it that says them, if any: "[v1] Accept: ...", "wg: [v2] peer...".
+var verbose = regexp.MustCompile(`^([\w.-]+: )*\[v\d?\]`)
+
 // logf wraps opt.Logf so it never writes secret, and drops tailcat's verbose
-// debug lines.
+// debug lines: a few every minute for each connection, for good.
 func (opt Options) logf(secret string) func(string, ...any) {
 	return func(format string, args ...any) {
-		if opt.Logf == nil || strings.HasPrefix(format, "[v") {
+		if opt.Logf == nil || verbose.MatchString(format) {
 			return
 		}
 
+		// A part of tailcat may pass a line on whole, as an argument.
 		msg := strings.TrimSpace(strings.ReplaceAll(fmt.Sprintf(format, args...), secret, "<address>"))
+		if verbose.MatchString(msg) {
+			return
+		}
+
 		opt.Logf("tailcat: %s", msg)
 	}
 }
@@ -155,6 +165,7 @@ func Listen(ctx context.Context, keys *Keys, opt Options) (*Share, error) {
 		PresharedKey: keys.PSK,
 		Region:       region,
 		DERPMapURL:   opt.DERPMapURL,
+		DERPMapCache: relays,
 		Logf:         opt.logf(addr),
 	}
 
@@ -172,7 +183,7 @@ func Listen(ctx context.Context, keys *Keys, opt Options) (*Share, error) {
 // first when it names none — or one the relay list no longer has, which no
 // address can reach.
 func pickRegion(ctx context.Context, keys *Keys, opt Options) (*tailcfg.DERPRegion, error) {
-	fetch := []any{tailcat.ExpandForServer}
+	fetch := []any{tailcat.ExpandForServer, relays}
 	if opt.DERPMapURL != "" {
 		fetch = append(fetch, tailcat.DERPMapURL(opt.DERPMapURL))
 	}
@@ -290,6 +301,8 @@ func (s *Share) Close() error {
 type Tunnel struct {
 	c     *tailcat.Client
 	proof []byte
+	// relayURL is where its relay list is from (see Options.DERPMapURL).
+	relayURL string
 
 	// since is when its first stream opened, in UnixNano, and sent and received
 	// the bytes its streams carried (see Link).
@@ -326,9 +339,10 @@ func NewTunnel(addr string, opt Options) *Tunnel {
 	c := tailcat.NewClient(tailcat.Addr(addr))
 	c.Key = node
 	c.DERPMapURL = opt.DERPMapURL
+	c.DERPMapCache = relays
 	c.Logf = opt.logf(addr)
 
-	return &Tunnel{c: c, proof: id.proof(node.Public())}
+	return &Tunnel{c: c, proof: id.proof(node.Public()), relayURL: opt.DERPMapURL}
 }
 
 // Dial opens a stream to the remote namespace's server, opening it with the
@@ -336,6 +350,8 @@ func NewTunnel(addr string, opt Options) *Tunnel {
 func (t *Tunnel) Dial(ctx context.Context) (net.Conn, error) {
 	tc, err := t.c.DialTCPPort(ctx, port)
 	if err != nil {
+		relays.distrust(t.relayURL)
+
 		return nil, err
 	}
 
@@ -375,7 +391,7 @@ func (t *Tunnel) Ping(ctx context.Context) error {
 func (t *Tunnel) Link(ctx context.Context) (proto.Link, error) {
 	var l proto.Link
 
-	r, err := t.c.DiscoPing(ctx)
+	r, err := repeat(ctx, pingAgain, t.c.DiscoPing)
 	if err == nil {
 		l = link(r.Endpoint, r.DERPRegionCode)
 		l.RTT = time.Duration(r.LatencySeconds * float64(time.Second))
@@ -388,6 +404,50 @@ func (t *Tunnel) Link(ctx context.Context) (proto.Link, error) {
 	}
 
 	return l, err
+}
+
+// pingAgain is how long a ping's answer is waited for before another is sent: a
+// ping is a packet, which can get lost, and most machines answer well within
+// it.
+const pingAgain = 400 * time.Millisecond
+
+// repeat runs ask until one run of it has an answer, starting another each time
+// the ones before had none for every. An answer that comes late still counts.
+// An error is an answer too.
+func repeat[T any](ctx context.Context, every time.Duration, ask func(context.Context) (T, error)) (T, error) {
+	type answer struct {
+		res T
+		err error
+	}
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel() // the runs still waiting
+
+	got := make(chan answer)
+
+	again := time.NewTicker(every)
+	defer again.Stop()
+
+	for {
+		go func() {
+			res, err := ask(ctx)
+
+			select {
+			case got <- answer{res, err}:
+			case <-ctx.Done():
+			}
+		}()
+
+		select {
+		case a := <-got:
+			return a.res, a.err
+		case <-again.C:
+		case <-ctx.Done():
+			var none T
+
+			return none, ctx.Err()
+		}
+	}
 }
 
 // Relay is the relay region the tunnel goes through until it is direct (see

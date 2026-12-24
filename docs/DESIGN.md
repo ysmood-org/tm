@@ -445,6 +445,9 @@ A slow link is otherwise made up for where it shows:
   question, and what is typed meanwhile is typed into what the answer opens. What changes something
   over there can't be taken back, so it is waited out, and takes no key but `Ctrl-C`, which leaves
   tm.
+- The relay list, which takes most of a second to fetch from far away, is fetched at the first
+  connection and then renewed behind the ones after, which use the list there is: only a connection
+  that failed has the next one wait for a new list.
 - Attaching to a session on another machine takes one round trip before its screen starts to
   arrive: the connection is dialed ahead of need, and the request goes out with the greeting.
 - `/history` on a session of another machine opens at once on the recent end of a long history,
