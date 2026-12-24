@@ -284,6 +284,10 @@ func (v *vt) apply(params string, final byte) {
 		v.cc = 0
 	case 'G', '`': // CHA, HPA: to a column
 		v.col(n(0, 1) - 1)
+	case 'I': // CHT: forward to a tab stop, one every 8 columns
+		v.col((v.cc/8 + n(0, 1)) * 8)
+	case 'Z': // CBT: back to one
+		v.col(((v.cc+7)/8 - n(0, 1)) * 8)
 	case 'd': // VPA: to a row
 		v.row(n(0, 1) - 1)
 	case 'H', 'f':
@@ -383,6 +387,26 @@ func (v *vt) screen() string {
 // cursorLine is the line the cursor is sitting on, so a test can check the
 // resumed session put it back on the shell's prompt.
 func (v *vt) cursorLine() string { return v.line(v.cur[v.cr]) }
+
+// A cursor sent to a tab stop, which is the shortest way to some columns for an
+// xterm, goes there and no further than the row.
+func TestVTTabStops(t *testing.T) {
+	g := got.T(t)
+
+	for seq, col := range map[string]int{
+		"\x1b[12G\x1b[Z":  8,  // from between two
+		"\x1b[9G\x1b[Z":   0,  // from one, to the one before
+		"\x1b[20G\x1b[2Z": 8,  // two back
+		"\x1b[3G\x1b[9Z":  0,  // no further than the first column
+		"\x1b[3G\x1b[I":   8,  // forward
+		"\x1b[9G\x1b[I":   16, // from one, to the next
+		"\x1b[9G\x1b[9I":  39, // no further than the last column
+	} {
+		v := newVT(2, 40)
+		v.feed([]byte(seq))
+		g.Desc("%q", seq).Eq(v.cc, col)
+	}
+}
 
 // With no TERM set, as in CI, Bubble Tea adds a character to a row by typing it in
 // insert mode: the row keeps what follows, where typing over it would leave the row a

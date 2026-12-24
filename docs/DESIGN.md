@@ -441,9 +441,10 @@ A slow link is otherwise made up for where it shows:
   as it does when its server is lost.)
 - The menu never freezes on another machine: what it asks of one — how a session is doing, a name
   for a new session, to kill one — is asked in the background, and the header, or the row it is
-  about, says what is waited for, its dots moving: `asking about web...`. `esc` gives up a question,
-  and what is typed meanwhile is typed into what the answer opens. What changes something over
-  there can't be taken back, so it is waited out, and takes no key but `Ctrl-C`, which leaves tm.
+  about, says what is waited for, with dots that move: `asking about web...`. `esc` gives up a
+  question, and what is typed meanwhile is typed into what the answer opens. What changes something
+  over there can't be taken back, so it is waited out, and takes no key but `Ctrl-C`, which leaves
+  tm.
 - Attaching to a session on another machine takes one round trip before its screen starts to
   arrive: the connection is dialed ahead of need, and the request goes out with the greeting.
 - `/history` on a session of another machine opens at once on the recent end of a long history,

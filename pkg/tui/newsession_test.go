@@ -481,7 +481,7 @@ func TestNewSessionDirRemote(t *testing.T) {
 	m = typeFar(m, farSrv)
 
 	m, asking = step(m, tea.KeyPressMsg{Code: '/', Text: "/"})
-	g.Eq(rows(m), []string{"..."})
+	g.Eq(rows(m), []string{ellipsis})
 
 	m = deliver(m, asking)
 	g.Eq(rows(m), []string{farSrv, farData, farJobs, farSite})

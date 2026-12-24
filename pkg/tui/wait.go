@@ -17,23 +17,41 @@ import (
 
 // tickEvery is how long something is waited for before the dots that say so
 // move, and then before they move again.
-const tickEvery = 250 * time.Millisecond
+const tickEvery = 400 * time.Millisecond
 
-// dotFrames is what the dots of something waited for look like in turn, each as
-// wide as the others, so what is around them stays where it is. They stand
-// still as an ellipsis.
-var dotFrames = [...]string{ellipsis, ".  ", ".. "}
+// dotFrames is what the dots of something waited for look like, one after the
+// other: an ellipsis, which they stand still as, that scrolls out to the right
+// and in again from the left. Each is as wide as the others, so what is around
+// them stays where it is.
+var dotFrames = [...]string{ellipsis, " ..", "  .", ".  ", ".. "}
 
-// tickMsg moves the dots of what is waited for to a frame of dotFrames. rest
+// movingDots is the dots of what is waited for: the one of dotFrames they are
+// at, and when they got there.
+type movingDots struct {
+	frame int
+	moved time.Time
+}
+
+// tick moves the dots on at the time at. Several things may be waited for at
+// once, each with ticks of its own: those that come in between are for nothing,
+// so the dots move no faster.
+func (d *movingDots) tick(at time.Time) {
+	if at.Sub(d.moved) >= tickEvery {
+		d.frame, d.moved = (d.frame+1)%len(dotFrames), at
+	}
+}
+
+func (d movingDots) String() string { return dotFrames[d.frame] }
+
+// tickMsg says that something is still being waited for at the time at. rest
 // goes on waiting for it.
 type tickMsg struct {
-	frame int
-	rest  tea.Cmd
+	at   time.Time
+	rest tea.Cmd
 }
 
 // patient is a command that runs run, which may take a while, with a tickMsg
-// for every tickEvery that it does before the message it comes to. Several may
-// run at once: the clock says which frame it is, whichever of them ticks.
+// for every tickEvery that it does before the message it comes to.
 func patient(run func() tea.Msg) tea.Cmd {
 	return func() tea.Msg {
 		done := make(chan tea.Msg, 1)
@@ -54,16 +72,14 @@ func await(done <-chan tea.Msg, every time.Duration) tea.Cmd {
 		select {
 		case msg := <-done:
 			return msg
-		case now := <-tick.C:
-			frame := int(now.UnixMilli()/tickEvery.Milliseconds()) % len(dotFrames)
-
-			return tickMsg{frame: frame, rest: await(done, every)}
+		case at := <-tick.C:
+			return tickMsg{at: at, rest: await(done, every)}
 		}
 	}
 }
 
 // dots is the dots of what is waited for, as they are now.
-func (m Model) dots() string { return dotFrames[m.pick.frame] }
+func (m Model) dots() string { return m.pick.dots.String() }
 
 // moving is text with the ellipsis it ends with, which says that it is being
 // waited for, moving.
@@ -73,6 +89,16 @@ func (m Model) moving(text string) string {
 	}
 
 	return text
+}
+
+// still has the dots stand still once msg brings what was waited for, or some of
+// it. What the user does meanwhile, or another tm, leaves them where they are.
+func (m *Model) still(msg tea.Msg) {
+	switch msg.(type) {
+	case tickMsg, tea.KeyPressMsg, tea.PasteMsg, tea.WindowSizeMsg, eventMsg:
+	default:
+		m.pick.dots = movingDots{}
+	}
 }
 
 // askingRow stands in a list for the rows another machine is asked for, desc
@@ -96,7 +122,7 @@ type answered struct {
 
 // look asks something, which run does, and goes on as the answer it returns
 // says. far says that another machine is asked, or may be: it is asked in the
-// background then, the header saying what — "asking about web" — and the menu
+// background then, the header saying what — "asking about web..." — and the menu
 // stays as it is meanwhile. Esc gives it up. The other keys wait for the
 // answer, and are typed into what it opens: Enter pressed twice still takes
 // what is proposed there. run is called off to the side, so it uses nothing of

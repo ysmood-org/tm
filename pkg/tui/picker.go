@@ -384,10 +384,9 @@ type picker struct {
 	multi   bool
 	ranging bool
 	anchor  int
-	// frame is the one of dotFrames that what is waited for is drawn with: a
-	// row that is asking, and what the menu says around the list (see
-	// Model.dots).
-	frame int
+	// dots says that something is waited for, in a row that is asking and in
+	// what the menu says around the list (see Model.dots).
+	dots movingDots
 	// awaited is the row the cursor is to be put on once it is listed, or ""
 	// (see restore).
 	awaited string
@@ -901,7 +900,7 @@ func (p picker) listView(most int) string {
 	for i := range views {
 		if a, ok := items[start+i].(listAdapter); ok {
 			if a.asking {
-				a.label = dotFrames[p.frame]
+				a.label = p.dots.String()
 			}
 
 			views[i] = a.rowView(i == sel, p.width-rowMargin)

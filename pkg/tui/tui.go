@@ -1102,11 +1102,11 @@ func (m Model) rows() int {
 }
 
 func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	m.pick.frame = 0 // the dots stand still, but for a tick
+	m.still(msg)
 
 	switch msg := msg.(type) {
 	case tickMsg:
-		m.pick.frame = msg.frame
+		m.pick.dots.tick(msg.at)
 
 		return m, msg.rest
 	case answered:

@@ -70,10 +70,10 @@ type pager struct {
 	// load gets the texts, nil once it has, and failed is why it couldn't.
 	load   func() ([]PageText, error)
 	failed error
-	// slow is set while what is read, or loaded, keeps the user waiting, and
-	// frame is the one of dotFrames that says so.
-	slow  bool
-	frame int
+	// slow is set while what is read, or loaded, keeps the user waiting, which
+	// dots says.
+	slow bool
+	dots movingDots
 
 	clipboard func() (string, error)
 }
@@ -263,11 +263,12 @@ func (p *pager) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		p.width, p.height = msg.Width, msg.Height
 		clear(p.wrapped)
 	case tickMsg:
-		p.slow, p.frame = true, msg.frame
+		p.slow = true
+		p.dots.tick(msg.at)
 
 		return p, msg.rest
 	case pagerLoadedMsg:
-		p.slow, p.frame, p.load = false, 0, nil
+		p.slow, p.dots, p.load = false, movingDots{}, nil
 
 		if p.failed = msg.err; msg.err != nil {
 			return p, tea.Quit
@@ -275,7 +276,7 @@ func (p *pager) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		p.texts = pagerTexts(msg.texts)
 	case pagerReadMsg:
-		p.slow, p.frame = false, 0
+		p.slow, p.dots = false, movingDots{}
 		p.texts[msg.at].add(msg.data, msg.err)
 	case pagerSeekMsg:
 		p.onSeek(msg)
@@ -523,7 +524,7 @@ func (p *pager) last() []string {
 
 	switch {
 	case p.slow && (p.load != nil || t.reading && len(t.lines)+len(t.line) == 0):
-		return p.statusRows("loading" + dotFrames[p.frame] + " | q: go back")
+		return p.statusRows("loading" + p.dots.String() + " | q: go back")
 	case p.ask != nil:
 		return drawInput(p.ask.in, max(1, p.width))
 	case p.seeking != nil:
@@ -562,7 +563,7 @@ func (p *pager) where(line int) string {
 
 	switch {
 	case !t.done && t.toEnd:
-		return dotFrames[p.frame] // on the way there
+		return p.dots.String() // on the way there
 	case !t.done:
 		return "more"
 	case !p.end().after(t.top):

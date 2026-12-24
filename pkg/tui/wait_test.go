@@ -54,7 +54,7 @@ func TestPatient(t *testing.T) {
 	for range 5 {
 		tick, ok := wait().(tickMsg)
 		g.True(ok)
-		g.Lt(tick.frame, len(dotFrames))
+
 		wait = tick.rest
 	}
 
@@ -74,12 +74,47 @@ func TestPatient(t *testing.T) {
 	}
 }
 
-// The dots take the same room whichever frame they are at.
+// ticks is n ticks, a move of the dots apart.
+func ticks(n int) []tea.Msg {
+	out := make([]tea.Msg, n)
+	at := time.Now()
+
+	for i := range out {
+		out[i] = tickMsg{at: at.Add(time.Duration(i) * tickEvery)}
+	}
+
+	return out
+}
+
+// The dots scroll: they go out to the right and come in from the left, one frame
+// after the other, no faster for more than one thing being waited for.
+func TestMovingDots(t *testing.T) {
+	g := got.T(t)
+
+	var d movingDots
+
+	g.Eq(d.String(), ellipsis)
+
+	at := time.Now()
+
+	for _, want := range []string{" ..", "  .", ".  ", ".. ", ellipsis, " .."} {
+		d.tick(at)
+		g.Eq(d.String(), want)
+		d.tick(at.Add(tickEvery / 2)) // another's
+		g.Eq(d.String(), want)
+
+		at = at.Add(tickEvery)
+	}
+}
+
+// The dots take the same room whichever frame they are at, and none is blank.
 func TestDotFramesAreAsWide(t *testing.T) {
 	g := got.T(t)
 
 	for _, f := range dotFrames {
 		g.Len(f, len(ellipsis))
+		g.Eq(strings.Trim(f, " ."), "")
+		g.Neq(strings.TrimSpace(f), "")
 	}
 }
 
@@ -96,11 +131,14 @@ func TestInspectFarSessionWaits(t *testing.T) {
 
 	rest := func() tea.Msg { return "the rest" }
 
-	for i, want := range []string{"remote... ", "remote.   ", "remote..  "} {
+	for i, tick := range ticks(3) {
+		tick := tick.(tickMsg)
+		tick.rest = rest
+
 		var cmd tea.Cmd
 
-		m, cmd = step(m, tickMsg{frame: i, rest: rest})
-		g.Has(header(m), "asking about "+want)
+		m, cmd = step(m, tick)
+		g.Has(header(m), "asking about remote"+dotFrames[i+1]+" ")
 		g.Eq(cmd(), "the rest") // it goes on waiting
 	}
 
@@ -258,12 +296,12 @@ func TestAskingRowMoves(t *testing.T) {
 	still := ansi.Strip(m.View().Content)
 	g.Has(still, "\n  ...        asking "+nsFar)
 
-	m = send(m, tickMsg{frame: 1})
-	g.Eq(ansi.Strip(m.View().Content), strings.Replace(still, "\n  ... ", "\n  .   ", 1))
+	m = send(m, ticks(1)[0])
+	g.Eq(ansi.Strip(m.View().Content), strings.Replace(still, "\n  ... ", "\n   .. ", 1))
 
-	// A key pressed has them stand still until the next tick.
+	// A key pressed leaves them as they are.
 	m = send(m, keyDownMsg)
-	g.Has(ansi.Strip(m.View().Content), "\n> ...        asking "+nsFar)
+	g.Has(ansi.Strip(m.View().Content), "\n>  ..        asking "+nsFar)
 }
 
 // What another machine said while Tab had filled a directory in is listed with
@@ -289,8 +327,7 @@ func TestProgressMoves(t *testing.T) {
 
 	m, _ := step(typeStr(passMenu(g, t, fleet()), "/pass"), keyEnterMsg)
 	g.Has(ansi.Strip(m.View().Content), "what they have connected...")
-	g.Has(ansi.Strip(send(m, tickMsg{frame: 1}).View().Content), "what they have connected.")
-	g.False(strings.Contains(ansi.Strip(send(m, tickMsg{frame: 1}).View().Content), "connected.."))
+	g.Has(ansi.Strip(send(m, ticks(1)[0]).View().Content), "what they have connected ..")
 }
 
 // A pager whose texts another machine is asked for leaves the terminal as it is
@@ -316,11 +353,11 @@ func TestPagerLoads(t *testing.T) {
 	})
 	tp.Eq(tp.p.View(), tea.View{})
 
-	tp.update(tickMsg{frame: 1})
+	tp.update(ticks(1)[0])
 	tp.True(tp.p.View().AltScreen)
 
 	_, foot := tp.rows()
-	tp.Eq(foot, ": loading.   | q: go back")
+	tp.Eq(foot, ": loading .. | q: go back")
 
 	tp.press('j', 'G', '\t') // nothing to move in yet
 	tp.run(cmd)
@@ -353,10 +390,10 @@ func TestPagerSlowText(t *testing.T) {
 	_, foot := tp.rows()
 	tp.True(strings.HasPrefix(foot, ": more"))
 
-	tp.update(tickMsg{frame: 2})
+	tp.update(ticks(1)[0])
 
 	_, foot = tp.rows()
-	tp.Eq(foot, ": loading..  | q: go back")
+	tp.Eq(foot, ": loading .. | q: go back")
 
 	go func() {
 		_, _ = io.WriteString(w, numbered(1))
