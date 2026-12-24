@@ -132,7 +132,7 @@ func (f *farDirs) send(api client.API) tea.Cmd {
 	cmds := make([]tea.Cmd, 0, len(f.asks))
 
 	for _, ask := range f.asks {
-		cmds = append(cmds, func() tea.Msg {
+		cmds = append(cmds, patient(func() tea.Msg {
 			msg := farMsg{ask: ask}
 
 			switch {
@@ -145,7 +145,7 @@ func (f *farDirs) send(api client.API) tea.Cmd {
 			}
 
 			return msg
-		})
+		}))
 	}
 
 	f.asks = nil
@@ -171,14 +171,19 @@ func (m Model) onFar(msg farMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	if m.mode != modePick || !m.dirPicking() || m.dirNS != msg.ask.ns || m.tabbing {
+	if m.mode != modePick || !m.dirPicking() || m.dirNS != msg.ask.ns {
 		return m, nil
 	}
 
+	all := m.pick.all
 	if msg.ask.known {
-		m.pick.refresh(m.dirItems())
+		all = m.dirItems()
+	}
+
+	if m.tabbing {
+		m.pick.all = m.pick.withRecency(all)
 	} else {
-		m.pick.refresh(m.pick.all)
+		m.pick.refresh(all)
 	}
 
 	return m, nil

@@ -44,11 +44,11 @@ func (m Model) inspectNamespace(p nsPayload) (tea.Model, tea.Cmd) {
 	m.status = "asking about " + p.label + ellipsis
 	api := m.api
 
-	return m, func() tea.Msg {
+	return m, patient(func() tea.Msg {
 		ns, err := client.Inspect(api, p.id)
 
 		return inspected{id: p.id, ns: ns, err: err}
-	}
+	})
 }
 
 // onInspected pages what was learned of the namespace picked last, while the
@@ -67,9 +67,12 @@ func (m Model) onInspected(msg inspected) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	m.namespaces() // it may be called something else since the list opened
+	// It may be called something else since the list opened, and the cursor may
+	// have moved on from it.
+	m.namespaces()
+	m.noteCursor(nsKey(msg.id))
 
-	return m.page(m.viewInspection(msg.ns, time.Now()), List{pick: m.pickFor, key: nsKey(msg.id)})
+	return m.page(m.viewInspection(msg.ns, time.Now()), m.here())
 }
 
 // NamespacePage is the page /inspect-namespace shows, for a command that
@@ -214,16 +217,26 @@ func ago(t, now time.Time) string {
 // of the namespace the menu is in, as /history's is, or with Ctrl-I on the main
 // menu. Leaving the page goes back to where it was picked.
 
-// inspectSession pages how the session picked is doing.
+// inspectSession pages how the session picked is doing. The server is asked how
+// its namespace is doing too, which has it look at the machines of all that are
+// connected (see proto.Status), so with any of those it may take a while for a
+// session of this machine as well.
 func (m Model) inspectSession(p sessPayload) (tea.Model, tea.Cmd) {
-	s, err := client.InspectSession(m.api, p.ns, p.id)
-	if err != nil {
-		m.status = err.Error()
+	api := m.api
 
-		return m, nil
-	}
+	return m.look(len(m.remotes()) > 0, "asking about "+p.label, func() answer {
+		s, err := client.InspectSession(api, p.ns, p.id)
 
-	return m.page(m.viewSessionInspection(s, time.Now()), List{pick: m.pickFor, key: sessionKey(p.id)})
+		return func(m Model) (tea.Model, tea.Cmd) {
+			if err != nil {
+				m.status = err.Error()
+
+				return m, nil
+			}
+
+			return m.page(m.viewSessionInspection(s, time.Now()), m.here())
+		}
+	})
 }
 
 // SessionPage is the page /inspect-session shows, for a command that prints

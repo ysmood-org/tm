@@ -11,6 +11,7 @@
 package tui
 
 import (
+	"maps"
 	"path/filepath"
 	"runtime/debug"
 	"slices"
@@ -126,12 +127,12 @@ type Result struct {
 	Back List
 }
 
-// List is one of the menu's lists, and the row of it the cursor was on: where
-// the menu left off (see Result.Back and Model.WithList). The zero List is the
-// main menu.
+// List is one of the menu's lists, and the rows the cursor was on in it and in
+// those it was opened from: where the menu left off (see Result.Back and
+// Model.WithList). The zero List is the main menu, on its first row.
 type List struct {
-	pick pickPurpose
-	key  string // see pickerItem.key; "" for the first row
+	pick    pickPurpose
+	cursors map[pickPurpose]string // see Model.cursors
 }
 
 type cmdID int
@@ -377,6 +378,11 @@ type Model struct {
 
 	pick    picker
 	pickFor pickPurpose
+	// cursors is the row the cursor was on in each list when it was left (see
+	// pickerItem.id), which going back to the list puts it on again (see
+	// noteCursor and restoreCursor). The copies of a Model share it, so it is
+	// replaced, never written to.
+	cursors map[pickPurpose]string
 
 	input        lineInput
 	inputPurpose inputPurpose
@@ -474,6 +480,12 @@ type Model struct {
 	// renaming is set while a namespace of another machine is being renamed
 	// there (see renameNamespace).
 	renaming bool
+
+	// asked is what the menu waits for another machine to do or to say before
+	// it goes on, nil for nothing, and held the keys pressed meanwhile (see
+	// look and change).
+	asked *request
+	held  []tea.Msg
 
 	// inspecting is the namespace /inspect-namespace, or Ctrl-I in
 	// /use-namespace's list, is asking about.
@@ -1090,7 +1102,15 @@ func (m Model) rows() int {
 }
 
 func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	m.pick.frame = 0 // the dots stand still, but for a tick
+
 	switch msg := msg.(type) {
+	case tickMsg:
+		m.pick.frame = msg.frame
+
+		return m, msg.rest
+	case answered:
+		return m.onAnswered(msg)
 	case tea.WindowSizeMsg:
 		m.setSize(msg.Width, msg.Height)
 
@@ -1103,14 +1123,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.onUpgradeDone(msg)
 	case connectDone, renameDone, inspected:
 		return m.onNamespaceDone(msg)
-	case passMachineMsg:
-		return m.onPassMachine(msg)
-	case passDoneMsg:
-		return m.onPassDone(msg)
-	case upgradeMachineMsg:
-		return m.onUpgradeMachine(msg)
-	case upgradeMachineDone:
-		return m.onUpgradeMachineDone(msg)
+	case passMachineMsg, passDoneMsg, upgradeMachineMsg, upgradeMachineDone:
+		return m.onMachineDone(msg)
 	case addressDone:
 		return m.onAddressDone(msg)
 	case farMsg:
@@ -1143,18 +1157,38 @@ func (m Model) onNamespaceDone(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// onMachineDone takes what a machine that /pass-namespaces or /remote-upgrade
+// asked said, or did.
+func (m Model) onMachineDone(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case passMachineMsg:
+		return m.onPassMachine(msg)
+	case passDoneMsg:
+		return m.onPassDone(msg)
+	case upgradeMachineMsg:
+		return m.onUpgradeMachine(msg)
+	case upgradeMachineDone:
+		return m.onUpgradeMachineDone(msg)
+	}
+
+	return m, nil
+}
+
 // onKey handles a key press: the keys that act the same on every screen, then
 // what the screen being shown does with it.
 func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
-	case keyCtrlC:
+	if msg.String() == keyCtrlC {
 		m.quit = true
 
 		return m, tea.Quit
-	case keyCtrlV:
-		if m.mode == modePick || m.mode == modeInput {
-			return m, m.readClipboard()
-		}
+	}
+
+	if m.asked != nil {
+		return m.whileAsked(msg), nil
+	}
+
+	if msg.String() == keyCtrlV && (m.mode == modePick || m.mode == modeInput) {
+		return m, m.readClipboard()
 	}
 
 	switch m.mode {
@@ -1171,10 +1205,13 @@ func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if !busy {
 			m.showService()
 		}
+
+		m.restoreCursor()
 	case modeUpgrade:
 		// The upgrade ends by restarting tm, so it is waited out.
 		if !m.upgradeBusy {
 			m.showMenu()
+			m.restoreCursor()
 		}
 	case modeProgress:
 		// What is waited for on other machines takes no key but esc.
@@ -1195,6 +1232,10 @@ func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 // without bracketed paste types the text instead, which the inputs take as
 // typing.
 func (m Model) onPaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
+	if m.asked != nil {
+		return m.whileAsked(msg), nil
+	}
+
 	text := oneLine(msg.Content)
 	if text == "" {
 		return m, nil
@@ -1343,22 +1384,39 @@ func (m Model) WithNamespace(ns string) Model {
 // back to the list the row was picked from (see Result.Back), and esc goes on
 // from there. A list that has nothing left to show is the main menu instead.
 func (m Model) WithList(l List) Model {
+	m.cursors = l.cursors
+
 	switch l.pick {
 	case pickUseNamespace, pickInspectNamespace:
 		m.showNamespaces(l.pick)
 	case pickInspectSession, pickHistory:
-		if !m.showSessions(l.pick) {
-			return m
-		}
+		m.showSessions(l.pick)
 	case pickService:
 		m.showService()
 	default:
 	}
 
-	m.pick.point(l.key)
+	m.restoreCursor()
 
 	return m
 }
+
+// here is the list the menu is in, for it to reopen in (see WithList).
+func (m Model) here() List { return List{pick: m.pickFor, cursors: m.cursors} }
+
+// noteCursor notes the row with id as the one the cursor was on in the list
+// shown, for the way back to it.
+func (m *Model) noteCursor(id string) {
+	cursors := make(map[pickPurpose]string, len(m.cursors)+1)
+	maps.Copy(cursors, m.cursors)
+	cursors[m.pickFor] = id
+	m.cursors = cursors
+}
+
+// restoreCursor puts the cursor of the list just gone back to on the row it was
+// on when the list was left, wherever that is now: having been used, it may
+// lead the list. When it is gone, the cursor stays on the first row.
+func (m *Model) restoreCursor() { m.pick.restore(m.cursors[m.pickFor]) }
 
 // WithSaveNamespace gives the menu what remembers the namespace the user
 // switches to — by picking or creating one, connecting to one, or dropping the
@@ -1431,6 +1489,11 @@ const (
 )
 
 func (m Model) updatePick(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	// Whatever the key opens, going back from it is to this row.
+	it, _ := m.pick.selected()
+	m.noteCursor(it.id())
+	m.pick.awaited = ""
+
 	// Command shortcuts fire only on the main menu, where the /commands
 	// live; the scrollback and namespace sub-pickers keep these keys for
 	// navigation and text entry. Checked before the picker sees the key so a
@@ -1756,7 +1819,7 @@ func (m Model) selectMenu(p menuPayload) (tea.Model, tea.Cmd) {
 	case cmdStatus, cmdService, cmdStopServer, cmdUpgrade, cmdRemoteUpgrade:
 		return m.selectServerCmd(p.cmdID)
 	case cmdHelp:
-		return m.page(m.viewHelp(), List{})
+		return m.page(m.viewHelp(), m.here())
 	}
 
 	return m, nil
@@ -1825,16 +1888,25 @@ func (m Model) killSession(p sessPayload) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	}
 
-	if err := m.api.KillSession(p.ns, p.id); err != nil {
-		m.status = "failed to kill session: " + err.Error()
-		m.showMenu()
+	api := m.api
 
-		return m, nil
-	}
+	return m.change(m.remoteNS(p.ns) != "", "killing "+p.label, func() answer {
+		err := api.KillSession(p.ns, p.id)
 
-	m.showMenu()
+		return func(m Model) (tea.Model, tea.Cmd) {
+			if err != nil {
+				m.status = "failed to kill session: " + err.Error()
+			}
 
-	return m, m.printNotice(attach.KilledSessionNotice(p.label))
+			m.showMenu()
+
+			if err != nil {
+				return m, nil
+			}
+
+			return m, m.printNotice(attach.KilledSessionNotice(p.label))
+		}
+	})
 }
 
 // clearHistory wipes the chosen session's recorded history: the controller asks
@@ -1845,16 +1917,25 @@ func (m Model) killSession(p sessPayload) (tea.Model, tea.Cmd) {
 // inline: the menu returns to the main list and the wipe is printed above it,
 // where it stays in the scrollback.
 func (m Model) clearHistory(p sessPayload) (tea.Model, tea.Cmd) {
-	if err := m.api.ClearHistory(p.ns, p.id); err != nil {
-		m.status = "failed to clear history: " + err.Error()
-		m.showMenu()
+	api := m.api
 
-		return m, nil
-	}
+	return m.change(m.remoteNS(p.ns) != "", "clearing the history of "+p.label, func() answer {
+		err := api.ClearHistory(p.ns, p.id)
 
-	m.showMenu()
+		return func(m Model) (tea.Model, tea.Cmd) {
+			if err != nil {
+				m.status = "failed to clear history: " + err.Error()
+			}
 
-	return m, m.printNotice(attach.ClearedHistoryNotice(p.label))
+			m.showMenu()
+
+			if err != nil {
+				return m, nil
+			}
+
+			return m, m.printNotice(attach.ClearedHistoryNotice(p.label))
+		}
+	})
 }
 
 // viewHistory records the /history pick and quits so app.Run can page the
@@ -1862,7 +1943,7 @@ func (m Model) clearHistory(p sessPayload) (tea.Model, tea.Cmd) {
 // Like attach it does no work here: the pager takes over the whole terminal, so
 // it can only run after Bubble Tea has released it (see ActionHistory).
 func (m Model) viewHistory(p sessPayload) (tea.Model, tea.Cmd) {
-	m.result = Result{Action: ActionHistory, NS: p.ns, ID: p.id, Back: List{pick: m.pickFor, key: sessionKey(p.id)}}
+	m.result = Result{Action: ActionHistory, NS: p.ns, ID: p.id, Back: m.here()}
 	m.quit = true
 
 	return m, tea.Quit
@@ -1940,7 +2021,8 @@ func (m *Model) enterInput(p inputPurpose, prompt, value string) {
 // back is esc, and Ctrl-D on an empty line, which do the same on every screen
 // that takes them: they go back one step. In a command made of steps that is
 // the step before the one shown, opened as the command first opened it — a
-// prompt of /forward-port's with what was typed there. From a command's first
+// prompt of /forward-port's with what was typed there — but for the cursor,
+// which is on the row it was on (see restoreCursor). From a command's first
 // step it is the main menu, and from the main menu it is out of it: the
 // session the menu is open over resumes, or tm ends, its sessions still
 // running.
@@ -1963,6 +2045,10 @@ func (m Model) back() (tea.Model, tea.Cmd) {
 		m.progressBack()
 	case modeService, modeUpgrade:
 		// What a command did: any key leaves these (see onKey).
+	}
+
+	if m.mode == modePick {
+		m.restoreCursor()
 	}
 
 	return m, nil
@@ -2090,47 +2176,12 @@ func (m Model) submitInput(val string) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 
-		// Spawn synchronously and attach in the same step, so the menu tears down
-		// straight from the name prompt to the new session — no intermediate frame.
-		// Bubble Tea is mid-update here, so it never repaints the menu in between.
-		sess, err := m.api.CreateSession(proto.CreateSession{
+		return m.startSession(proto.CreateSession{
 			NS: m.targetNamespace(), Name: val,
 			Cwd: m.newDir, Env: m.origin.Env, Shell: m.origin.Shell,
 		})
-		if err != nil {
-			m.status = "failed to start session: " + err.Error()
-			m.showMenu()
-
-			return m, nil
-		}
-
-		// The attach replays the session's window, which is what makes the shell's
-		// first prompt show up: the worker reports ready as soon as the shell starts,
-		// which can be after it has already printed its prompt into the log — common
-		// on Linux, rare on macOS — so without a replay the prompt is recorded but
-		// never sent, and the new session opens to a blank screen until the user
-		// presses Enter. A brand-new session's window is just that prompt, so the
-		// replay shows nothing more.
-		return m.attach(sess.Namespace, sess.ID)
 	case inputRenameSession:
-		// A rejected name (empty, or one a sibling session already holds) leaves the
-		// prompt open with the typed text intact — the header carries the reason — so
-		// the user can edit it rather than start over; esc backs out.
-		if err := m.api.RenameSession(m.pendingNS, m.pendingID, val); err != nil {
-			m.status = err.Error()
-
-			return m, nil
-		}
-
-		renamed := m.sessionName(m.pendingNS, m.pendingID, val)
-		old := m.pendingName
-		m.showMenu() // rebuild the list, and the header, so the session reads by its new name
-
-		if old == renamed {
-			return m, nil // submitted the name it already had: nothing happened, say nothing
-		}
-
-		return m, m.printNotice(attach.RenamedSessionNotice(old, renamed))
+		return m.renameSession(val)
 	case inputRenameNamespace, inputNameConnected:
 		return m.renameNamespace(val)
 	case inputConnect:
@@ -2142,6 +2193,66 @@ func (m Model) submitInput(val string) (tea.Model, tea.Cmd) {
 	}
 
 	return m, nil
+}
+
+// startSession starts the session req asks for and attaches to it. One of this
+// machine is started and attached to in the same step, so the menu tears down
+// straight from the name prompt to the new session — no intermediate frame:
+// Bubble Tea is mid-update here, so it never repaints the menu in between.
+//
+// The attach replays the session's window, which is what makes the shell's
+// first prompt show up: the worker reports ready as soon as the shell starts,
+// which can be after it has already printed its prompt into the log — common
+// on Linux, rare on macOS — so without a replay the prompt is recorded but
+// never sent, and the new session opens to a blank screen until the user
+// presses Enter. A brand-new session's window is just that prompt, so the
+// replay shows nothing more.
+func (m Model) startSession(req proto.CreateSession) (tea.Model, tea.Cmd) {
+	api := m.api
+
+	return m.change(m.remoteNS(req.NS) != "", "starting "+req.Name, func() answer {
+		sess, err := api.CreateSession(req)
+
+		return func(m Model) (tea.Model, tea.Cmd) {
+			if err != nil {
+				m.status = "failed to start session: " + err.Error()
+				m.showMenu()
+
+				return m, nil
+			}
+
+			return m.attach(sess.Namespace, sess.ID)
+		}
+	})
+}
+
+// renameSession renames the session picked to name. A rejected name (empty, or
+// one a sibling session already holds) leaves the prompt open with the typed
+// text intact — the header carries the reason — so the user can edit it rather
+// than start over; esc backs out.
+func (m Model) renameSession(name string) (tea.Model, tea.Cmd) {
+	api, ns, id, old := m.api, m.pendingNS, m.pendingID, m.pendingName
+
+	return m.change(m.remoteNS(ns) != "", "renaming "+old, func() answer {
+		err := api.RenameSession(ns, id, name)
+
+		return func(m Model) (tea.Model, tea.Cmd) {
+			if err != nil {
+				m.status = err.Error()
+
+				return m, nil
+			}
+
+			renamed := m.sessionName(ns, id, name)
+			m.showMenu() // rebuild the list, and the header, so the session reads by its new name
+
+			if old == renamed {
+				return m, nil // submitted the name it already had: nothing happened, say nothing
+			}
+
+			return m, m.printNotice(attach.RenamedSessionNotice(old, renamed))
+		}
+	})
 }
 
 // connectDone carries the outcome of a /connect back from the background,
@@ -2169,11 +2280,11 @@ func (m Model) connect(addr string) (tea.Model, tea.Cmd) {
 	m.status = "connecting" + ellipsis
 	api := m.api
 
-	return m, func() tea.Msg {
+	return m, patient(func() tea.Msg {
 		ns, err := api.Connect(addr)
 
 		return connectDone{ns: ns, err: err}
-	}
+	})
 }
 
 // onConnectDone asks what to call the namespace /connect added. A refused
@@ -2291,7 +2402,7 @@ func (m Model) renameNamespace(val string) (tea.Model, tea.Cmd) {
 	m.renaming = true
 	m.status = "renaming" + ellipsis
 
-	return m, func() tea.Msg { return renameDone{id: id, err: api.RenameNamespace(id, val)} }
+	return m, patient(func() tea.Msg { return renameDone{id: id, err: api.RenameNamespace(id, val)} })
 }
 
 // onRenameDone goes on from the prompt a namespace was renamed in. A user who
@@ -2481,7 +2592,7 @@ func (m Model) headerParts() (title, status string) {
 	}
 
 	if m.status != "" {
-		status = th.status.Render(m.status)
+		status = th.status.Render(m.moving(m.status))
 	}
 
 	return title, status

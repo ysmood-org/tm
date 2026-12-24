@@ -103,7 +103,7 @@ func (m *Model) showService() {
 // install on the terminal (see ActionServiceInstall).
 func (m Model) selectService(a service.Action) (tea.Model, tea.Cmd) {
 	if a == service.ActionInstall && m.svc.InstallAsks() {
-		m.result = Result{Action: ActionServiceInstall, Back: List{pick: pickService}}
+		m.result = Result{Action: ActionServiceInstall, Back: m.here()}
 		m.quit = true
 
 		return m, tea.Quit
@@ -116,11 +116,11 @@ func (m Model) selectService(a service.Action) (tea.Model, tea.Cmd) {
 
 	svc := m.svc
 
-	return m, func() tea.Msg {
+	return m, patient(func() tea.Msg {
 		lines, err := svc.Run(a)
 
 		return serviceDone{action: a, lines: lines, err: err}
-	}
+	})
 }
 
 // onServiceDone shows an action's outcome — on its screen, or, when the user
@@ -157,7 +157,7 @@ func (m Model) viewService() string {
 
 	lines := m.serviceLines
 	if m.serviceBusy {
-		lines = []string{ellipsis}
+		lines = []string{m.dots()}
 	}
 
 	for _, l := range lines {

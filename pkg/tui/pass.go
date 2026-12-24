@@ -121,11 +121,11 @@ func (m Model) askMachine(via []string) tea.Cmd {
 
 	m.pass.asked++
 
-	return func() tea.Msg {
+	return patient(func() tea.Msg {
 		machine, err := api.Machine(via)
 
 		return passMachineMsg{gen: gen, via: via, machine: machine, err: err}
-	}
+	})
 }
 
 // showPass opens /pass-namespaces: it starts looking at what the machines in
@@ -333,11 +333,11 @@ func (m Model) passSelected() (tea.Model, tea.Cmd) {
 	for at, job := range jobs {
 		p := client.PassOf(job.src, w.dest)
 
-		cmds = append(cmds, func() tea.Msg {
+		cmds = append(cmds, patient(func() tea.Msg {
 			already, err := api.PassNamespace(p)
 
 			return passDoneMsg{gen: w.gen, at: at, already: already, err: err}
-		})
+		}))
 	}
 
 	return m, tea.Batch(cmds...)

@@ -14,6 +14,7 @@ import (
 
 const (
 	cmdStatusLabel = "/status"
+	cmdHelpLabel   = "/help"
 	cmdRenameLabel = "/rename-session"
 )
 
@@ -43,10 +44,10 @@ func TestRankRecentFirstWithinGroups(t *testing.T) {
 
 	items := []pickerItem{
 		sess("api", 0), sess("web", 2), sess("db", 1),
-		cmd("/new-session", 0), cmd("/help", 0), cmd(cmdStatusLabel, 1),
+		cmd("/new-session", 0), cmd(cmdHelpLabel, 0), cmd(cmdStatusLabel, 1),
 	}
 
-	g.Eq(labels(items, rankItems(items, "")), []string{"db", "web", "api", cmdStatusLabel, "/new-session", "/help"})
+	g.Eq(labels(items, rankItems(items, "")), []string{"db", "web", "api", cmdStatusLabel, "/new-session", cmdHelpLabel})
 }
 
 // With a query typed, a recently used item it matches from the start of a word
@@ -55,10 +56,10 @@ func TestRankRecentFirstWithinGroups(t *testing.T) {
 func TestRankRecentLiftedOnWordMatch(t *testing.T) {
 	g := got.T(t)
 
-	items := []pickerItem{sess("sandbox", 2), cmd("/help", 0), cmd("/share-namespace", 1), cmd(cmdStatusLabel, 0)}
+	items := []pickerItem{sess("sandbox", 2), cmd(cmdHelpLabel, 0), cmd("/share-namespace", 1), cmd(cmdStatusLabel, 0)}
 
 	// h is in share, not at a word's start: /help keeps the lead.
-	g.Eq(labels(items, rankItems(items, "h"))[0], "/help")
+	g.Eq(labels(items, rankItems(items, "h"))[0], cmdHelpLabel)
 
 	// s starts both recent items, the session first; /status follows.
 	g.Eq(labels(items, rankItems(items, "s")), []string{"sandbox", "/share-namespace", cmdStatusLabel})
@@ -71,11 +72,11 @@ func TestMatchesWord(t *testing.T) {
 	g := got.T(t)
 
 	g.True(matchesWord("/clear-history", "hi"))
-	g.True(matchesWord("/help", "/h"))
+	g.True(matchesWord(cmdHelpLabel, "/h"))
 	g.True(matchesWord("Web-Server", "se"))
 	g.True(matchesWord("/share-namespace", "sn"))
 	g.False(matchesWord("/share-namespace", "h"))
-	g.False(matchesWord("/help", "x"))
+	g.False(matchesWord(cmdHelpLabel, "x"))
 }
 
 // rows is the labels of the menu's rows, top first.

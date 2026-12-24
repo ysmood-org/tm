@@ -197,13 +197,18 @@ what the system has:
 - Anywhere else in the menu, `esc` goes back one step, and so does `Ctrl-D` on an empty line. In a
   command that asks a step at a time that is the step before, opened as the command first opened
   it — `/rename-session`'s name goes back to its sessions, `/copy`'s destination to what is
-  copied; from a command's first step it is the main menu.
+  copied; from a command's first step it is the main menu. The cursor is on the row it was on when
+  that list was left: the command, the session or the directory picked there, or, for a command run
+  by its shortcut, whatever row was highlighted. The filter is empty again, and what was picked has
+  moved up with what was used last, the cursor with it.
 - Leaving what a row of a list showed — a page in the pager, the address `/share-namespace` shows, the
   screen that says what a `/service` action did — goes back to that list too: `/inspect-session`'s
   page to its sessions, Ctrl-I's to the list it was pressed in, with the cursor on the session or
-  the namespace the page was about. A command that did what it was run for, such as a rename or a
-  copy, goes on to the main menu. It is the same in a `tm` run inside a session, which returns to its
-  shell only once its menu is left.
+  the namespace the page was about, and `/help`'s and `/status`'s to the main menu, with the cursor
+  on the command. Only the address page goes back to the row that shows the address, also after
+  rotating it: any key leaves that page, and one more Enter would rotate it again. A command that
+  did what it was run for, such as a rename or a copy, goes on to the main menu. It is the same in a
+  `tm` run inside a session, which returns to its shell only once its menu is left.
 - Two keys on the main menu act on the session the cursor is on: Ctrl-R renames it, going straight
   to the name, with esc from there back to the main menu, and Ctrl-I pages how it is doing. On a
   command they do nothing. Most terminals send Ctrl-I as Tab, so Tab does the same there. The
@@ -434,10 +439,16 @@ A slow link is otherwise made up for where it shows:
   seconds puts `tm: no response for 3s` over the top right corner of the screen, counting, until
   it answers again and the screen is painted afresh. (After 30 seconds of silence tm reconnects,
   as it does when its server is lost.)
+- The menu never freezes on another machine: what it asks of one — how a session is doing, a name
+  for a new session, to kill one — is asked in the background, and the header, or the row it is
+  about, says what is waited for, its dots moving: `asking about web...`. `esc` gives up a question,
+  and what is typed meanwhile is typed into what the answer opens. What changes something over
+  there can't be taken back, so it is waited out, and takes no key but `Ctrl-C`, which leaves tm.
 - Attaching to a session on another machine takes one round trip before its screen starts to
   arrive: the connection is dialed ahead of need, and the request goes out with the greeting.
 - `/history` on a session of another machine opens at once on the recent end of a long history,
   at its bottom. `tab` in the pager moves to the whole of it, which is fetched as you look at it.
+  The pager says `loading...` while nothing of it is there yet.
 
 ### The address
 

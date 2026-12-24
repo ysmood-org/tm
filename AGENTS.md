@@ -50,6 +50,11 @@ command rows and keys of its own for it. What makes the user wait on other machi
 left to finish behind the menu, shows how far it is on a screen of its own (`viewProgress`,
 `pkg/tui/pass.go`): two lines, never the menu frozen.
 
+A request that another machine may have to answer is never made while the menu handles a key: ask
+with `look`, or `change` for what changes something there, and run any other in a `patient`
+command (`pkg/tui/wait.go`). They say what is waited for, with moving dots. `TestMenuNeverStuck`
+walks every command and fails on one that blocks.
+
 ## Commands
 
 What a person does in the menu, a script or an agent does with a command (`commands.go`, and

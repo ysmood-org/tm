@@ -183,7 +183,11 @@ func TestInspectHighlightedNamespace(t *testing.T) {
 		m = New(api).WithList(m.Result().Back)
 		g.Eq(m.pickFor, pickUseNamespace)
 		g.Eq(cursorRow(m), nsWork)
-		g.Eq(send(m, keyEscMsg).pickFor, pickMenu)
+
+		// Ctrl-G opened the list, so the cursor goes back to what it was on.
+		m = send(m, keyEscMsg)
+		g.Eq(m.pickFor, pickMenu)
+		g.Eq(cursorRow(m), rows(m)[0])
 	}
 }
 
@@ -195,8 +199,9 @@ func cursorRow(m Model) string {
 }
 
 // Leaving a page goes back to the list it was opened from, with the cursor on
-// the row it is about: a command's own list, or the main menu, for Ctrl-I there
-// and for the pages that are about no row.
+// the row it is about: a command's own list, from which esc goes on to the
+// command, or the main menu, for Ctrl-I there and for the pages that are about
+// no row, which go back to their command.
 func TestPageGoesBackToItsList(t *testing.T) {
 	g := got.T(t)
 	api := newAPI(statusStore(g, t))
@@ -214,6 +219,10 @@ func TestPageGoesBackToItsList(t *testing.T) {
 		g.Desc("%s", command).Eq(m.pickFor, list)
 		g.Eq(cursorRow(m), sessWeb)
 		g.Eq(m.pick.input.Prompt, chooserPrompts[list]+" ")
+
+		m = send(m, keyEscMsg)
+		g.Eq(m.pickFor, pickMenu)
+		g.Eq(cursorRow(m), command)
 	}
 
 	m, cmd := inspect(g, open(), nsWork)
@@ -225,15 +234,23 @@ func TestPageGoesBackToItsList(t *testing.T) {
 	g.Eq(m.pickFor, pickMenu)
 	g.Eq(cursorRow(m), sessWeb)
 
-	for _, command := range []string{"/help", "/status"} {
+	for _, command := range []string{cmdHelpLabel, cmdStatusLabel} {
 		m = send(typeStr(open(), command), keyEnterMsg)
 		g.Eq(m.Result().Action, ActionPage)
-		g.Eq(m.Result().Back, List{})
+
+		m = reopened(m)
+		g.Eq(m.pickFor, pickMenu)
+		g.Eq(cursorRow(m), command)
 	}
 
 	// The sessions may all have ended while the page was up.
-	m = New(newAPI(newStore(g, t))).WithList(List{pick: pickInspectSession, key: sessionKey("web")})
+	m = New(newAPI(newStore(g, t))).WithList(List{
+		pick: pickInspectSession, cursors: map[pickPurpose]string{
+			pickInspectSession: sessionKey("web"), pickMenu: "command:/inspect-session",
+		},
+	})
 	g.Eq(m.pickFor, pickMenu)
+	g.Eq(cursorRow(m), "/inspect-session")
 }
 
 // Ctrl-I in /use-namespace's list does nothing on a row that is no namespace,
@@ -333,7 +350,7 @@ func TestInspectForwardSession(t *testing.T) {
 	}))
 
 	m := send(New(newAPI(st)).WithNamespace(nsFar), wide)
-	m = send(m, tea.KeyPressMsg{Code: 'i', Mod: tea.ModCtrl})
+	m = sendFar(m, tea.KeyPressMsg{Code: 'i', Mod: tea.ModCtrl})
 	g.Eq(m.Result().Action, ActionPage)
 
 	v := ansi.Strip(m.Result().Page)

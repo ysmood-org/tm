@@ -497,27 +497,35 @@ const recentHistory = 256 << 10
 // first and opens the pager at its bottom — where the session is now, and what
 // one usually came to read — with the whole history a key away, fetched once
 // it is looked at. A history short enough to arrive whole is paged as a local
-// one is.
+// one is. The pager says that it is loading while the other machine is slow to
+// answer.
 func viewRemoteHistory(api client.API, ns, id string) error {
-	recent, partial, err := api.HistoryTail(ns, id, recentHistory)
-	if err != nil {
-		return err
-	}
+	left := make(chan struct{})
+	defer close(left)
 
-	defer func() { _ = recent.Close() }()
+	return tui.LoadPages(func() ([]tui.PageText, error) {
+		recent, partial, err := api.HistoryTail(ns, id, recentHistory)
+		if err != nil {
+			return nil, err
+		}
 
-	if !partial {
-		return page(recent)
-	}
+		// It may be here only once the pager was left.
+		go func() {
+			<-left
 
-	return tui.ShowPages(
-		tui.PageText{
-			Label: "recent history", AtEnd: true, Open: func() (io.ReadCloser, error) { return recent, nil },
-		},
-		tui.PageText{
-			Label: "all history", Open: func() (io.ReadCloser, error) { return api.History(ns, id) },
-		},
-	)
+			_ = recent.Close()
+		}()
+
+		open := func() (io.ReadCloser, error) { return recent, nil }
+		if !partial {
+			return []tui.PageText{{Open: open}}, nil
+		}
+
+		return []tui.PageText{
+			{Label: "recent history", AtEnd: true, Open: open},
+			{Label: "all history", Open: func() (io.ReadCloser, error) { return api.History(ns, id) }},
+		}, nil
+	})
 }
 
 // page shows r, clean text and color, in tm's pager (see tui.ShowPages) and

@@ -94,11 +94,11 @@ func (m Model) showRemoteUpgrade() (tea.Model, tea.Cmd) {
 	for at, ns := range remotes {
 		w.asks = append(w.asks, upgradeAsk{NS: ns})
 
-		cmds = append(cmds, func() tea.Msg {
+		cmds = append(cmds, patient(func() tea.Msg {
 			machine, err := api.Machine([]string{ns.ID})
 
 			return upgradeMachineMsg{gen: w.gen, at: at, machine: machine, err: err}
-		})
+		}))
 	}
 
 	return m, tea.Batch(cmds...)
@@ -147,11 +147,11 @@ func (m Model) upgradeMachines() (tea.Model, tea.Cmd) {
 	cmds := make([]tea.Cmd, 0, len(w.jobs))
 
 	for at, job := range w.jobs {
-		cmds = append(cmds, func() tea.Msg {
+		cmds = append(cmds, patient(func() tea.Msg {
 			up, err := api.UpgradeMachine(job.via)
 
 			return upgradeMachineDone{gen: w.gen, at: at, up: up, err: err}
-		})
+		}))
 	}
 
 	return m, tea.Batch(cmds...)
@@ -275,7 +275,7 @@ func (m Model) progressBox(title, what string, done, total int, footer string) s
 	bar := progressBar(done, total, max(1, min(barWidth, m.width-2))) + " " +
 		strconv.Itoa(done) + " of " + strconv.Itoa(total)
 
-	lines := ansi.Wrap(what+ellipsis, m.width, "") + "\n" + ansi.Wrap(bar, m.width, "")
+	lines := ansi.Wrap(what+m.dots(), m.width, "") + "\n" + ansi.Wrap(bar, m.width, "")
 
 	return m.box(title, []string{lines}) + "\n" + m.footer(footer)
 }

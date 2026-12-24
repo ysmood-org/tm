@@ -73,41 +73,65 @@ func (m *Model) showShare() {
 // selectShare carries out a row of the /share-namespace chooser. Sharing,
 // showing and rotating show the address on a page of its own (see
 // addressPage), then return to the chooser, which has the rows of a shared
-// namespace by then; stopping returns to the main menu at once.
+// namespace by then, with the cursor on the first, which shows the address: any
+// key leaves the page, and one more Enter must not rotate the address just
+// shown. Stopping returns to the main menu at once.
 func (m Model) selectShare(a shareAction) (tea.Model, tea.Cmd) {
-	var (
-		addr string
-		err  error
-	)
+	api, ns, label := m.api, m.ns, m.nsLabel(m.ns)
 
-	label := m.nsLabel(m.ns)
+	// Sharing waits for the namespace to be reachable from other machines.
+	return m.change(true, a.doing(label), func() answer {
+		addr, err := a.do(api, ns)
 
-	switch a {
-	case shareStart, shareShow:
-		addr, err = m.api.ShareNamespace(m.ns)
-	case shareRotate:
-		addr, err = m.api.RotateNamespace(m.ns)
-	case shareStop:
-		err = m.api.UnshareNamespace(m.ns)
-		if err == nil {
-			m.status = "stopped sharing " + label
+		return func(m Model) (tea.Model, tea.Cmd) {
+			switch {
+			case err != nil:
+				m.status = err.Error()
+			case a == shareStop:
+				m.status = "stopped sharing " + label
+			}
+
+			m.showMenu()
+
+			if addr == "" {
+				return m, nil
+			}
+
+			m.address = addr
+			m.showShare()
+
+			return m, tea.Exec(m.addressPage(addr), func(err error) tea.Msg { return addressDone{err} })
 		}
+	})
+}
+
+// do carries out a on namespace ns, and returns the address to show, if any.
+func (a shareAction) do(api client.NamespaceAPI, ns string) (addr string, err error) {
+	switch a {
+	case shareRotate:
+		return api.RotateNamespace(ns)
+	case shareStop:
+		return "", api.UnshareNamespace(ns)
+	case shareStart, shareShow:
 	}
 
-	if err != nil {
-		m.status = err.Error()
+	return api.ShareNamespace(ns)
+}
+
+// doing is what the header says while a is carried out on the namespace called
+// label.
+func (a shareAction) doing(label string) string {
+	switch a {
+	case shareStart:
+		return "sharing " + label
+	case shareRotate:
+		return "rotating the address of " + label
+	case shareStop:
+		return "ending the sharing of " + label
+	case shareShow:
 	}
 
-	m.showMenu()
-
-	if addr == "" {
-		return m, nil
-	}
-
-	m.address = addr
-	m.showShare()
-
-	return m, tea.Exec(m.addressPage(addr), func(err error) tea.Msg { return addressDone{err} })
+	return "getting the address of " + label
 }
 
 // addressDone is the address page closing; err is why it couldn't show.

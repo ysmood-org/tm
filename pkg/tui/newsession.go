@@ -173,6 +173,10 @@ func (m *Model) dirItems() []pickerItem {
 		l.add(path, "zoxide")
 	}
 
+	if m.dirNS != "" && !m.far.peek(farAsk{ns: m.dirNS, known: true}).done {
+		l.items = append(l.items, askingRow("asking "+m.where()))
+	}
+
 	alignDescs(l.items)
 
 	return l.items
@@ -369,7 +373,7 @@ func (m *Model) unlisted(state listState, q string) []pickerItem {
 	switch state {
 	case listAsking:
 		// Not a row to pick: what the path names is known in a moment.
-		return []pickerItem{{label: ellipsis, desc: "asking " + m.where(), brief: true}}
+		return []pickerItem{askingRow("asking " + m.where())}
 	case listUnknown:
 		// A machine that can't be asked gets the path as typed, which it
 		// makes what it can of.
@@ -643,16 +647,22 @@ func (m Model) selectNewSessionDir(payload any) (tea.Model, tea.Cmd) {
 	}
 
 	m.newDir = p.path
+	api, ns := m.api, m.targetNamespace()
 
-	name, err := m.api.ProposeName(m.targetNamespace(), p.path)
-	if err != nil {
-		m.status = err.Error()
-	}
+	return m.look(m.remoteNS(ns) != "", "asking "+m.where(), func() answer {
+		name, err := api.ProposeName(ns, p.path)
 
-	m.enterInput(inputNewSession, "New session name:", name)
-	m.input.selected = name != ""
+		return func(m Model) (tea.Model, tea.Cmd) {
+			if err != nil {
+				m.status = err.Error()
+			}
 
-	return m, nil
+			m.enterInput(inputNewSession, "New session name:", name)
+			m.input.selected = name != ""
+
+			return m, nil
+		}
+	})
 }
 
 // viewNewSessionName is the name prompt of /new-session, the name drawn

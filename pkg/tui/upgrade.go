@@ -68,7 +68,7 @@ func (m Model) showUpgrade() (tea.Model, tea.Cmd) {
 
 	up, api := m.upgrader, m.api
 
-	return m, func() tea.Msg {
+	return m, patient(func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), upgradeTimeout)
 		defer cancel()
 
@@ -80,7 +80,7 @@ func (m Model) showUpgrade() (tea.Model, tea.Cmd) {
 		}
 
 		return done
-	}
+	})
 }
 
 // onUpgradeDone shows what the upgrade did, or quits to start the new tm.
@@ -113,7 +113,7 @@ func (m Model) viewUpgrade() string {
 	footer := "press any key to go back"
 
 	if m.upgradeBusy {
-		lines = []string{"Looking for a newer release, to install and restart tm with" + ellipsis}
+		lines = []string{"Looking for a newer release, to install and restart tm with" + m.dots()}
 		footer = "the server restarts once it is installed; your sessions keep running"
 	}
 

@@ -994,7 +994,9 @@ func TestModelHistory(t *testing.T) {
 	g.True(m.quit)
 	g.NotNil(cmd)
 	g.Eq(m.Result(), Result{
-		Action: ActionHistory, NS: nsDefault, ID: "h1", Back: List{pick: pickHistory, key: sessionKey("h1")},
+		Action: ActionHistory, NS: nsDefault, ID: "h1", Back: List{pick: pickHistory, cursors: map[pickPurpose]string{
+			pickMenu: "command:/history", pickHistory: sessionKey("h1"),
+		}},
 	})
 }
 
@@ -1436,8 +1438,12 @@ func TestModelShareNamespace(t *testing.T) {
 	g.Eq(m.pickFor, pickShare)
 	g.Len(m.pick.all, 1) // not shared yet: only "share"
 
-	next, cmd := m.Update(keyEnterMsg)
-	m = next.(Model)
+	// Sharing waits for the network, which the header says.
+	m, sharing := step(m, keyEnterMsg)
+	g.Eq(m.status, "sharing "+nsDefault+"...")
+
+	m, cmd := step(m, sharing())
+	g.Eq(m.status, "")
 	g.Eq(m.address, "the-address")
 	g.NotNil(cmd) // the address page, run with the terminal to itself
 	g.Eq(m.mode, modePick)
@@ -1466,7 +1472,7 @@ func TestModelShareNamespace(t *testing.T) {
 	m = send(typeStr(New(newAPI(st)), "/share"), keyEnterMsg)
 	g.Len(m.pick.all, 3) // show, rotate, stop
 
-	m = send(send(m, keyDownMsg), keyEnterMsg) // rotate
+	m = sendFar(send(m, keyDownMsg), keyEnterMsg) // rotate
 	g.Eq(m.address, "a-new-address")
 
 	// The "*" view is no namespace to share.
@@ -1806,7 +1812,7 @@ func TestModelRowsMarkRemoteNamespace(t *testing.T) {
 	g := got.T(t)
 	st := newStore(g, t)
 	g.E(st.SaveNamespace(store.Namespace{ID: nsFar, Name: nsFar, Remote: &store.Remote{Host: devbox}}))
-	g.E(st.SaveSession(store.Session{ID: "r", Name: "remote", Namespace: nsFar}))
+	g.E(st.SaveSession(store.Session{ID: "r", Name: sessFar, Namespace: nsFar}))
 	g.E(st.SaveSession(store.Session{ID: "w", Name: "zed", Namespace: nsFar}))
 
 	m := send(New(newAPI(st)).WithNamespace(proto.AllNamespaces), tea.WindowSizeMsg{Width: 80, Height: 24})

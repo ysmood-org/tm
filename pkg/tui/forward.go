@@ -206,7 +206,7 @@ func (m *Model) portItems() []pickerItem {
 	a := m.far.get(m.portsAsk())
 	if !a.done {
 		// Not a row to pick: what listens is known in a moment.
-		return []pickerItem{{label: ellipsis, desc: "looking at what listens " + reaches, brief: true}}
+		return []pickerItem{askingRow("looking at what listens " + reaches)}
 	}
 
 	items := make([]pickerItem, 0, len(a.ports))

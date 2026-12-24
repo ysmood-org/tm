@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"io"
 	"slices"
 	"strings"
@@ -76,7 +77,15 @@ type pickerItem struct {
 	checked bool
 	pos     int
 	ranged  bool
+	// asking is set on the row that stands for those another machine is asked
+	// for (see askingRow), whose label moves.
+	asking bool
 }
+
+// id tells the row from the others of its list, and finds it again when the
+// list is made anew (see picker.point): its key, or, for a row that has none,
+// its label.
+func (it pickerItem) id() string { return cmp.Or(it.key, it.label) }
 
 func (it pickerItem) matchText() string {
 	if it.text != "" {
@@ -375,6 +384,13 @@ type picker struct {
 	multi   bool
 	ranging bool
 	anchor  int
+	// frame is the one of dotFrames that what is waited for is drawn with: a
+	// row that is asking, and what the menu says around the list (see
+	// Model.dots).
+	frame int
+	// awaited is the row the cursor is to be put on once it is listed, or ""
+	// (see restore).
+	awaited string
 }
 
 func newPicker() picker {
@@ -405,6 +421,7 @@ func (p *picker) setItems(items []pickerItem) {
 	p.source = nil
 	p.narrow = nil
 	p.multi, p.ranging = false, false
+	p.awaited = ""
 	p.input.Prompt = menuPrompt
 	p.input.SetValue("")
 	p.refilter()
@@ -574,31 +591,46 @@ func (p *picker) setQuery(q string) {
 // refresh swaps in a fresh set of rows — the same list, refetched — keeping the
 // query typed so far and, as far as it still exists, the cursor's row: rows may
 // have come or gone above it, and Enter is to act on the one it was on. A cursor
-// on the first row, where every list opens, stays on the first.
+// on the first row, where every list opens, stays on the first, unless it waits
+// there for the row it is to be on (see restore).
 func (p *picker) refresh(items []pickerItem) {
-	cur, key := p.list.Index(), ""
-	if it, ok := p.list.SelectedItem().(listAdapter); ok && cur > 0 {
-		key = it.key
+	cur, id := p.list.Index(), p.awaited
+	if it, ok := p.selected(); ok && cur > 0 {
+		id = it.id()
 	}
 
 	p.all = p.withRecency(items)
 	p.refilter()
 
-	if rows := len(p.list.Items()); rows > 0 && !p.point(key) {
+	switch rows := len(p.list.Items()); {
+	case p.point(id):
+		p.awaited = ""
+	case rows > 0:
 		p.list.Select(min(cur, rows-1))
 	}
 }
 
-// point puts the cursor on the row with key, reporting whether one is listed.
-func (p *picker) point(key string) bool {
-	if key == "" {
+// restore puts the cursor back on the row with id, which it was on when the
+// list was left. When that isn't listed, it may be yet — what another machine
+// is asked for comes in a moment (see refresh) — and is awaited until a key is
+// pressed.
+func (p *picker) restore(id string) {
+	if !p.point(id) {
+		p.awaited = id
+	}
+}
+
+// point puts the cursor on the row with id (see pickerItem.id), reporting
+// whether one is listed.
+func (p *picker) point(id string) bool {
+	if id == "" {
 		return false
 	}
 
 	at := slices.IndexFunc(p.list.Items(), func(r list.Item) bool {
 		it, ok := r.(listAdapter)
 
-		return ok && it.key == key
+		return ok && it.id() == id
 	})
 	if at < 0 {
 		return false
@@ -832,6 +864,7 @@ func (p *picker) pageKey(key string) {
 // it would, which ends a range among the rows listed before.
 func (p *picker) paste(text string) {
 	p.input.InsertString(text)
+	p.awaited = ""
 	p.ranging = false
 	p.refilter()
 }
@@ -867,6 +900,10 @@ func (p picker) listView(most int) string {
 	views := make([][]string, end-start)
 	for i := range views {
 		if a, ok := items[start+i].(listAdapter); ok {
+			if a.asking {
+				a.label = dotFrames[p.frame]
+			}
+
 			views[i] = a.rowView(i == sel, p.width-rowMargin)
 		}
 	}

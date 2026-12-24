@@ -84,12 +84,17 @@ func TestModelService(t *testing.T) {
 	m = send(m, keyEnterMsg) // any key goes back
 	g.Eq(m.mode, modePick)
 	g.Eq(m.pickFor, pickService)
-	g.Eq(send(m, keyEscMsg).pickFor, pickMenu)
+	g.Eq(cursorRow(m), "status")
+
+	m = send(m, keyEscMsg)
+	g.Eq(m.pickFor, pickMenu)
+	g.Eq(cursorRow(m), "/service")
 
 	m = openService(t, svc)
 	m = pickedService(g, send(m, keyDownMsg)) // install
 	g.Eq(svc.ran[len(svc.ran)-1], service.ActionInstall)
 	g.Has(m.View().Content, "did install")
+	g.Eq(cursorRow(send(m, keyEnterMsg)), "install")
 }
 
 // The rows say whether the service is installed, and whether it is out of date.
@@ -116,6 +121,7 @@ func TestModelServiceOutcome(t *testing.T) {
 	next, cmd := m.Update(keyEnterMsg)
 	m = send(next.(Model), keyEnterMsg) // leave the screen while it runs
 	g.Eq(m.pickFor, pickMenu)
+	g.Eq(cursorRow(m), "/service")
 
 	again := send(typeStr(m, "/service"), keyEnterMsg)
 	g.Eq(again.pickFor, pickMenu) // one action at a time
@@ -152,7 +158,10 @@ func TestModelServiceInstallAsks(t *testing.T) {
 
 	g.True(m.quit)
 	g.Eq(m.Result().Action, ActionServiceInstall)
-	g.Eq(openService(t, svc).WithList(m.Result().Back).pickFor, pickService)
+
+	back := openService(t, svc).WithList(m.Result().Back)
+	g.Eq(back.pickFor, pickService)
+	g.Eq(cursorRow(back), "install")
 	g.Len(svc.ran, 1)
 	g.NotNil(cmd)
 }

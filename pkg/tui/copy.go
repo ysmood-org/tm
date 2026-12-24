@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/ysmood-org/tm/pkg/client"
 	"github.com/ysmood-org/tm/pkg/proto"
 )
 
@@ -150,15 +151,28 @@ func (m Model) selectCopyPath(p dirPayload) (tea.Model, tea.Cmd) {
 	}
 
 	m.plan.Dir = p.path
+	api, plan := m.api, m.plan
 
-	if !m.copyExists() {
-		return m.startCopy()
-	}
+	return m.look(plan.Upload, "looking at "+m.where(), func() answer {
+		exists := copyExists(api, plan)
 
+		return func(m Model) (tea.Model, tea.Cmd) {
+			if !exists {
+				return m.startCopy()
+			}
+
+			return m.askOverwrite()
+		}
+	})
+}
+
+// askOverwrite opens /copy's last step: whether to replace what has the copy's
+// name already.
+func (m Model) askOverwrite() (tea.Model, tea.Cmd) {
 	// Keeping is on top: Enter, pressed once too often, replaces nothing. What
 	// would be replaced is in the prompt as one path, at its end: a name with
 	// spaces in it reads as part of the sentence anywhere else.
-	m.openPicker(pickCopyOverwrite, "Replace "+m.shortPath(m.join(p.path, m.plan.Name))+"?", []pickerItem{
+	m.openPicker(pickCopyOverwrite, "Replace "+m.shortPath(m.join(m.plan.Dir, m.plan.Name))+"?", []pickerItem{
 		{label: "keep", desc: "leave the one there as it is", brief: true, payload: false},
 		{label: "replace", desc: "the one there is deleted", brief: true, payload: true},
 	})
@@ -166,19 +180,19 @@ func (m Model) selectCopyPath(p dirPayload) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// copyExists reports whether the destination directory holds something of
+// copyExists reports whether plan's destination directory holds something of
 // the copy's name already. On another machine, one that can't say is taken to
 // hold nothing: its server still refuses to replace what is there.
-func (m *Model) copyExists() bool {
-	if !m.plan.Upload {
-		_, err := os.Lstat(filepath.Join(m.plan.Dir, m.plan.Name))
+func copyExists(api client.API, plan Copy) bool {
+	if !plan.Upload {
+		_, err := os.Lstat(filepath.Join(plan.Dir, plan.Name))
 
 		return err == nil
 	}
 
-	l, err := m.api.ListDir(m.plan.NS, m.plan.Dir)
+	l, err := api.ListDir(plan.NS, plan.Dir)
 
-	return err == nil && (slices.Contains(l.Dirs, m.plan.Name) || slices.Contains(l.Files, m.plan.Name))
+	return err == nil && (slices.Contains(l.Dirs, plan.Name) || slices.Contains(l.Files, plan.Name))
 }
 
 // startCopy records the copy and quits, so app.Run can carry it out once the

@@ -387,7 +387,7 @@ const (
 func farMenu(g got.G, t *testing.T, dir string, far *farMachine) (Model, *[]proto.CreateSession) {
 	st := newStore(g, t)
 	g.E(st.SaveNamespace(store.Namespace{ID: nsFar, Name: nsFar, Remote: &store.Remote{Host: devbox}}))
-	g.E(st.SaveSession(store.Session{ID: "r", Name: "remote", Namespace: nsFar, Cwd: farSite}))
+	g.E(st.SaveSession(store.Session{ID: "r", Name: sessFar, Namespace: nsFar, Cwd: farSite}))
 
 	created := &[]proto.CreateSession{}
 	api := newAPI(st)
@@ -423,7 +423,7 @@ func deliver(m Model, cmd tea.Cmd) Model {
 		for _, c := range msg {
 			m = deliver(m, c)
 		}
-	case farMsg:
+	case farMsg, answered:
 		m = sendFar(m, msg)
 	}
 
@@ -471,7 +471,8 @@ func TestNewSessionDirRemote(t *testing.T) {
 
 	// What this machine knows is listed at once, the rest as it arrives.
 	m, asking := step(m, ctrlKey('t'))
-	g.Eq(rows(m), []string{farSite})
+	g.Eq(rows(m), []string{farSite, ellipsis})
+	g.Has(ansi.Strip(m.View().Content), ellipsis+"        asking "+nsFar)
 
 	m = deliver(m, asking)
 	g.Eq(rows(m), []string{farSite, "~", farData, farTools})
@@ -498,7 +499,7 @@ func TestNewSessionDirRemote(t *testing.T) {
 	m = sendFar(m, tea.KeyPressMsg{Code: tea.KeyDown})
 	g.Eq(m.pick.input.Value(), "~/code/")
 
-	send(send(m, keyEnterMsg), keyEnterMsg)
+	sendFar(sendFar(m, keyEnterMsg), keyEnterMsg)
 	g.Eq((*created)[0].Cwd, farHome+"/code")
 }
 
@@ -547,7 +548,7 @@ func TestRemoteSessionDirFromHome(t *testing.T) {
 
 	listed := rows(send(far, ctrlKey('t')))
 	slices.Sort(listed)
-	g.Eq(listed, []string{here + "/x", farSrv, "~", farCode})
+	g.Eq(listed, []string{ellipsis, here + "/x", farSrv, "~", farCode})
 }
 
 // A machine that can't say what a directory holds — an older tm, a directory
@@ -567,7 +568,7 @@ func TestNewSessionDirRemoteUnknown(t *testing.T) {
 	m = typeFar(m, farSrv+"/other")
 	g.Eq(rows(m), []string{farSrv + "/other"})
 
-	send(send(m, keyEnterMsg), keyEnterMsg)
+	sendFar(sendFar(m, keyEnterMsg), keyEnterMsg)
 	g.Eq((*created)[0].Cwd, farSrv+"/other")
 }
 

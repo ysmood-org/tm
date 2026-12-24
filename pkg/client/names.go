@@ -99,7 +99,18 @@ func SessionNames(list []proto.Session) map[string]string {
 // SessionLabel looks session id up and returns the label it is shown with among
 // its namespace's sessions (see SessionNames); just its name when they can't be
 // listed.
+//
+// The list comes first: for a namespace of another machine the server has it at
+// hand, where asking for the session is a round trip there. The session is asked
+// for when it isn't among those of ns: it moved to another namespace, say, as
+// its own was dropped.
 func SessionLabel(api SessionAPI, ns, id string) (string, error) {
+	if list, err := api.Sessions(ns); err == nil {
+		if l, ok := SessionNames(list)[id]; ok {
+			return l, nil
+		}
+	}
+
 	s, err := api.Session(ns, id)
 	if err != nil {
 		return "", err

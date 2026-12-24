@@ -2,7 +2,6 @@ package tui
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -62,14 +61,27 @@ const noDiskAccessHint = "not full: macOS may hang a session's program until it 
 // showStatus snapshots the sessions (see stats) and pages them (see
 // ActionPage). When the server can't say, the menu stays up with the reason in
 // its header.
-func (m Model) showStatus() (Model, tea.Cmd) {
-	st, err := m.api.Status(m.ns)
-	if err != nil {
-		m.status = err.Error()
+func (m Model) showStatus() (tea.Model, tea.Cmd) {
+	api, ns := m.api, m.ns
 
-		return m, nil
-	}
+	return m.look(len(m.remotes()) > 0, "asking the connected machines", func() answer {
+		st, err := api.Status(ns)
 
+		return func(m Model) (tea.Model, tea.Cmd) {
+			if err != nil {
+				m.status = err.Error()
+
+				return m, nil
+			}
+
+			return m.page(m.statusText(st), m.here())
+		}
+	})
+}
+
+// statusText is the /status page for st, what the server says of the namespace
+// the menu is in.
+func (m Model) statusText(st proto.Status) string {
 	s := stats{
 		total:      st.Sessions,
 		namespaces: st.Namespaces,
@@ -89,7 +101,7 @@ func (m Model) showStatus() (Model, tea.Cmd) {
 	s.rows = m.statRows(st.Rows)
 	m.stats = s
 
-	return m.page(m.viewStatus(time.Now()), List{})
+	return m.viewStatus(time.Now())
 }
 
 // statRows is the sessions in rows as a table shows them.
@@ -126,12 +138,12 @@ func StatusPage(api client.API, ns, current string, width int) (string, error) {
 	m.setSize(width, 0)
 	m.ns, m.curSessionID = ns, current
 
-	m, _ = m.showStatus()
-	if m.result.Action != ActionPage {
-		return "", errors.New(m.status)
+	st, err := api.Status(ns)
+	if err != nil {
+		return "", err
 	}
 
-	return m.result.Page, nil
+	return m.statusText(st), nil
 }
 
 // running is how many of the listed sessions run.

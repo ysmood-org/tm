@@ -29,13 +29,27 @@ type PageText struct {
 // searches it, with less's keys, and wraps what is too long for the terminal.
 // It is tm's own, rather than less, so that there is one wherever tm runs:
 // Windows comes without less, and so do many containers.
-func ShowPages(texts ...PageText) error {
-	p := newPager(texts...)
+func ShowPages(texts ...PageText) error { return newPager(texts...).show() }
+
+// LoadPages is ShowPages for texts that another machine is asked for first,
+// which load does: the screen says that they are loading while that takes long,
+// and can be left meanwhile. It returns what load failed with, if it did.
+func LoadPages(load func() ([]PageText, error)) error {
+	p := newPager()
+	p.load = load
+	p.texts = []*pagerText{{done: true}} // nothing, until they are there
+
+	return p.show()
+}
+
+func (p *pager) show() error {
 	defer p.close()
 
-	_, err := tea.NewProgram(p).Run()
+	if _, err := tea.NewProgram(p).Run(); err != nil {
+		return err
+	}
 
-	return err
+	return p.failed
 }
 
 // pager is the screen ShowPages runs: the rows of a text from top on, over a
@@ -52,6 +66,14 @@ type pager struct {
 	query   *pagerQuery // what was searched for last
 	seeking *pagerSeek  // it is being looked for
 	note    string      // what came of that, until the next key
+
+	// load gets the texts, nil once it has, and failed is why it couldn't.
+	load   func() ([]PageText, error)
+	failed error
+	// slow is set while what is read, or loaded, keeps the user waiting, and
+	// frame is the one of dotFrames that says so.
+	slow  bool
+	frame int
 
 	clipboard func() (string, error)
 }
@@ -84,15 +106,18 @@ func (a pagerPos) after(b pagerPos) bool {
 }
 
 func newPager(texts ...PageText) *pager {
-	p := &pager{wrapped: map[int][]string{}, clipboard: clipboard.ReadAll}
+	return &pager{wrapped: map[int][]string{}, clipboard: clipboard.ReadAll, texts: pagerTexts(texts)}
+}
 
+func pagerTexts(texts []PageText) []*pagerText {
+	out := make([]*pagerText, 0, len(texts))
 	for _, t := range texts {
-		p.texts = append(p.texts, &pagerText{
+		out = append(out, &pagerText{
 			PageText: t, src: pagerSource{open: t.Open}, toEnd: t.AtEnd, hit: noHit,
 		})
 	}
 
-	return p
+	return out
 }
 
 func (p *pager) close() {
@@ -179,6 +204,12 @@ type pagerReadMsg struct {
 	err  error
 }
 
+// pagerLoadedMsg is the texts LoadPages waits for, or why there are none.
+type pagerLoadedMsg struct {
+	texts []PageText
+	err   error
+}
+
 // add takes what was read of the text.
 func (t *pagerText) add(data []byte, err error) {
 	t.reading = false
@@ -211,7 +242,18 @@ func (t *pagerText) add(data []byte, err error) {
 	}
 }
 
-func (p *pager) Init() tea.Cmd { return p.read() }
+func (p *pager) Init() tea.Cmd {
+	load := p.load
+	if load == nil {
+		return p.read()
+	}
+
+	return patient(func() tea.Msg {
+		texts, err := load()
+
+		return pagerLoadedMsg{texts: texts, err: err}
+	})
+}
 
 func (p *pager) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
@@ -220,7 +262,20 @@ func (p *pager) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		p.width, p.height = msg.Width, msg.Height
 		clear(p.wrapped)
+	case tickMsg:
+		p.slow, p.frame = true, msg.frame
+
+		return p, msg.rest
+	case pagerLoadedMsg:
+		p.slow, p.frame, p.load = false, 0, nil
+
+		if p.failed = msg.err; msg.err != nil {
+			return p, tea.Quit
+		}
+
+		p.texts = pagerTexts(msg.texts)
 	case pagerReadMsg:
+		p.slow, p.frame = false, 0
 		p.texts[msg.at].add(msg.data, msg.err)
 	case pagerSeekMsg:
 		p.onSeek(msg)
@@ -383,11 +438,11 @@ func (p *pager) read() tea.Cmd {
 
 	t.reading = true
 
-	return func() tea.Msg {
+	return patient(func() tea.Msg {
 		data, err := t.src.read()
 
 		return pagerReadMsg{at: at, data: data, err: err}
-	}
+	})
 }
 
 // rows is what line i of the text on screen wraps to, none for no such line.
@@ -424,6 +479,12 @@ func (p *pager) room() int {
 // View draws the screen, which is the alternate one, as a pager's is: the
 // terminal has its own back once it is left.
 func (p *pager) View() tea.View {
+	// The terminal is left as it is for texts that are there in a moment, or
+	// can't be had.
+	if p.load != nil && !p.slow {
+		return tea.View{}
+	}
+
 	v := tea.View{AltScreen: true}
 
 	if p.width <= 0 {
@@ -458,7 +519,11 @@ func (p *pager) View() tea.View {
 // last is what the last line says for now, in the rows it wraps to, in place of
 // what foot does: nothing most of the time.
 func (p *pager) last() []string {
+	t := p.texts[p.at]
+
 	switch {
+	case p.slow && (p.load != nil || t.reading && len(t.lines)+len(t.line) == 0):
+		return p.statusRows("loading" + dotFrames[p.frame] + " | q: go back")
 	case p.ask != nil:
 		return drawInput(p.ask.in, max(1, p.width))
 	case p.seeking != nil:
@@ -497,7 +562,7 @@ func (p *pager) where(line int) string {
 
 	switch {
 	case !t.done && t.toEnd:
-		return "..." // on the way there
+		return dotFrames[p.frame] // on the way there
 	case !t.done:
 		return "more"
 	case !p.end().after(t.top):
