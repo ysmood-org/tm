@@ -445,6 +445,9 @@ A slow link is otherwise made up for where it shows:
   question, and what is typed meanwhile is typed into what the answer opens. What changes something
   over there can't be taken back, so it is waited out, and takes no key but `Ctrl-C`, which leaves
   tm.
+- What asks about one namespace or session asks only the machine it is on, and all it has to ask at
+  once. `/status` alone measures the round trip to every connected machine, and takes as long as the
+  slowest; a ping that gets no answer is sent again in under half a second, for three seconds.
 - The relay list, which takes most of a second to fetch from far away, is fetched at the first
   connection and then renewed behind the ones after, which use the list there is: only a connection
   that failed has the next one wait for a new list.

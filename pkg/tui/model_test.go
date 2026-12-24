@@ -77,12 +77,12 @@ func (f fakeAPI) RenameNamespace(id, name string) error {
 	return f.Core.RenameNamespace(id, name)
 }
 
-func (f fakeAPI) Status(ns string) (proto.Status, error) {
+func (f fakeAPI) Status(ns string, links proto.Links) (proto.Status, error) {
 	if f.status != nil {
 		return f.status(ns)
 	}
 
-	return f.Core.Status(ns)
+	return f.Core.Status(ns, links)
 }
 
 // farMachine is the directories of another machine, as its server says

@@ -728,7 +728,7 @@ func endsWith(path, tail string) bool {
 
 // Status snapshots tm as a whole and the sessions of namespace ns, as the store
 // holds them: the menu reaps dead sessions as it opens, so this leaves that to it.
-func (c *Core) Status(ns string) (proto.Status, error) {
+func (c *Core) Status(ns string, _ proto.Links) (proto.Status, error) {
 	all, err := c.st.ListSessions()
 	if err != nil {
 		return proto.Status{}, err

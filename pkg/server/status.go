@@ -15,10 +15,14 @@ const statusTimeout = 3 * time.Second
 
 // status is what /status shows a caller: tm on this machine as a whole, the
 // rows of namespace ns — from its own server, when it is remote — and how the
-// shared and remote namespaces are doing. A caller from another machine sees
-// only its namespace, and nothing of this machine's paths.
-func (s *Server) status(ns, scope string) (proto.Status, error) {
-	st, err := s.core.Status(ns)
+// shared and remote namespaces are doing, the links asked for measured. A caller
+// from another machine sees only its namespace, and nothing of this machine's
+// paths.
+//
+// Other machines are asked all at once: the one that has ns for its rows, and
+// each measured for its link.
+func (s *Server) status(ns string, links proto.Links, scope string) (proto.Status, error) {
+	st, err := s.core.Status(ns, links)
 	if err != nil {
 		return st, err
 	}
@@ -37,21 +41,17 @@ func (s *Server) status(ns, scope string) (proto.Status, error) {
 		st.Rows = append(st.Rows, proto.StatusRow{Session: sess, Disk: s.core.st.SessionDiskUsage(sess.ID)})
 	}
 
-	if r := s.remote(ns); r != nil {
-		if c, err := r.client(); err == nil {
-			if far, err := timed(func() (proto.Status, error) { return c.Status(ns) }); err == nil {
-				// Before the ports this machine forwards to or from it.
-				st.Rows = append(far.Rows, st.Rows...)
-			}
-		}
-	}
-
 	list, err := s.namespaces("")
 	if err != nil {
 		return st, err
 	}
 
-	var wg sync.WaitGroup
+	var (
+		wg  sync.WaitGroup
+		far []proto.StatusRow
+	)
+
+	wg.Go(func() { far = s.remoteRows(ns) })
 
 	remotes := make([]proto.StatusNamespace, 0, len(list))
 
@@ -69,14 +69,36 @@ func (s *Server) status(ns, scope string) (proto.Status, error) {
 	}
 
 	for i := range remotes {
-		wg.Go(func() { s.measure(&remotes[i]) })
+		if links == proto.LinksAll || links == proto.LinksOwn && remotes[i].ID == ns {
+			wg.Go(func() { s.measure(&remotes[i]) })
+		}
 	}
 
 	wg.Wait()
 
+	// Before the ports this machine forwards to or from it.
+	st.Rows = append(far, st.Rows...)
 	st.Remotes = remotes
 
 	return st, nil
+}
+
+// remoteRows is the rows of namespace ns, when it is one of another machine,
+// from its server. One that can't say has none.
+func (s *Server) remoteRows(ns string) []proto.StatusRow {
+	r := s.remote(ns)
+	if r == nil {
+		return nil
+	}
+
+	c, err := r.client()
+	if err != nil {
+		return nil
+	}
+
+	st, _ := timed(func() (proto.Status, error) { return c.Status(ns, proto.LinksNone) })
+
+	return st.Rows
 }
 
 // measure fills in how a remote namespace whose tunnel is up is reached; one

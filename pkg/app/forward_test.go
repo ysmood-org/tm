@@ -495,7 +495,7 @@ func TestForwardPortSession(t *testing.T) {
 	b.E(err)
 	b.Eq(got.Name, "site")
 
-	st, err := c.Status(ns.ID)
+	st, err := c.Status(ns.ID, proto.LinksAll)
 	b.E(err)
 	b.Len(st.Rows, 2) // the other machine's session, and this one
 

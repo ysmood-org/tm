@@ -201,7 +201,7 @@ func (s *Server) handleServer(op string, a proto.Args, scope string) (res any, o
 	case proto.OpServerUpgrade:
 		res, err = s.upgradeSelf()
 	case proto.OpStatus:
-		res, err = s.status(a.NS, scope)
+		res, err = s.status(a.NS, a.Links, scope)
 	case proto.OpServerAccess:
 		res = s.access()
 	default:

@@ -118,7 +118,7 @@ func TestServerRPCAndEvents(t *testing.T) {
 	ts.E(ts.c.RenameNamespace(work.ID, "job"))
 	ts.Eq(ts.nextEvent(events).Kind, proto.EventNamespaces)
 
-	st, err := ts.c.Status(proto.AllNamespaces)
+	st, err := ts.c.Status(proto.AllNamespaces, proto.LinksAll)
 	ts.E(err)
 	ts.Eq(st.ServerPID, os.Getpid())
 	ts.Eq(st.Namespaces, 2)

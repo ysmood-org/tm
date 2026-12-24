@@ -164,4 +164,21 @@ type Args struct {
 	Drive  *Drive         `json:"drive,omitempty"`
 	// Forwards is what an OpForwardsAnnounce says is forwarded.
 	Forwards []Session `json:"forwards,omitempty"`
+	// Links is whose links an OpStatus measures.
+	Links Links `json:"links,omitempty"`
 }
+
+// Links says which connected namespaces' links a Status measures. That takes a
+// round trip to each of their machines, and the slowest is waited for, so what
+// asks about one namespace leaves the others out. A server that doesn't know it
+// measures them all.
+type Links string
+
+const (
+	// LinksAll is every one, for /status, which lists them.
+	LinksAll Links = ""
+	// LinksOwn is that of the namespace asked about alone.
+	LinksOwn Links = "own"
+	// LinksNone is none.
+	LinksNone Links = "none"
+)

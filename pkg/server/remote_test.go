@@ -105,7 +105,7 @@ func TestRemoteNamespace(t *testing.T) {
 
 	// Each side says how the other is reached. c has the namespace too.
 	b.eventually("b's status tells of the connection", func() bool {
-		st, err := b.c.Status(work.ID)
+		st, err := b.c.Status(work.ID, proto.LinksAll)
 		b.E(err)
 		b.Len(st.Remotes, 1)
 
@@ -116,7 +116,7 @@ func TestRemoteNamespace(t *testing.T) {
 	})
 
 	a.eventually("a's status tells of both machines", func() bool {
-		st, err := a.c.Status(work.ID)
+		st, err := a.c.Status(work.ID, proto.LinksAll)
 		a.E(err)
 		a.Len(st.Shared, 1)
 
@@ -130,7 +130,7 @@ func TestRemoteNamespace(t *testing.T) {
 	in, err := b.srv.remote(work.ID).await()
 	b.E(err)
 
-	st, err := in.Status(work.ID)
+	st, err := in.Status(work.ID, proto.LinksAll)
 	b.E(err)
 	b.Len(st.Shared, 0)
 	b.Len(st.Remotes, 0)
@@ -599,4 +599,50 @@ func TestForwardsAnnounced(t *testing.T) {
 
 		return !ok
 	})
+}
+
+// A status measures the links it is asked for: every connected namespace's, that
+// of the one asked about, or none. Its rows are there whichever it is.
+func TestStatusLinks(t *testing.T) {
+	a := setupShare(t)
+	b := a.second(t)
+
+	names := []string{"first", "second"}
+	ids := make([]string, 0, len(names))
+
+	for _, name := range names {
+		ns, err := a.c.CreateNamespace(name)
+		a.E(err)
+
+		addr, err := a.c.ShareNamespace(ns.ID)
+		a.E(err)
+
+		_, err = b.c.Connect(addr)
+		b.E(err)
+
+		ids = append(ids, ns.ID)
+	}
+
+	a.E(a.st.SaveSession(store.Session{ID: "s", Name: "s", Namespace: ids[0]}))
+
+	measured := func(links proto.Links) []string {
+		st, err := b.c.Status(ids[0], links)
+		b.E(err)
+		b.Len(st.Remotes, 2)
+		b.Len(st.Rows, 1)
+
+		var out []string
+
+		for _, r := range st.Remotes {
+			if r.RTT > 0 {
+				out = append(out, r.Name)
+			}
+		}
+
+		return out
+	}
+
+	b.eventually("both are measured", func() bool { return len(measured(proto.LinksAll)) == 2 })
+	b.Eq(measured(proto.LinksOwn), names[:1])
+	b.Len(measured(proto.LinksNone), 0)
 }

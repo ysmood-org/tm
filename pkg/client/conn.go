@@ -640,11 +640,12 @@ func (c *Client) Reap() (int, error) {
 	return n, c.call(proto.OpSessionsReap, proto.Args{}, &n)
 }
 
-// Status is what /status shows, with the rows of namespace ns.
-func (c *Client) Status(ns string) (proto.Status, error) {
+// Status is what /status shows, with the rows of namespace ns and the links
+// asked for measured.
+func (c *Client) Status(ns string, links proto.Links) (proto.Status, error) {
 	var out proto.Status
 
-	return out, c.call(proto.OpStatus, proto.Args{NS: ns}, &out)
+	return out, c.call(proto.OpStatus, proto.Args{NS: ns, Links: links}, &out)
 }
 
 // KnownDirs is the directories the user of namespace ns's machine goes to

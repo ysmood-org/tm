@@ -44,7 +44,7 @@ func TestServerAccess(t *testing.T) {
 	ts.E(err)
 	ts.Eq(acc, want)
 
-	st, err := ts.c.Status(proto.AllNamespaces)
+	st, err := ts.c.Status(proto.AllNamespaces, proto.LinksAll)
 	ts.E(err)
 	ts.True(st.NoFullDiskAccess)
 }

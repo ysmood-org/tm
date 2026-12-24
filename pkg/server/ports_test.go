@@ -169,11 +169,11 @@ func TestForwardSessionIsLocal(t *testing.T) {
 	b.True(ok)
 	b.Eq(ns.Sessions, 2)
 
-	st, err := b.c.Status(work)
+	st, err := b.c.Status(work, proto.LinksAll)
 	b.E(err)
 	b.Len(st.Rows, 2)
 
-	st, err = b.c.Status(home.ID)
+	st, err = b.c.Status(home.ID, proto.LinksAll)
 	b.E(err)
 	b.Len(st.Rows, 1)
 }

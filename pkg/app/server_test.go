@@ -34,7 +34,7 @@ func (e *tmEnv) serverPID() int {
 
 	defer func() { _ = c.Close() }()
 
-	st, err := c.Status(proto.AllNamespaces)
+	st, err := c.Status(proto.AllNamespaces, proto.LinksAll)
 	e.E(err)
 	e.Gt(st.ServerPID, 0)
 
@@ -307,7 +307,7 @@ func TestServerRestart(t *testing.T) {
 	old := e.serverPID()
 
 	c := e.client()
-	before, err := c.Status(proto.AllNamespaces)
+	before, err := c.Status(proto.AllNamespaces, proto.LinksAll)
 	e.E(err)
 
 	tm := e.start()
@@ -327,7 +327,7 @@ func TestServerRestart(t *testing.T) {
 	e.Eq(e.serverPID(), old)
 	e.True(alive(worker))
 
-	after, err := c.Status(proto.AllNamespaces) // the client reconnected
+	after, err := c.Status(proto.AllNamespaces, proto.LinksAll) // the client reconnected
 	e.E(err)
 	e.True(after.ServerStarted.After(before.ServerStarted))
 	e.Eq(after.Sessions, 2)

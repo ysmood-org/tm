@@ -105,7 +105,7 @@ func Inspect(api interface {
 		return Inspection{}, err
 	}
 
-	st, err := api.Status(id)
+	st, err := api.Status(id, proto.LinksOwn)
 	if err != nil {
 		return Inspection{}, err
 	}
@@ -156,18 +156,16 @@ type SessionInspection struct {
 // Remote reports whether the session runs on another machine.
 func (s SessionInspection) Remote() bool { return s.Host != "" }
 
-// InspectSession looks at session id of namespace ns.
+// InspectSession looks at session id of namespace ns. What it asks of another
+// machine it asks at once: the session, and what the namespace holds.
 func InspectSession(api interface {
 	NamespaceAPI
 	SessionAPI
 }, ns, id string,
 ) (SessionInspection, error) {
-	sess, err := api.Session(ns, id)
-	if err != nil {
-		return SessionInspection{}, err
-	}
+	status := askStatus(api, ns)
 
-	space, err := namespaceByID(api, sess.Namespace)
+	sess, err := api.Session(ns, id)
 	if err != nil {
 		return SessionInspection{}, err
 	}
@@ -176,6 +174,13 @@ func InspectSession(api interface {
 	if err != nil {
 		return SessionInspection{}, err
 	}
+
+	at := slices.IndexFunc(all, func(n proto.Namespace) bool { return n.ID == sess.Namespace })
+	if at < 0 {
+		return SessionInspection{}, errNamespaceGone
+	}
+
+	space := all[at]
 
 	s := SessionInspection{Session: sess, NamespaceName: DisplayNames(all)[sess.Namespace]}
 
@@ -194,7 +199,11 @@ func InspectSession(api interface {
 
 	s.Label = cmp.Or(SessionNames(list)[id], sess.Name)
 
-	st, err := api.Status(sess.Namespace)
+	if ns != sess.Namespace { // it moved, its own namespace being dropped
+		status = askStatus(api, sess.Namespace)
+	}
+
+	st, err := status()
 	if err != nil {
 		return SessionInspection{}, err
 	}
@@ -206,4 +215,26 @@ func InspectSession(api interface {
 	}
 
 	return s, nil
+}
+
+// askStatus asks what namespace ns holds in the background, and returns what
+// waits for the answer. No link is measured for it.
+func askStatus(api SessionAPI, ns string) (wait func() (proto.Status, error)) {
+	type answer struct {
+		st  proto.Status
+		err error
+	}
+
+	got := make(chan answer, 1)
+
+	go func() {
+		st, err := api.Status(ns, proto.LinksNone)
+		got <- answer{st, err}
+	}()
+
+	return func() (proto.Status, error) {
+		a := <-got
+
+		return a.st, a.err
+	}
 }

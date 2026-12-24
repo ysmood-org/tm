@@ -124,7 +124,7 @@ type SessionAPI interface {
 	// couldn't: those are stopped (see proto.Session.Stopped).
 	Reap() (int, error)
 	// Status is what /status shows, with the rows of namespace ns.
-	Status(ns string) (proto.Status, error)
+	Status(ns string, links proto.Links) (proto.Status, error)
 }
 
 // StreamAPI opens the streams that carry a session's terminal.

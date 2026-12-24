@@ -34,7 +34,7 @@ func StatusCommand(nsVal string, asJSON bool) error {
 		}
 
 		if asJSON {
-			st, err := c.Status(scope)
+			st, err := c.Status(scope, proto.LinksAll)
 			if err != nil {
 				return err
 			}

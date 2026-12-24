@@ -428,10 +428,10 @@ func (a askedAPI) Session(ns, id string) (proto.Session, error) {
 	return a.fakeAPI.Session(ns, id)
 }
 
-func (a askedAPI) Status(ns string) (proto.Status, error) {
+func (a askedAPI) Status(ns string, links proto.Links) (proto.Status, error) {
 	a.note("Status", "") // it looks at every machine connected
 
-	return a.fakeAPI.Status(ns)
+	return a.fakeAPI.Status(ns, links)
 }
 
 func (a askedAPI) ProposeName(ns, dir string) (string, error) {

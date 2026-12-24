@@ -231,7 +231,7 @@ func restartServer(p config.Paths) error {
 		return startDetached(p)
 	}
 
-	old, err := c.Status(proto.AllNamespaces)
+	old, err := c.Status(proto.AllNamespaces, proto.LinksNone)
 	if err == nil {
 		err = c.RestartServer()
 	}
@@ -248,7 +248,7 @@ func restartServer(p config.Paths) error {
 
 	for {
 		if c, err := client.Connect(dial); err == nil {
-			st, err := c.Status(proto.AllNamespaces)
+			st, err := c.Status(proto.AllNamespaces, proto.LinksNone)
 			_ = c.Close()
 
 			if err == nil && st.ServerStarted.After(old.ServerStarted) {

@@ -65,7 +65,7 @@ func (m Model) showStatus() (tea.Model, tea.Cmd) {
 	api, ns := m.api, m.ns
 
 	return m.look(len(m.remotes()) > 0, "asking the connected machines", func() answer {
-		st, err := api.Status(ns)
+		st, err := api.Status(ns, proto.LinksAll)
 
 		return func(m Model) (tea.Model, tea.Cmd) {
 			if err != nil {
@@ -138,7 +138,7 @@ func StatusPage(api client.API, ns, current string, width int) (string, error) {
 	m.setSize(width, 0)
 	m.ns, m.curSessionID = ns, current
 
-	st, err := api.Status(ns)
+	st, err := api.Status(ns, proto.LinksAll)
 	if err != nil {
 		return "", err
 	}
