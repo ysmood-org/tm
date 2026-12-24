@@ -264,7 +264,7 @@ func record(ids *[]string) func(string) error {
 	}
 }
 
-func newStore(g got.G, t *testing.T) *store.Store {
+func newStore(g got.G, t testing.TB) *store.Store {
 	p := config.Paths{Home: t.TempDir(), Runtime: t.TempDir()}
 	g.E(p.EnsureDirs())
 

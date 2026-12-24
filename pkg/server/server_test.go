@@ -27,11 +27,11 @@ type testServer struct {
 	c    *client.Client
 }
 
-func setupServer(t *testing.T) *testServer { return setupServerWith(t, func(*Server) {}) }
+func setupServer(t testing.TB) *testServer { return setupServerWith(t, func(*Server) {}) }
 
 // setupServerWith is setupServer for a server that prepare sets up before it
 // serves.
-func setupServerWith(t *testing.T, prepare func(*Server)) *testServer {
+func setupServerWith(t testing.TB, prepare func(*Server)) *testServer {
 	g := got.T(t)
 	g.PanicAfter(30 * time.Second)
 
@@ -177,7 +177,7 @@ func TestServerStopSaysBye(t *testing.T) {
 }
 
 // storePaths is a fresh home for a test, with sockets in rt.
-func storePaths(t *testing.T, rt string) config.Paths {
+func storePaths(t testing.TB, rt string) config.Paths {
 	return config.Paths{Home: t.TempDir(), Runtime: rt}
 }
 

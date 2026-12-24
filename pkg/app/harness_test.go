@@ -214,10 +214,14 @@ func (e *tmEnv) termRows() int {
 // setupTM prepares an isolated tm installation for an end-to-end test and runs
 // the test in parallel with the others. Any session still running when the test
 // ends is killed (see cleanUpProcesses), so a detached session never outlives
-// the test that made it.
-func setupTM(t *testing.T) *tmEnv {
+// the test that made it. A benchmark runs by itself.
+func setupTM(t testing.TB) *tmEnv {
 	g := got.T(t)
-	g.Parallel()
+
+	if _, isTest := t.(*testing.T); isTest {
+		g.Parallel()
+	}
+
 	g.PanicAfter(3 * time.Minute)
 
 	// Sockets live under /tmp: their paths have a ~104-byte OS limit, which the

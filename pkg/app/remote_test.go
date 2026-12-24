@@ -24,7 +24,7 @@ func (e *tmEnv) useRelay(opt transport.Options) {
 
 // sharedPair is two machines: a shares its default namespace, with session
 // aaa in it, and b has connected to it.
-func sharedPair(t *testing.T) (a, b *tmEnv, addr string) {
+func sharedPair(t testing.TB) (a, b *tmEnv, addr string) {
 	a = setupTM(t)
 	opt := a.withRelay(t)
 

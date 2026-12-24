@@ -21,7 +21,7 @@ import (
 
 // withRelay points this installation's tm at a local relay, so sharing works
 // offline, and starts its server with that setting.
-func (e *tmEnv) withRelay(t *testing.T) transport.Options {
+func (e *tmEnv) withRelay(t testing.TB) transport.Options {
 	e.Helper()
 
 	opt := transport.Options{DERPMapURL: transporttest.Relay(t)}

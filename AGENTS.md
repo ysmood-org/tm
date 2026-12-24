@@ -26,6 +26,19 @@ Create sessions through the server (`e.spawn`, `e.client()`), not by writing rec
 share or connect namespaces run a relay on localhost with `transporttest.Relay` and hand its URL
 to tm as `TM_DERP_MAP_URL`, so they need no internet.
 
+## Benchmarks
+
+```bash
+go test ./pkg/... -run '^$' -bench . -benchmem
+```
+
+They time what the user waits for: `pkg/app` the real binary (opening the menu, a key in it, a key's
+echo in a session, attaching, a flood of output), the others the parts of it. Run them before and
+after a change to what they cover, `-count 10` of each, and compare with `benchstat`; one by itself
+says little, as they depend on the computer. The `round-trips/op` of `BenchmarkFarRequest`
+(`pkg/server`) doesn't: it says how often a request to another machine crosses the link, which is
+what is waited for over a slow one. More than one, and something waits for an answer it needn't.
+
 ## Menu screens
 
 The menu renders inline, never on the alternate screen, and Bubble Tea's inline renderer drops
