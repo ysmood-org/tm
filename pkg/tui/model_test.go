@@ -1807,7 +1807,7 @@ func TestModelHeaderRemoteNamespace(t *testing.T) {
 
 // The lists mark a namespace of another machine the same way: before its
 // machine's name in the namespace choosers, and before its name on a
-// session's row in the "*" view. The focused row is highlighted whole.
+// session's row in the "*" view, the row the cursor is on among them.
 func TestModelRowsMarkRemoteNamespace(t *testing.T) {
 	g := got.T(t)
 	st := newStore(g, t)
@@ -1821,7 +1821,7 @@ func TestModelRowsMarkRemoteNamespace(t *testing.T) {
 	g.Eq(rows(m)[:2], []string{"remote  (@ far)", "zed  (@ far)"})
 
 	v := m.View().Content
-	g.Has(v, th.sel.Render("> remote  (@ far)"))
+	g.Has(v, th.sel.Render("> remote  (")+th.online.Render("@")+th.sel.Render(" far)"))
 	g.Has(v, th.item.Render("zed  (")+th.online.Render("@")+th.item.Render(" far)"))
 
 	for i := range m.nsList {
@@ -1903,6 +1903,28 @@ func TestModelKeywordsUnderlined(t *testing.T) {
 
 	g.True(m.showSessions(pickHistory))
 	g.Has(m.View().Content, th.sel.Underline(true).Render(currentHint))
+}
+
+// The mark of a namespace on another machine looks the same on the row the
+// cursor is on as on any other, in the lists of namespaces and in the "*" view,
+// whether that machine is connected or can't be reached.
+func TestModelMarkKeepsItsColor(t *testing.T) {
+	g := got.T(t)
+	th := styles()
+
+	for state, mark := range map[string]string{"": th.online.Render("@"), proto.StateOffline: th.dim.Render("x")} {
+		n := proto.Namespace{ID: nsFar, Name: nsFar, State: state, Remote: &proto.Remote{Host: devbox}}
+		m := New(newAPI(newStore(g, t)))
+
+		desc := m.nsDesc(n)
+		ns := pickerItem{label: nsFar, desc: desc, mark: markOf(n), markAt: -1}
+		sess := pickerItem{label: "zed  (" + markOf(n).glyph() + " far)", mark: markOf(n), markAt: len("zed  (")}
+
+		g.Has(ns.rowView(false, 80)[0], mark+th.desc.Render(desc[1:]))
+		g.Has(ns.rowView(true, 80)[0], mark+th.desc.Bold(true).Render(desc[1:]))
+		g.Has(sess.rowView(false, 80)[0], th.item.Render("zed  (")+mark+th.item.Render(" far)"))
+		g.Has(sess.rowView(true, 80)[0], th.sel.Render("> zed  (")+mark+th.sel.Render(" far)"))
+	}
 }
 
 // What a list says of the namespaces is in one column, after the widest of what

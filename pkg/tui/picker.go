@@ -210,7 +210,8 @@ func (it pickerItem) rowView(selected bool, w int) []string {
 	// The desc follows the label, dimmed like a secondary column on every row
 	// (selected or not), so the label stays what the eye lands on: a path, or
 	// a brief description, which is drawn fainter. The focused row is bold
-	// from end to end, and its desc never faint, which would undo that. Labels
+	// from end to end, but for a namespace's mark, which looks the same on
+	// every row, and its desc never faint, which would undo that. Labels
 	// that share a labelWidth are padded to it, so their descs line up — as
 	// far as half the line, which a longer label is let run past.
 	if it.desc != "" {
@@ -225,7 +226,7 @@ func (it pickerItem) rowView(selected bool, w int) []string {
 
 		pad := max(0, min(it.labelWidth, textW/2)-lipgloss.Width(it.label))
 		spans = append(spans, span{text: strings.Repeat(" ", pad) + descGap})
-		spans = append(spans, it.descSpans(descStyle, selected)...)
+		spans = append(spans, it.descSpans(descStyle)...)
 	}
 
 	if it.hint != "" && !beside {
@@ -247,7 +248,7 @@ func (it pickerItem) rowView(selected bool, w int) []string {
 // other. A row of the range being selected has its label's colors reversed,
 // and the cursor's glyph then stands apart from it.
 func (it pickerItem) labelSpans(style lipgloss.Style, selected bool, lead string) []span {
-	spans := marked(it.label, it.markAt, it.mark, style, selected)
+	spans := marked(it.label, it.markAt, it.mark, style)
 	if it.labelForward {
 		spans = forwardSpans(it.label, style)
 	}
@@ -272,7 +273,7 @@ func (it pickerItem) labelSpans(style lipgloss.Style, selected bool, lead string
 
 // descSpans is the row's desc in style, with what tells a forwarded port's
 // apart, and a namespace's mark and keywords, drawn their own way.
-func (it pickerItem) descSpans(style lipgloss.Style, selected bool) []span {
+func (it pickerItem) descSpans(style lipgloss.Style) []span {
 	desc, ns := it.desc, ""
 	if it.markAt < 0 {
 		desc, ns = it.desc[:-it.markAt-1], it.desc[-it.markAt-1:]
@@ -287,8 +288,8 @@ func (it pickerItem) descSpans(style lipgloss.Style, selected bool) []span {
 		spans = []span{{text: desc, style: style}}
 	}
 
-	// The mark, which the focused row isn't drawn with (see marked).
-	if it.mark != markNone && ns != "" && !selected {
+	// The mark, in its own color on every row (see marked).
+	if it.mark != markNone && ns != "" {
 		spans = append(spans, span{text: ns[:1], style: it.mark.style()})
 		ns = ns[1:]
 	}
@@ -328,10 +329,10 @@ func keywordSpans(text string, style lipgloss.Style) []span {
 }
 
 // marked is text as spans in style, the character at — mark, when there is one
-// and at is within text — in the mark's own color. The focused row is not drawn
-// with it: that one is highlighted whole.
-func marked(text string, at int, mark remoteMark, style lipgloss.Style, selected bool) []span {
-	if selected || mark == markNone || at < 0 || at >= len(text) {
+// and at is within text — in the mark's own color, which says how the namespace
+// is doing on the row the cursor is on as on any other.
+func marked(text string, at int, mark remoteMark, style lipgloss.Style) []span {
+	if mark == markNone || at < 0 || at >= len(text) {
 		return []span{{text: text, style: style}}
 	}
 
