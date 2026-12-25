@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,10 +27,11 @@ import (
 // fleetTask is what a command has each machine do.
 type fleetTask struct {
 	// title is the box's, doing what the line says while the machines are at it,
-	// which says how many they are after it, and footer what else there is to
-	// know then.
+	// which says how many they are after it — machines, or as noun calls them —
+	// and footer what else there is to know then.
 	title  string
 	doing  string
+	noun   string
 	footer string
 	// do asks the machine at the end of path via. It runs off to the side, so it
 	// uses nothing of the Model.
@@ -49,11 +51,12 @@ type fleetTask struct {
 
 // fleetAnswer is what a machine answered: whether what it was asked changed
 // something there, and what that is now — its release, a setting's value — or,
-// when it was asked that, how its tm is set.
+// when it was asked that, how its tm is set, or how it is reached.
 type fleetAnswer struct {
 	now     string
 	changed bool
 	set     []proto.Setting
+	link    proto.Link
 }
 
 // fleetAsk is a connected namespace whose machine is asked which it is, and
@@ -322,7 +325,7 @@ func (m Model) viewFleet() string {
 	}
 
 	if w.jobs != nil {
-		what, done, total = w.doing+" "+count(len(w.jobs), "machine"), 0, len(w.jobs)
+		what, done, total = w.doing+" "+count(len(w.jobs), cmp.Or(w.noun, "machine")), 0, len(w.jobs)
 		footer = w.footer
 
 		for _, j := range w.jobs {

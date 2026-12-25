@@ -154,6 +154,7 @@ const (
 	cmdShareNamespace
 	cmdConnect
 	cmdPassNamespaces
+	cmdPing
 	cmdCopy
 	cmdForwardPort
 	cmdStatus
@@ -201,6 +202,7 @@ var palette = []paletteCmd{
 	{cmdShareNamespace, "/share-namespace", "", "", "share this namespace with another machine"},
 	{cmdConnect, "/connect", "", "", "add a namespace another machine shared"},
 	{cmdPassNamespaces, "/pass-namespaces", "", "", "have a machine connect namespaces another has"},
+	{cmdPing, "/ping", "", "", "see if other machines answer, and how fast"},
 	{cmdCopy, "/copy", "", "", "copy a file or folder to or from another machine"},
 	{cmdForwardPort, "/forward-port", "", "", "forward a port between machines"},
 	{cmdStatus, "/status", "", "", "sessions, disk use and the server"},
@@ -320,6 +322,7 @@ const (
 	pickPassNamespaces
 	pickService
 	pickSetting
+	pickPing
 	pickCopyFrom
 	pickCopyWhich
 	pickCopyTo
@@ -880,7 +883,7 @@ func (m *Model) offers(id cmdID) bool {
 	case cmdForwardPort:
 		// /forward-port is between this machine and another, likewise.
 		return len(m.copyTargets()) > 0
-	case cmdPassNamespaces, cmdCopySettings, cmdRemoteUpgrade, cmdRemoteConfig:
+	case cmdPassNamespaces, cmdPing, cmdCopySettings, cmdRemoteUpgrade, cmdRemoteConfig:
 		// /pass-namespaces and /copy-settings are between machines, likewise, and
 		// /remote-upgrade and /remote-configure are for the others.
 		return len(m.remotes()) > 0
@@ -1424,6 +1427,8 @@ func (m Model) WithList(l List) Model {
 		m.showSessions(l.pick)
 	case pickService:
 		m.showService()
+	case pickPing:
+		m.showPing()
 	default:
 	}
 
@@ -1678,14 +1683,24 @@ func (m Model) selectPicked(it pickerItem) (tea.Model, tea.Cmd) {
 		if a, ok := it.payload.(service.Action); ok {
 			return m.selectService(a)
 		}
-	case pickSetting:
-		if s, ok := it.payload.(proto.Setting); ok {
-			return m.selectSetting(s)
-		}
+	case pickSetting, pickPing:
+		return m.selectSettingOrPing(it.payload)
 	case pickNewSessionDir, pickCopyWay, pickCopySource, pickCopyDest, pickCopyOverwrite,
 		pickPassTo, pickPassNamespaces, pickCopyFrom, pickCopyWhich, pickCopyTo, pickForwardWay, pickForwardTarget,
 		pickExportFormat, pickExportDest, pickExportOverwrite, pickUseConnected:
 		return m.selectStep(it.payload)
+	}
+
+	return m, nil
+}
+
+// selectSettingOrPing takes the row picked in the list of settings, or in /ping's.
+func (m Model) selectSettingOrPing(payload any) (tea.Model, tea.Cmd) {
+	switch p := payload.(type) {
+	case proto.Setting:
+		return m.selectSetting(p)
+	case string:
+		return m.ping(p)
 	}
 
 	return m, nil
@@ -1736,8 +1751,8 @@ func (m Model) selectSession(p sessPayload) (tea.Model, tea.Cmd) {
 	case pickInspectSession:
 		return m.inspectSession(p)
 	case pickMenu, pickUseNamespace, pickDropNamespace, pickRenameNamespace, pickInspectNamespace,
-		pickShare, pickService, pickSetting, pickPassTo, pickPassNamespaces, pickCopyFrom, pickCopyWhich, pickCopyTo,
-		pickForwardWay, pickForwardTarget,
+		pickShare, pickService, pickSetting, pickPing, pickPassTo, pickPassNamespaces,
+		pickCopyFrom, pickCopyWhich, pickCopyTo, pickForwardWay, pickForwardTarget,
 		pickExportFormat, pickExportDest, pickExportOverwrite,
 		pickNewSessionDir, pickCopyWay, pickCopySource, pickCopyDest, pickCopyOverwrite, pickUseConnected:
 		// Not session choosers; selectPicked never routes them here.
@@ -1844,6 +1859,8 @@ func (m Model) selectMenu(p menuPayload) (tea.Model, tea.Cmd) {
 		m.selectNamespaceCmd(p.cmdID)
 	case cmdPassNamespaces:
 		return m.showPass()
+	case cmdPing:
+		m.showPing()
 	case cmdCopySettings:
 		return m.showCopySettings()
 	case cmdCopy:
@@ -2155,7 +2172,7 @@ func (m *Model) pickBack() {
 		m.useConnected(false) // esc stays, as the default does
 	case pickMenu, pickRenameSession, pickKillSession, pickClearHistory, pickHistory, pickExportHistory,
 		pickInspectSession, pickUseNamespace, pickDropNamespace, pickRenameNamespace, pickInspectNamespace, pickShare,
-		pickService, pickSetting, pickNewSessionDir,
+		pickService, pickSetting, pickPing, pickNewSessionDir,
 		pickCopyWay, pickForwardWay:
 		m.showMenu()
 	}
@@ -2729,6 +2746,8 @@ func helpCommands(switchHint string) [][2]string {
 		{"/connect", "add a namespace another machine shared, from its address"},
 		{"/pass-namespaces", "have a machine connect namespaces another has, to use them without the machines " +
 			"between: pick the machine, then the namespaces (space selects, tab starts a range for it)"},
+		{"/ping", "see whether the machine of a namespace answers, how fast, and how it is reached, connecting it " +
+			"first; * pings every one (shown once one is connected)"},
 		{"/copy", "copy a file or folder to the machine of a connected namespace, or from it " +
 			"(shown once one is connected)"},
 		{"/forward-port", "forward a port, tcp and udp, to the machine of a connected namespace, or from it, " +

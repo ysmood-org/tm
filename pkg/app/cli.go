@@ -184,6 +184,9 @@ func printJSON(w io.Writer, v any) error {
 	return enc.Encode(v)
 }
 
+// headName is the head of the column of names in a list.
+const headName = "NAME"
+
 // printTable writes rows to w in columns under head, each as wide as its
 // widest cell. With no rows it writes nothing: an empty list is no output, as
 // ls gives for an empty directory.

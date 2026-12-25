@@ -3,8 +3,10 @@ package app
 import (
 	"bufio"
 	"errors"
+	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -100,7 +102,7 @@ func NamespaceList(asJSON bool) error {
 			cells = append(cells, []string{r.ID[:min(shortID, len(r.ID))], r.Name, strconv.Itoa(r.Sessions), r.notes()})
 		}
 
-		return printTable(stdout, []string{"ID", "NAME", "SESSIONS", ""}, cells)
+		return printTable(stdout, []string{"ID", headName, "SESSIONS", ""}, cells)
 	})
 }
 
@@ -159,6 +161,86 @@ func NamespaceInspect(val string, asJSON bool) error {
 			return tui.NamespacePage(c, n, os.Getenv(config.EnvSession), width), nil
 		})
 	})
+}
+
+// pingRow is a namespace that was pinged, as `tm namespace ping --json` writes it:
+// how its machine is reached, or why it isn't.
+type pingRow struct {
+	proto.Link
+
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Host  string `json:"host"`
+	Error string `json:"error,omitempty"`
+}
+
+// NamespacePing is `tm namespace ping`: it pings the machine of each namespace
+// vals names, or of every one connected from another machine for "*" or none
+// named, all at the same time, as /ping does. That one doesn't answer is an error,
+// once it is said how each is reached.
+func NamespacePing(vals []string, asJSON bool) error {
+	return command(func(c *client.Client) error {
+		list, err := c.Namespaces()
+		if err != nil {
+			return err
+		}
+
+		if slices.Contains(vals, proto.AllNamespaces) {
+			vals = nil
+		}
+
+		remotes, err := remoteNamespaces(c, list, vals, "there is no other to ping")
+		if err != nil {
+			return err
+		}
+
+		pinged := make([]client.Pinged, len(remotes))
+		each(len(remotes), func(i int) {
+			l, err := c.Ping(remotes[i].ID)
+			pinged[i] = client.Pinged{NS: remotes[i], Link: l, Err: err}
+		})
+
+		names := client.DisplayNames(list)
+
+		if err := printPinged(pinged, names, asJSON); err != nil {
+			return err
+		}
+
+		failed := 0
+
+		for _, p := range pinged {
+			if p.Err != nil {
+				failed++
+			}
+		}
+
+		if failed > 0 {
+			return fmt.Errorf("%d of %d didn't answer", failed, len(pinged))
+		}
+
+		return nil
+	})
+}
+
+// printPinged writes what was pinged, each called what names has for it.
+func printPinged(list []client.Pinged, names map[string]string, asJSON bool) error {
+	if !asJSON {
+		return printTable(stdout, []string{headName, "HOST", "ROUND TRIP", "REACHED"},
+			tui.PingCells(list, func(id string) string { return names[id] }))
+	}
+
+	rows := make([]pingRow, 0, len(list))
+
+	for _, p := range list {
+		r := pingRow{ID: p.NS.ID, Name: p.NS.Name, Host: p.NS.Remote.Host, Link: p.Link}
+		if p.Err != nil {
+			r.Error = p.Err.Error()
+		}
+
+		rows = append(rows, r)
+	}
+
+	return printJSON(stdout, rows)
 }
 
 // NamespaceDrop is `tm namespace drop`. It asks nothing, since it ends

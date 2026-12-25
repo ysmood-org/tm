@@ -398,7 +398,7 @@ func (m Model) writeNamespaces(b *strings.Builder) {
 
 	if len(s.remotes) > 0 {
 		cells := make([][]string, 0, 1+len(s.remotes))
-		cells = append(cells, []string{rowName, "host", rowState, colRTT, "reached"})
+		cells = append(cells, []string{rowName, colHost, rowState, colRTT, colReached})
 
 		// How it is reached, or why it can't be; /inspect-namespace says more.
 		for _, n := range s.remotes {
@@ -416,8 +416,12 @@ func (m Model) writeNamespaces(b *strings.Builder) {
 	}
 }
 
-// colRTT is the column of the round trips.
-const colRTT = "round trip"
+// The columns of the tables that say how machines are reached.
+const (
+	colHost    = "host"
+	colRTT     = "round trip"
+	colReached = "reached"
+)
 
 // table is a titled table: its cells in aligned columns (see columns), the first
 // row, which names them, dim. The columns named by right are aligned there: the

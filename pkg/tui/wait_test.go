@@ -516,6 +516,12 @@ func (a askedAPI) Configure(via []string, name, value string) (proto.Configured,
 	return a.fakeAPI.Configure(via, name, value)
 }
 
+func (a askedAPI) Ping(id string) (proto.Link, error) {
+	a.note("Ping", "")
+
+	return a.fakeAPI.Ping(id)
+}
+
 func (a askedAPI) PassNamespace(p proto.Pass) (bool, error) {
 	a.note("PassNamespace", "")
 

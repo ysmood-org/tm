@@ -61,6 +61,10 @@ const (
 	OpNamespacesRotate  = "namespaces.rotate"
 	// OpNamespacesConnect adds the remote namespace shared at Args.Addr.
 	OpNamespacesConnect = "namespaces.connect"
+	// OpNamespacesPing connects namespace Args.ID of another machine, when it
+	// isn't, and measures how its machine is reached (a Link). Only for the
+	// machine's own clients.
+	OpNamespacesPing = "namespaces.ping"
 	// OpNamespacesPass has the machine at the end of path Args.To — this one,
 	// with no path — connect namespace Args.ID, called Args.Name on Args.Host,
 	// which the machine at the end of path Args.From has: connected, or, when

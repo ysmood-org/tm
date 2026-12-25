@@ -69,6 +69,8 @@ type fakeAPI struct {
 	rename func(id, name string) error
 	// status, when set, stands in for what the server says of a namespace.
 	status func(ns string) (proto.Status, error)
+	// ping, when set, stands in for pinging a namespace's machine.
+	ping func(id string) (proto.Link, error)
 	// extra is sessions listed besides the store's, as the server lists those
 	// another machine said it forwards a port through this one.
 	extra []proto.Session
@@ -216,6 +218,14 @@ func (f fakeAPI) Configure(via []string, name, value string) (proto.Configured, 
 	}
 
 	return proto.Configured{To: value}, nil
+}
+
+func (f fakeAPI) Ping(id string) (proto.Link, error) {
+	if f.ping != nil {
+		return f.ping(id)
+	}
+
+	return proto.Link{}, nil
 }
 
 func (f fakeAPI) PassNamespace(p proto.Pass) (bool, error) {

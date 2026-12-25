@@ -87,6 +87,10 @@ type NamespaceAPI interface {
 	// Connect adds the remote namespace shared at addr — another machine's,
 	// shown there by /share-namespace — and returns it.
 	Connect(addr string) (proto.Namespace, error)
+	// Ping is how the machine of namespace id, which lives on another one, is
+	// reached right now, and the round trip to it: it is connected first when it
+	// isn't, and an error says it doesn't answer.
+	Ping(id string) (proto.Link, error)
 }
 
 // PassAPI has machines connect what another has connected (see

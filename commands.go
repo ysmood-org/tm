@@ -212,6 +212,7 @@ func namespaceCommands() *cli.Command {
 				}),
 			},
 			namespaceInspect(),
+			namespacePing(),
 			namespaceShare("share", "share a namespace and show its address, which lets one machine in", false),
 			namespaceShare("rotate", "give a shared namespace a new address, cutting off every machine let in", true),
 			namespaceUnshare(),
@@ -428,6 +429,21 @@ func namespaceInspect() *cli.Command {
 		Flags:     []cli.Flag{jsonItFlag()},
 		Action: takes(func(cmd *cli.Command, args []string) error {
 			return app.NamespaceInspect(args[0], cmd.Bool(flagJSON))
+		}),
+	}
+}
+
+// namespacePing is `tm namespace ping`.
+func namespacePing() *cli.Command {
+	return &cli.Command{
+		Name:  "ping",
+		Usage: "see whether the machines of connected namespaces answer, and how fast",
+		Description: "It pings those named, or every one with none named or '*', all at the same time. One\n" +
+			"that isn't connected is, first. The status is 1 when one of them doesn't answer.",
+		ArgsUsage: argOthers,
+		Flags:     []cli.Flag{jsonFlag()},
+		Action: takes(func(cmd *cli.Command, args []string) error {
+			return app.NamespacePing(args, cmd.Bool(flagJSON))
 		}),
 	}
 }

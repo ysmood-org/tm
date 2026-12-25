@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ysmood-org/tm/pkg/proto"
 )
@@ -187,4 +188,55 @@ func TestNamespaceConnectNoAddress(t *testing.T) {
 	list, err := e.client().Namespaces()
 	e.E(err)
 	e.Len(list, 1)
+}
+
+// `tm namespace ping` pings the machines of the connected namespaces, as /ping
+// does, and fails when one of them doesn't answer.
+func TestNamespacePing(t *testing.T) {
+	x := setupTM(t)
+	opt := x.withRelay(t)
+
+	w, y := x.otherHome(), x.otherHome()
+	w.useRelay(opt)
+	y.useRelay(opt)
+
+	named(map[string]*tmEnv{wbox: w, xbox: x, yard: y})
+
+	const ping = "ping"
+
+	said, code := w.tmFails(cliNamespace, ping)
+	w.Eq(code, 1)
+	w.Has(said, "no namespace of another machine is connected")
+
+	w.connects(x, y)
+
+	for _, args := range [][]string{{cliNamespace, ping}, {cliNamespace, ping, "*"}} {
+		out := w.tmRun(args...)
+		w.Has(out, "ROUND TRIP")
+		w.Has(out, xbox)
+		w.Has(out, yard)
+		w.Eq(strings.Count(out, " via "), 2)
+	}
+
+	var one []struct {
+		Name, Path, Error string
+		RTT               time.Duration
+	}
+
+	w.E(json.Unmarshal([]byte(w.tmRun(cliNamespace, ping, xbox, cliJSON)), &one))
+	w.Len(one, 1)
+	w.Eq(one[0].Name, xbox)
+	w.Gt(one[0].RTT, time.Duration(0))
+	w.Eq(one[0].Error, "")
+
+	said, code = w.tmFails(cliNamespace, ping, wbox)
+	w.Eq(code, 2)
+	w.Has(said, "is this machine's: there is no other to ping")
+
+	y.stopTestServer()
+
+	said, code = w.tmFails(cliNamespace, ping)
+	w.Eq(code, 1)
+	w.Has(said, "no: namespace "+yard+" is offline")
+	w.Has(said, "1 of 2 didn't answer")
 }

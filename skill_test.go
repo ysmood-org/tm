@@ -153,6 +153,7 @@ var (
 		"/share-namespace":   {"namespace share", "namespace rotate", "namespace unshare"},
 		"/connect":           {"namespace connect"},
 		"/pass-namespaces":   {"namespace reach", "namespace pass"},
+		"/ping":              {"namespace ping"},
 		"/copy":              {"copy"},
 		"/forward-port":      {"port list", "port forward"},
 		"/status":            {"status"},

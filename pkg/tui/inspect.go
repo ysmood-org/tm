@@ -190,7 +190,7 @@ func writePeers(b *strings.Builder, peers []proto.Link, now time.Time) {
 		return
 	}
 
-	cells := [][]string{{"reached", "for", "sent", "received"}}
+	cells := [][]string{{colReached, "for", "sent", "received"}}
 
 	for _, p := range peers {
 		cells = append(cells, []string{

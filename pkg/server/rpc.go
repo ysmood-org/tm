@@ -416,6 +416,8 @@ func (s *Server) handleNamespaces(op string, a proto.Args) (res any, ok bool, er
 		err = s.Unshare(a.ID)
 	case proto.OpNamespacesConnect:
 		res, err = s.Connect(a.Addr)
+	case proto.OpNamespacesPing:
+		res, err = s.Ping(a.ID)
 	default:
 		return s.handlePass(op, a)
 	}

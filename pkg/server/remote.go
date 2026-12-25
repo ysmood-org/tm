@@ -91,6 +91,9 @@ type remote struct {
 	// kick has the watch loop tell the namespace's server what this machine
 	// forwards through it, which may have changed (see announce).
 	kick chan struct{}
+	// nudge has the watch loop try to connect at once, rather than once it has
+	// waited since it last failed to (see Ping).
+	nudge chan struct{}
 }
 
 // remote returns the remote namespace id, starting its tunnel when it isn't up,
@@ -131,7 +134,7 @@ func (s *Server) register(id string) *remote {
 	if r == nil {
 		r = &remote{
 			id: id, key: key, ns: ns, closed: make(chan struct{}),
-			kick: make(chan struct{}, 1), ready: make(chan struct{}, 1),
+			kick: make(chan struct{}, 1), ready: make(chan struct{}, 1), nudge: make(chan struct{}, 1),
 		}
 		s.remotes[id] = r
 	}
@@ -694,11 +697,13 @@ func (s *Server) asking(r *remote) (done func()) {
 	}
 }
 
-// wait sleeps for d, reporting false if r was dropped or the server is
-// stopping meanwhile.
+// wait sleeps for d, or until r is to be tried at once, reporting false if r was
+// dropped or the server is stopping meanwhile.
 func (s *Server) wait(r *remote, d time.Duration) bool {
 	select {
 	case <-time.After(d):
+		return true
+	case <-r.nudge:
 		return true
 	case <-r.closed:
 		return false

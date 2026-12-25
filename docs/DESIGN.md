@@ -740,6 +740,12 @@ router's. Below that, each session in the current namespace (every session of th
 with its worker's process id, uptime and disk use — mostly its history log, so this is where to look
 before reaching for `/clear-history`.
 
+`/ping` says whether the machine of a namespace answers now, with the round trip to it and how it is
+reached, or why it isn't: of the one picked, or, with `*`, which is on top, of every one of another
+machine, all at the same time. `/status` leaves a namespace that isn't connected as it is; `/ping`
+connects it first, and tries one that was offline again at once. One whose machine is off is waited for,
+some 15 seconds, behind a line that says how far it is, which `esc` gives up.
+
 `/inspect-namespace` shows one namespace, whichever the menu is in: its id, the machine it is on,
 when it was made or connected, and its sessions with what they hold on disk. A namespace of another
 machine is connected first, while the list it was picked from stays open; `esc` gives up. What else
@@ -857,6 +863,7 @@ the menu without.
 | `/use-namespace`                       | `-n`, `TM_NAMESPACE`, `tm namespace new`             |
 | `/rename-namespace`, `/drop-namespace` | `tm namespace rename`, `drop`                        |
 | `/inspect-namespace`                   | `tm namespace inspect`                               |
+| `/ping`                                | `tm namespace ping`                                  |
 | `/share-namespace`                     | `tm namespace share`, `rotate`, `unshare`            |
 | `/connect`                             | `tm namespace connect`                               |
 | `/pass-namespaces`                     | `tm namespace reach`, `pass`                         |

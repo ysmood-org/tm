@@ -99,7 +99,7 @@ func SessionList(nsVal string, asJSON bool) error {
 			cells = append(cells, []string{r.ID[:min(shortID, len(r.ID))], r.Name, r.Namespace, r.Cwd, r.state()})
 		}
 
-		return printTable(stdout, []string{"ID", "NAME", "NAMESPACE", "DIRECTORY", ""}, cells)
+		return printTable(stdout, []string{"ID", headName, "NAMESPACE", "DIRECTORY", ""}, cells)
 	})
 }
 

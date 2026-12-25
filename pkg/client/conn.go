@@ -686,6 +686,13 @@ func (c *Client) UpgradeMachine(via []string) (proto.Upgraded, error) {
 	return out, c.call(proto.OpServerUpgrade, proto.Args{Via: via}, &out)
 }
 
+// Ping is how the machine of remote namespace id is reached right now.
+func (c *Client) Ping(id string) (proto.Link, error) {
+	var out proto.Link
+
+	return out, c.call(proto.OpNamespacesPing, proto.Args{ID: id}, &out)
+}
+
 // Config is how tm is set on the machine at the end of path via, the server's
 // own with no path.
 func (c *Client) Config(via []string) ([]proto.Setting, error) {

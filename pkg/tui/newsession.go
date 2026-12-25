@@ -51,8 +51,8 @@ func (m *Model) dirPicking() bool {
 		return true
 	case pickMenu, pickRenameSession, pickKillSession, pickClearHistory, pickHistory, pickExportHistory,
 		pickInspectSession, pickExportFormat, pickExportOverwrite, pickUseNamespace,
-		pickDropNamespace, pickRenameNamespace, pickInspectNamespace, pickShare, pickService, pickSetting, pickCopyWay,
-		pickCopyFrom, pickCopyWhich, pickCopyTo,
+		pickDropNamespace, pickRenameNamespace, pickInspectNamespace, pickShare, pickService, pickSetting, pickPing,
+		pickCopyWay, pickCopyFrom, pickCopyWhich, pickCopyTo,
 		pickCopyOverwrite, pickForwardWay, pickForwardTarget, pickUseConnected:
 	}
 
