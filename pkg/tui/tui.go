@@ -11,6 +11,7 @@
 package tui
 
 import (
+	"context"
 	"maps"
 	"path/filepath"
 	"runtime/debug"
@@ -84,8 +85,8 @@ const (
 	// (like an attach) the menu quits and app.Run runs the pager (see ShowPages)
 	// after it has torn down, then reopens the menu.
 	ActionHistory
-	// ActionPage is /help, /status, /inspect-namespace or /inspect-session: page Result.Page — the
-	// screen, rendered — as /history does. They are pages rather than
+	// ActionPage is /help, /status, /ping, /inspect-namespace or /inspect-session:
+	// page Result.Page, or Result.Live — the screen, rendered — as /history does. They are pages rather than
 	// menu screens because the menu renders inline, and an inline view taller than
 	// the terminal loses its top rows, out of reach; the pager scrolls instead. Like
 	// ActionHistory, the menu quits and app.Run runs the pager after it has torn
@@ -120,8 +121,11 @@ type Result struct {
 	ID      string
 	Version string
 	Page    string
-	Copy    Copy
-	Export  Export
+	// Live is the text to page in place of Page when that changes while it is
+	// looked at (see PageText.Live).
+	Live   func(ctx context.Context, show func(text string))
+	Copy   Copy
+	Export Export
 	// Back is the list the menu reopens in once an action that only borrows
 	// the terminal is over.
 	Back List
@@ -2746,7 +2750,7 @@ func helpCommands(switchHint string) [][2]string {
 		{"/pass-namespaces", "have a machine connect namespaces another has, to use them without the machines " +
 			"between: pick the machine, then the namespaces (space selects, tab starts a range for it)"},
 		{"/ping", "see whether the machine of a namespace answers, how fast, and how it is reached, connecting it " +
-			"first; * pings every one (shown once one is connected)"},
+			"first, again and again while you look; * pings every one (shown once one is connected)"},
 		{"/copy", "copy a file or folder to the machine of a connected namespace, or from it " +
 			"(shown once one is connected)"},
 		{"/forward-port", "forward a port, tcp and udp, to the machine of a connected namespace, or from it, " +

@@ -226,10 +226,11 @@ func (p *pager) search(text string, back bool) {
 }
 
 // pagerSeek is a search under way: the next line it looks at, up or down the
-// text. busy is set while it does.
+// text, and the one it started from. busy is set while it does.
 type pagerSeek struct {
 	back bool
 	next int
+	from int
 	busy bool
 }
 
@@ -261,7 +262,7 @@ func (p *pager) seek(back bool) {
 		next++
 	}
 
-	p.seeking = &pagerSeek{back: back, next: next}
+	p.seeking = &pagerSeek{back: back, next: next, from: next}
 }
 
 // pagerSeekMsg is what came of looking at some lines for s: line is the one it

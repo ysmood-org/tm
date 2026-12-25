@@ -255,3 +255,38 @@ func TestNamespacePing(t *testing.T) {
 	w.Has(said, "no: namespace "+yard+" is offline")
 	w.Has(said, "1 of 2 didn't answer")
 }
+
+// The page of /ping changes by itself while it is looked at: a machine that goes
+// away is said to, and one that is back too, with no key pressed.
+func TestPingPageUpdates(t *testing.T) {
+	x := setupTM(t)
+	opt := x.withRelay(t)
+
+	w, y := x.otherHome(), x.otherHome()
+	w.useRelay(opt)
+	y.useRelay(opt)
+
+	named(map[string]*tmEnv{wbox: w, xbox: x, yard: y})
+	w.connects(x, y)
+
+	tm := w.start()
+	tm.must(menuRow)
+
+	mark := tm.mark()
+	tm.write("/ping" + keyEnter)
+	tm.mustFrom(mark, "every one: 2 namespaces")
+	tm.write(keyEnter)
+	tm.mustScreen("2 of 2 answer, pinged every 2s")
+
+	y.stopTestServer()
+	tm.mustScreen("1 of 2 answer")
+	tm.mustScreen("no: namespace " + yard + " is offline")
+
+	y.startServer()
+	tm.mustScreen("2 of 2 answer")
+
+	tm.write("q")
+	tm.mustScreen("Ping namespace:")
+	tm.write(keyCtrlC)
+	tm.waitExit()
+}

@@ -273,8 +273,8 @@ func borrowTerminal(
 		// /history pages a session's log.
 		cur.status = viewSessionHistory(api, res.NS, res.ID)
 	case tui.ActionPage:
-		// /help, /status and the inspections page what they show the same way.
-		if err := page(strings.NewReader(res.Page)); err != nil {
+		// /help, /status, /ping and the inspections page what they show the same way.
+		if err := pageResult(res); err != nil {
 			cur.status = "failed to open the pager: " + err.Error()
 		}
 	case tui.ActionCopy:
@@ -535,6 +535,16 @@ func viewRemoteHistory(api client.API, ns, id string) error {
 // pager takes over wholesale.
 func page(r io.Reader) error {
 	return tui.ShowPages(tui.PageText{Open: func() (io.ReadCloser, error) { return io.NopCloser(r), nil }})
+}
+
+// pageResult is page for what the menu left to page, whose text may change while
+// it is looked at, as /ping's does.
+func pageResult(res tui.Result) error {
+	if res.Live != nil {
+		return tui.ShowPages(tui.PageText{Live: res.Live})
+	}
+
+	return page(strings.NewReader(res.Page))
 }
 
 // announceAttach writes the terminal reset and status notice for moving the relay

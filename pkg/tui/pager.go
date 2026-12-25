@@ -2,6 +2,7 @@ package tui
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"slices"
 	"strconv"
@@ -22,6 +23,12 @@ type PageText struct {
 	Open func() (io.ReadCloser, error)
 	// AtEnd shows the end of the text first.
 	AtEnd bool
+	// Live, when set, makes the text in place of Open, and makes it anew for as
+	// long as it is on screen: it calls show with the whole text, each time that is
+	// another, and returns once it stays as it is, or ctx is done, as it is when the
+	// pager is left. It is called once, off to the side, when the text is to be
+	// shown first. How often the text changes is its own affair.
+	Live func(ctx context.Context, show func(text string))
 }
 
 // ShowPages shows the first of texts on a screen of its own, the others a key
@@ -85,7 +92,12 @@ const maxWrapped = 1 << 12
 type pagerText struct {
 	PageText
 
-	src  pagerSource
+	src pagerSource
+	// live is the source of one that changes, nil for any other, and settled says
+	// that it won't any more.
+	live    *pagerLive
+	settled bool
+
 	line []byte // the start of a line whose end wasn't read yet
 	// lines is the whole lines read, and top the row at the top of the screen.
 	lines []string
@@ -112,9 +124,12 @@ func newPager(texts ...PageText) *pager {
 func pagerTexts(texts []PageText) []*pagerText {
 	out := make([]*pagerText, 0, len(texts))
 	for _, t := range texts {
-		out = append(out, &pagerText{
-			PageText: t, src: pagerSource{open: t.Open}, toEnd: t.AtEnd, hit: noHit,
-		})
+		pt := &pagerText{PageText: t, src: pagerSource{open: t.Open}, toEnd: t.AtEnd, hit: noHit}
+		if t.Live != nil {
+			pt.live = newPagerLive(t.Live)
+		}
+
+		out = append(out, pt)
 	}
 
 	return out
@@ -123,6 +138,10 @@ func pagerTexts(texts []PageText) []*pagerText {
 func (p *pager) close() {
 	for _, t := range p.texts {
 		t.src.close()
+
+		if t.live != nil {
+			t.live.cancel()
+		}
 	}
 }
 
@@ -278,6 +297,8 @@ func (p *pager) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case pagerReadMsg:
 		p.slow = false
 		p.texts[msg.at].add(msg.data, msg.err)
+	case pagerLiveMsg:
+		p.onLive(msg)
 	case pagerSeekMsg:
 		p.onSeek(msg)
 	case tea.PasteMsg:
@@ -431,6 +452,10 @@ func (p *pager) end() pagerPos {
 // be there.
 func (p *pager) read() tea.Cmd {
 	t, at := p.texts[p.at], p.at
+	if t.live != nil {
+		return p.watch()
+	}
+
 	on := t.toEnd || p.seeking != nil && !p.seeking.back
 
 	if t.reading || t.done || !on && len(t.lines)-t.top.line > pagerAhead {

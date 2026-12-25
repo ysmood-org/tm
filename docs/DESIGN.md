@@ -282,6 +282,10 @@ colors, and gives the terminal its own screen back when you leave it.
   through a long history goes on while you wait: `esc` stops it.
 - A text is read only as far as you look or search, so a history of hundreds of megabytes opens at
   once.
+- A text may change while you look at it, as [`/ping`](#status)'s does: its source hands over the whole
+  of it whenever it is another (`PageText.Live`), and the pager shows that in its place. You stay at the
+  line you were at, or at the end when `G` took you there, and what you searched for stays marked. The
+  source runs for as long as the pager is open.
 
 For another pager, or for `grep`, pipe what the [commands](#the-command-line) print:
 `tm session read --lines 0 --color <session> | less -R` is what `/history` shows, and `tm status` and
@@ -747,8 +751,10 @@ uptime and disk use — mostly its history log, so this is where to look before 
 `/ping` says whether the machine of a namespace answers now, with the round trip to it and how it is
 reached, or why it isn't: of the one picked, or, with `*`, which is on top, of every one of another
 machine, all at the same time. `/status` leaves a namespace that isn't connected as it is; `/ping`
-connects it first, and tries one that was offline again at once. One whose machine is off is waited for,
-some 15 seconds, behind a line that says how far it is, which `esc` gives up.
+connects it first, and tries one that was offline again at once. Its page is there right away and fills
+in as they answer, and while it is looked at each is pinged again two seconds after it last answered,
+or was given up on, some 15 seconds for one whose machine is off, which holds up no other.
+`tm namespace ping` pings them once.
 
 `/inspect-namespace` shows one namespace, whichever the menu is in: its id, the machine it is on,
 when it was made or connected, and its sessions with what they hold on disk. A namespace of another
