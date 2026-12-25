@@ -55,3 +55,23 @@ func TestWrap(t *testing.T) {
 	path, _, _ = wrap(linker, filepath.Join(dir, "missing"), nil, env)
 	g.Eq(path, filepath.Join(dir, "missing"))
 }
+
+// A program is run by its link in PATH when that leads to it, and by its own
+// path when what PATH has is another, or nothing.
+func TestLinked(t *testing.T) {
+	g := got.T(t)
+	bin, dir := t.TempDir(), t.TempDir()
+	t.Setenv("PATH", bin)
+
+	exe := filepath.Join(dir, "tm")
+	g.E(os.WriteFile(exe, []byte("#!/bin/sh\n"), 0o755))
+	g.Eq(Linked("tm", exe), exe)
+
+	link := filepath.Join(bin, "tm")
+	g.E(os.Symlink(exe, link))
+	g.Eq(Linked("tm", exe), link)
+
+	g.E(os.Remove(link))
+	g.E(os.WriteFile(link, []byte("#!/bin/sh\n"), 0o755))
+	g.Eq(Linked("tm", exe), exe)
+}

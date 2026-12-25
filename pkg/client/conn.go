@@ -708,6 +708,22 @@ func (c *Client) Configure(via []string, name, value string) (proto.Configured, 
 	return out, c.call(proto.OpConfigSet, proto.Args{Via: via, Name: name, Value: value}, &out)
 }
 
+// ServiceState is how tm's login service stands on the machine at the end of path
+// via.
+func (c *Client) ServiceState(via []string) (proto.ServiceState, error) {
+	var out proto.ServiceState
+
+	return out, c.call(proto.OpServiceState, proto.Args{Via: via}, &out)
+}
+
+// InstallService has the machine at the end of path via install tm's login
+// service, with password for its sudo.
+func (c *Client) InstallService(via []string, password string) (proto.ServiceInstalled, error) {
+	var out proto.ServiceInstalled
+
+	return out, c.call(proto.OpServiceInstall, proto.Args{Via: via, Password: password}, &out)
+}
+
 // Access is what the server's machine lets the server, and so its sessions,
 // reach.
 func (c *Client) Access() (proto.Access, error) {

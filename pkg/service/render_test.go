@@ -31,6 +31,11 @@ func testService(t *testing.T, homeName string, environ []string) (*Service, *fa
 
 	f := &fakeManager{}
 	s.run = f.run
+	s.runWith = func(stdin, name string, args ...string) (string, error) {
+		f.stdin = append(f.stdin, stdin)
+
+		return f.run(nil, name, args...)
+	}
 	s.runTerm = func(name string, args ...string) error {
 		_, err := f.run(nil, name, args...)
 
@@ -70,6 +75,8 @@ func testExe(t *testing.T) string {
 // fakeManager stands in for a service manager's command, recording each call.
 type fakeManager struct {
 	calls []string
+	// stdin is what the calls that were given something to read were.
+	stdin []string
 	// env is the environment of the last call, nil for this process's.
 	env []string
 	// answer gives a call's output and error; nil answers every call with
@@ -109,6 +116,11 @@ func TestServiceNameAndEnv(t *testing.T) {
 	g.Eq(other.Name, "tm-"+other.Paths.HomeHash())
 	g.Has(other.Env, config.EnvHome+"="+other.Paths.Home)
 	g.Has(other.Env, config.EnvRuntime+"=/run/tm")
+
+	// The runtime directory tm takes by itself isn't kept: a server, which is
+	// always told it, describes the service a shell would.
+	own, _ := testService(t, ".tm", append(environ, config.EnvRuntime+"="+config.OwnRuntime()))
+	g.Eq(own.Env, def.Env)
 }
 
 // The launchd agent runs `tm server` with the pinned environment, escaped as

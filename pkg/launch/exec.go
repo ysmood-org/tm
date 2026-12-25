@@ -64,6 +64,29 @@ func Self() (string, error) {
 	return "", errors.New("tm was run through " + self + " with no path to its own binary")
 }
 
+// Linked is the path that name, looked for in PATH, is found at when that is the
+// program at exe: a package manager's link to it keeps working across upgrades,
+// where the file it points at may not. It is exe itself otherwise.
+func Linked(name, exe string) string {
+	found, err := exec.LookPath(name)
+	if err != nil {
+		return exe
+	}
+
+	if found, err = filepath.Abs(found); err != nil {
+		return exe
+	}
+
+	a, errA := os.Stat(found)
+	b, errB := os.Stat(exe)
+
+	if errA == nil && errB == nil && os.SameFile(a, b) {
+		return found
+	}
+
+	return exe
+}
+
 // Command is exec.Command for name with args, run with env (nil: this
 // process's own) — through the system linker where tm itself was (see Wrap).
 func Command(name string, args, env []string) *exec.Cmd {

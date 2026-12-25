@@ -61,6 +61,12 @@ type ServerAPI interface {
 	// returns what the setting was and is now.
 	Config(via []string) ([]proto.Setting, error)
 	Configure(via []string, name, value string) (proto.Configured, error)
+	// ServiceState is how tm's login service, which starts the server by itself,
+	// stands on the machine at the end of path via, and InstallService has it
+	// installed there, or brought up to date. password is the user's there, for
+	// sudo, or empty: it is only sent to a machine connected here itself.
+	ServiceState(via []string) (proto.ServiceState, error)
+	InstallService(via []string, password string) (proto.ServiceInstalled, error)
 }
 
 // NamespaceAPI manages namespaces.

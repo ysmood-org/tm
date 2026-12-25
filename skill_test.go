@@ -157,7 +157,7 @@ var (
 		"/copy":              {"copy"},
 		"/forward-port":      {"port list", "port forward"},
 		"/status":            {"status"},
-		"/service":           {"service"},
+		"/service":           {"service", "service install"},
 		"/stop-server":       {"server stop"},
 		"/self-upgrade":      {"upgrade"},
 		"/remote-upgrade":    {"upgrade"},

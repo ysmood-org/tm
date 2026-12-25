@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -38,26 +39,52 @@ type serviceDone struct {
 	err    error
 }
 
+// errNoService is a system tm has no service manager for.
+var errNoService = errors.New("no login service on this system")
+
 // showService opens /service: a chooser of its actions, each saying how it
 // stands. Status comes first, so an Enter typed out of habit changes nothing.
+// Installing the service on other machines comes last, once a namespace of one is
+// connected, and is there alone where this system has no service.
 func (m *Model) showService() {
-	if m.svc == nil {
-		m.status = "no login service on this system"
-
-		return
-	}
-
 	if m.serviceBusy {
 		m.status = "service " + string(m.serviceAction) + " is still running"
 
 		return
 	}
 
-	st, err := m.svc.Status()
+	items, err := m.serviceRows()
+
+	if len(m.remotes()) > 0 {
+		items = append(items, pickerItem{
+			label: "remote-install", desc: "install it on other machines, those in reach", key: "service:remote-install",
+			payload: remoteInstall{},
+		})
+	}
+
+	if len(items) > 0 {
+		for i := range items {
+			items[i].brief = true
+		}
+
+		alignDescs(items)
+		m.openPicker(pickService, "Service:", items)
+	}
+
 	if err != nil {
 		m.status = err.Error()
+	}
+}
 
-		return
+// serviceRows is the rows of /service's list about this machine's service.
+func (m *Model) serviceRows() ([]pickerItem, error) {
+	if m.svc == nil {
+		return nil, errNoService
+	}
+
+	st, err := m.svc.Status()
+	if err != nil {
+		return nil, err
 	}
 
 	installHint := ""
@@ -74,7 +101,7 @@ func (m *Model) showService() {
 		uninstallHint = "not installed"
 	}
 
-	items := []pickerItem{
+	return []pickerItem{
 		{
 			label: "status", desc: "is it installed, and is the server running?", key: "service:status",
 			payload: service.ActionStatus,
@@ -87,14 +114,20 @@ func (m *Model) showService() {
 			label: "uninstall", desc: "stop starting the server at login; sessions keep running",
 			hint: uninstallHint, payload: service.ActionUninstall,
 		},
+	}, nil
+}
+
+// selectServiceRow takes the row picked in /service's list: what to do about this
+// machine's service, or about that of others.
+func (m Model) selectServiceRow(payload any) (tea.Model, tea.Cmd) {
+	switch p := payload.(type) {
+	case service.Action:
+		return m.selectService(p)
+	case remoteInstall:
+		return m.showRemoteInstall()
 	}
 
-	for i := range items {
-		items[i].brief = true
-	}
-
-	alignDescs(items)
-	m.openPicker(pickService, "Service:", items)
+	return m, nil
 }
 
 // selectService runs the picked action in the background, on a screen that

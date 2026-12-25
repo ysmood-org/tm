@@ -2,7 +2,6 @@ package app
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -227,7 +226,8 @@ func ConfigCopy(o ConfigCopyArgs) error {
 			return err
 		}
 
-		to, err := copyTargets(r, from, o.To)
+		to, err := otherMachines(r, from, o.To,
+			usagef("the settings are copied from %s: name another machine to copy them to", o.From))
 		if err != nil {
 			return err
 		}
@@ -256,58 +256,6 @@ func ConfigCopy(o ConfigCopyArgs) error {
 			return "copied " + client.DescribeSettings(changed), err
 		})
 	})
-}
-
-// copyTargets is the machines vals name, to copy the settings of from to.
-func copyTargets(r *client.Reach, from client.ReachMachine, vals []string) ([]machine, error) {
-	var out []machine
-
-	add := func(mc client.ReachMachine, err error) {
-		if !slices.ContainsFunc(out, func(m machine) bool { return slices.Equal(m.Via, mc.Via) }) {
-			out = append(out, machine{client.MachineTarget{Label: reachLabel(r, mc), Via: mc.Via}, err})
-		}
-	}
-
-	for _, val := range vals {
-		if val == proto.AllNamespaces {
-			for _, t := range r.CopyTargets(from) {
-				if t.Offline {
-					add(t.ReachMachine, errors.New("it is "+proto.StateOffline))
-				} else {
-					add(t.ReachMachine, nil)
-				}
-			}
-
-			continue
-		}
-
-		mc, err := reachMachine(r, val)
-		if err != nil {
-			return nil, err
-		}
-
-		if mc.ID == from.ID {
-			return nil, usagef("the settings are copied from %s: name another machine to copy them to", val)
-		}
-
-		add(mc, nil)
-	}
-
-	if len(out) == 0 {
-		return nil, errors.New("no other machine is in reach (see tm namespace reach)")
-	}
-
-	return out, nil
-}
-
-// reachLabel is what machine mc is called where how something went there is
-// said: the way it is named, and its host.
-func reachLabel(r *client.Reach, mc client.ReachMachine) string {
-	if len(mc.Via) == 0 {
-		return mc.Label
-	}
-
-	return machinePath(r, mc) + " @ " + mc.Host
 }
 
 // pickSettings is those of list that names names, or with none those changed

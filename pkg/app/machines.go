@@ -3,15 +3,17 @@ package app
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/ysmood-org/tm/pkg/client"
 	"github.com/ysmood-org/tm/pkg/proto"
 	"github.com/ysmood-org/tm/pkg/tui"
 )
 
-// This file is what the commands with --remote share, which have the machines of
-// the connected namespaces do something: `tm upgrade` and `tm config`. The menu
-// does the same with a screen that says how far it is (see tui.fleetTask).
+// This file is what the commands that have other machines do something share:
+// those with --remote, `tm upgrade` and `tm config`, the machines of the connected
+// namespaces, and `tm config copy` and `tm service install --on` any in reach. The
+// menu does the same with a screen that says how far it is (see tui.fleetTask).
 
 // machine is one to ask: what it is called and the path to it, or why it
 // can't be asked.
@@ -110,6 +112,11 @@ func onMachines(machines []machine, failed string, do func(via []string) (string
 		}
 	})
 
+	return tellMachines(machines, said, failed)
+}
+
+// tellMachines prints what is said of each of machines, as onMachines does.
+func tellMachines(machines []machine, said []string, failed string) error {
 	n := 0
 
 	for i, mc := range machines {
@@ -129,4 +136,57 @@ func onMachines(machines []machine, failed string, do func(via []string) (string
 	}
 
 	return nil
+}
+
+// otherMachines is the machines in reach that vals name, as `tm namespace reach`
+// names them, each once; "*" is every one but from. That one is refused with own.
+func otherMachines(r *client.Reach, from client.ReachMachine, vals []string, own error) ([]machine, error) {
+	var out []machine
+
+	add := func(mc client.ReachMachine, err error) {
+		if !slices.ContainsFunc(out, func(m machine) bool { return slices.Equal(m.Via, mc.Via) }) {
+			out = append(out, machine{client.MachineTarget{Label: reachLabel(r, mc), Via: mc.Via}, err})
+		}
+	}
+
+	for _, val := range vals {
+		if val == proto.AllNamespaces {
+			for _, t := range r.Others(from) {
+				if t.Offline {
+					add(t.ReachMachine, errors.New("it is "+proto.StateOffline))
+				} else {
+					add(t.ReachMachine, nil)
+				}
+			}
+
+			continue
+		}
+
+		mc, err := reachMachine(r, val)
+		if err != nil {
+			return nil, err
+		}
+
+		if mc.ID == from.ID {
+			return nil, own
+		}
+
+		add(mc, nil)
+	}
+
+	if len(out) == 0 {
+		return nil, errors.New("no other machine is in reach (see tm namespace reach)")
+	}
+
+	return out, nil
+}
+
+// reachLabel is what machine mc is called where how something went there is
+// said: the way it is named, and its host.
+func reachLabel(r *client.Reach, mc client.ReachMachine) string {
+	if len(mc.Via) == 0 {
+		return mc.Label
+	}
+
+	return machinePath(r, mc) + " @ " + mc.Host
 }

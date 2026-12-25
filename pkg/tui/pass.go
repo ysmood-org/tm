@@ -58,8 +58,15 @@ type passWalk struct {
 	already int
 	jobs    []passJob
 	// copying is set when it is a /copy-settings that looks for the machines
-	// (see copysettings.go).
-	copying *settingsCopy
+	// (see copysettings.go), and installing when it is /service's remote-install
+	// (see remoteservice.go).
+	copying    *settingsCopy
+	installing bool
+	// services is how the login service stands on each machine that installing
+	// asked, by the path to it.
+	services map[string]serviceFound
+	// others is the machines those list to select from (see showOthers).
+	others []client.ReachTarget
 }
 
 // relabel names what was found, once all of it is, so that no two rows read
@@ -115,33 +122,42 @@ type passMachineMsg struct {
 	via     []string
 	machine proto.Machine
 	err     error
+	// service is how its login service stands, when that is asked too.
+	service *serviceFound
 }
 
 // askMachine asks the machine at the end of via which it is and what it has
-// connected.
+// connected, and how its login service stands when that is to be installed.
 func (m Model) askMachine(via []string) tea.Cmd {
-	api, gen := m.api, m.pass.gen
+	api, gen, installing := m.api, m.pass.gen, m.pass.installing && len(via) > 0
 
 	m.pass.asked++
 
 	return patient(func() tea.Msg {
 		machine, err := api.Machine(via)
+		msg := passMachineMsg{gen: gen, via: via, machine: machine, err: err}
 
-		return passMachineMsg{gen: gen, via: via, machine: machine, err: err}
+		if err == nil && installing {
+			state, err := api.ServiceState(via)
+			msg.service = &serviceFound{state, err}
+		}
+
+		return msg
 	})
 }
 
 // showPass opens /pass-namespaces: it starts looking at what the machines in
 // reach have connected, from this one, behind a line that says how far it is.
-func (m Model) showPass() (tea.Model, tea.Cmd) { return m.lookAround(nil) }
+func (m Model) showPass() (tea.Model, tea.Cmd) { return m.lookAround(passWalk{}) }
 
-// lookAround starts looking at the machines in reach, for a /copy-settings when
-// copying is set.
-func (m Model) lookAround(copying *settingsCopy) (tea.Model, tea.Cmd) {
+// lookAround starts w, a look at the machines in reach for what it says it is
+// for.
+func (m Model) lookAround(w passWalk) (tea.Model, tea.Cmd) {
 	m.namespaces()
 
 	m.passGen++
-	m.pass = &passWalk{gen: m.passGen, Reach: client.NewReach(m.nsList), copying: copying}
+	w.gen, w.Reach = m.passGen, client.NewReach(m.nsList)
+	m.pass = &w
 	m.mode = modeProgress
 	m.status = ""
 
@@ -151,8 +167,8 @@ func (m Model) lookAround(copying *settingsCopy) (tea.Model, tea.Cmd) {
 // onPassMachine takes a machine's answer: the machine and what it has
 // connected are noted, and each of those machines not asked yet is asked in
 // turn, while the path to it is no longer than proto.MaxHops. Once every
-// machine asked has answered, the menu asks which machine is to connect, or for
-// a /copy-settings whose settings to copy.
+// machine asked has answered, the menu asks which machine is to connect, for a
+// /copy-settings whose settings to copy, or where to install the service.
 func (m Model) onPassMachine(msg passMachineMsg) (tea.Model, tea.Cmd) {
 	w := m.pass
 	if w == nil || msg.gen != w.gen || w.jobs != nil {
@@ -160,6 +176,10 @@ func (m Model) onPassMachine(msg passMachineMsg) (tea.Model, tea.Cmd) {
 	}
 
 	w.answered++
+
+	if msg.service != nil {
+		w.services[pathKey(msg.via)] = *msg.service
+	}
 
 	if len(msg.via) == 0 && msg.err != nil {
 		m.pass = nil
@@ -181,13 +201,29 @@ func (m Model) onPassMachine(msg passMachineMsg) (tea.Model, tea.Cmd) {
 
 	w.relabel()
 
-	if w.copying != nil {
+	switch {
+	case w.copying != nil:
 		m.showCopyFrom()
-	} else {
+	case w.installing:
+		m.showInstallOn()
+	default:
 		m.showPassTo()
 	}
 
 	return m, nil
+}
+
+// leavePass gives up what was found in reach, or looking for it, and goes back to
+// where that was started: the main menu, or /service's list. The next look finds
+// what there is anew.
+func (m *Model) leavePass() {
+	installing := m.pass != nil && m.pass.installing
+	m.pass = nil
+	m.showMenu()
+
+	if installing {
+		m.showService()
+	}
 }
 
 // showPassTo asks which machine is to connect namespaces: the machine of the
@@ -233,6 +269,94 @@ func machineRow(mc client.ReachMachine, mark remoteMark, payload any) pickerItem
 	return pickerItem{
 		label: mc.Label, also: []string{mc.Host}, desc: desc, mark: mark, markAt: -1, payload: payload,
 	}
+}
+
+// showOthers lists the machines in reach but from, for purpose under prompt, to
+// have those selected do something (see startSelected): every one is but those
+// out of reach. tell, when set, says more in the row of one that isn't, or
+// deselects it.
+func (m *Model) showOthers(
+	from client.ReachMachine, purpose pickPurpose, prompt string, tell func(via []string, row *pickerItem),
+) {
+	w := m.pass
+	w.others = w.Others(from)
+
+	items := make([]pickerItem, 0, len(w.others))
+
+	for i := range w.others {
+		t := &w.others[i]
+		mark := markOnline
+
+		if t.Offline {
+			// Its namespace is what names it: no machine answered by it.
+			t.Label, mark = w.labels[t.Via[len(t.Via)-1]], markOffline
+		}
+
+		it := machineRow(t.ReachMachine, mark, i)
+		it.checked = !t.Offline
+
+		if tell != nil && !t.Offline {
+			tell(t.Via, &it)
+		}
+
+		items = append(items, it)
+	}
+
+	if len(items) == 0 {
+		m.pass = nil
+		m.showMenu()
+		m.status = "no other machine is in reach"
+
+		return
+	}
+
+	alignDescs(items)
+	m.openPicker(purpose, prompt, items)
+	m.pick.setMulti()
+	m.status = m.pick.multiHint()
+}
+
+// startSelected has the machines selected in the list of showOthers do task,
+// those the filter hides too. With none selected the list stays, saying how to
+// select one.
+func (m Model) startSelected(task fleetTask) (tea.Model, tea.Cmd) {
+	selected := m.selectedAt(len(m.pass.others))
+	jobs := make([]fleetJob, 0, len(selected))
+
+	for _, i := range selected {
+		t := m.pass.others[i]
+		label := t.Label
+
+		if len(t.Via) > 0 {
+			label += " @ " + t.Host
+		}
+
+		jobs = append(jobs, fleetJob{label: label, via: t.Via})
+	}
+
+	if len(jobs) == 0 {
+		m.status = "nothing is selected: space selects a machine"
+
+		return m, nil
+	}
+
+	m.pass = nil
+
+	return m.startJobs(task, nil, jobs)
+}
+
+// selectedAt is where the rows selected in a list of n things are, by the
+// places their payloads say.
+func (m Model) selectedAt(n int) []int {
+	var out []int
+
+	for _, it := range m.pick.checked() {
+		if i, ok := it.payload.(int); ok && i < n {
+			out = append(out, i)
+		}
+	}
+
+	return out
 }
 
 // selectPass takes the row Enter was pressed on in a step of
@@ -456,10 +580,10 @@ func progressBar(done, total, width int) string {
 }
 
 // viewProgress shows how far what is waited for on other machines is: a
-// /remote-upgrade, a /remote-configure or the copying of a /copy-settings (see
-// viewFleet), or a /pass-namespaces — with looking at what the machines in reach
-// have connected, as a /copy-settings does too, or with passing the namespaces
-// selected.
+// /remote-upgrade, a /remote-configure, the copying of a /copy-settings or the
+// installing of /service's remote-install (see viewFleet), or a /pass-namespaces
+// — with looking at what the machines in reach have connected, as the last two
+// do too, or with passing the namespaces selected.
 func (m Model) viewProgress() string {
 	if m.fleet != nil {
 		return m.viewFleet()
@@ -485,8 +609,12 @@ func (m Model) viewProgress() string {
 	}
 
 	title := "tm - pass namespaces"
-	if w.copying != nil {
+
+	switch {
+	case w.copying != nil:
 		title = copyTitle
+	case w.installing:
+		title = installTitle
 	}
 
 	return m.progressBox(title, what, done, total, footer)

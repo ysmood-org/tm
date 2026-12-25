@@ -191,6 +191,44 @@ func (r *Reach) MachineOf(id string) (int, bool) {
 	return at, found
 }
 
+// ReachTarget is a machine in reach to have do something. Offline says it
+// couldn't be asked which it is.
+type ReachTarget struct {
+	ReachMachine
+
+	Offline bool
+}
+
+// Others is the machines but from there are to have do something, such as take
+// its settings: every other one in reach, then those that couldn't be asked,
+// each by the namespace that leads to it — but one on the host of a machine that
+// was reached another way, which it is likely to be.
+func (r *Reach) Others(from ReachMachine) []ReachTarget {
+	var out []ReachTarget
+
+	hosts := map[string]bool{}
+
+	for _, mc := range r.Machines {
+		hosts[mc.Host] = true
+
+		if mc.ID != from.ID {
+			out = append(out, ReachTarget{ReachMachine: mc})
+		}
+	}
+
+	for _, src := range r.Sources {
+		if !src.Offline || src.NS.Remote == nil || hosts[src.NS.Remote.Host] || len(src.From) >= proto.MaxHops {
+			continue
+		}
+
+		out = append(out, ReachTarget{Offline: true,
+			Label: r.Name(src.NS), Host: src.NS.Remote.Host,
+			Via: append(slices.Clone(src.From), src.NS.ID), Far: r.Path(src.From, " > ")})
+	}
+
+	return out
+}
+
 // Walk looks at the machines in reach, asking each what it has connected,
 // those as far from here as each other at the same time, and returns what it
 // found. A machine that is off is waited for, as long as its own machine

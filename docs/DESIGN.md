@@ -188,6 +188,41 @@ what the system has:
 - If a server `tm` started is already running when you install the service, it keeps serving; the
   service starts the next one.
 
+`/service`'s `remote-install` has other machines install the service, so that what they share is back
+after they reboot. It is listed once a namespace of another machine is connected. It looks for the
+machines as [`/pass-namespaces`](#passing-namespaces) does, up to five machines away, asking each how
+its service stands, and lists them to select from (see [The menu](#the-menu)). Selected are those
+without the service, those whose service is out of date, and those where it stops at logout; not those
+where there is nothing to do, those that can't have it, and those out of reach just then. Enter has
+those selected install it, or bring it up to date, all at the same time, behind a line that says how
+far they are; `esc` goes back to `/service`'s list. `tm service install --on <machine>` does the same,
+naming the machines as `tm namespace reach` does, or `'*'` for every one.
+
+- The server of each installs it, for the `tm` it runs from and with the environment it has, which is
+  that of the shell it was first started from. It keeps serving, and its sessions keep running.
+- Bringing it up to date restarts nothing where the service runs the server that was asked, which
+  could not answer then: that one has the same `tm` and environment already. systemd goes by what
+  changed from the server's next start, and launchd from the next login.
+- On Linux it turns lingering on, unlike `tm service install`, which asks first: by `loginctl`, or by a
+  `sudo` that takes no password. Where `sudo` takes one, the menu asks for it once every machine has
+  answered, for one machine after the other, and so does the command when it is on a terminal. A wrong
+  one is asked for again, and `esc` (Enter alone, in the command) goes on without: the server then
+  stops at logout, which the line for the machine says, and how to turn lingering on there. A user with
+  no systemd running needs lingering for the service to be installed at all.
+- A password is sent over the connection to its machine, encrypted as all of it is, and given to `sudo
+  -k -S` there, which remembers nothing. It is never shown, logged or kept.
+- A machine reached through others would have those read its password, so the server refuses to send
+  it that way. The menu asks whether to connect the machine here itself first, as
+  [`/pass-namespaces`](#passing-namespaces) does, and then goes on to the password; so does the command.
+  It stays connected after. Told no, the menu goes on without the password, and the line says what to
+  run there. This keeps the password from the machines between, but it doesn't guard against one that
+  sets out to get it: they have shells on the machine, as its user, where they could put another `sudo`
+  in the way.
+- Each machine leaves a line in the scrollback that says how it went, but those where nothing changed,
+  which the header counts. A `tm` from before this command says that it is too old.
+- As with an upgrade, this gives a machine nothing it couldn't take: one let into a namespace has
+  shells there, and could run `tm service install` in one. `sudo` there still takes the password.
+
 ## The menu
 
 - Inside a session, `Ctrl-\` opens the menu over it. `esc` resumes the session right where you
@@ -884,7 +919,8 @@ the menu without.
 | `/configure`                           | `tm config list`, `get`, `set`                       |
 | `/remote-configure`                    | `tm config list`, `get`, `set`, with `--remote`      |
 | `/copy-settings`                       | `tm config copy`                                     |
-| `/service`, `/stop-server`, `/help`    | `tm service`, `tm server stop`, `--help`             |
+| `/service`                             | `tm service`, `install`, with `--on`, `uninstall`    |
+| `/stop-server`, `/help`                | `tm server stop`, `--help`                           |
 
 - A session is named by its id, the start of its id (4 characters or more), its name, or, where
   two have the same name, the label the lists show: `api (3f2a)`. It is looked for in this

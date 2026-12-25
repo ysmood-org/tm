@@ -571,6 +571,18 @@ func (a askedAPI) Configure(via []string, name, value string) (proto.Configured,
 	return a.fakeAPI.Configure(via, name, value)
 }
 
+func (a askedAPI) ServiceState(via []string) (proto.ServiceState, error) {
+	a.note("ServiceState", "")
+
+	return a.fakeAPI.ServiceState(via)
+}
+
+func (a askedAPI) InstallService(via []string, password string) (proto.ServiceInstalled, error) {
+	a.note("InstallService", "")
+
+	return a.fakeAPI.InstallService(via, password)
+}
+
 func (a askedAPI) Ping(id string) (proto.Link, error) {
 	a.note("Ping", "")
 

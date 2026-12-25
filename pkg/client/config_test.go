@@ -68,10 +68,10 @@ func TestCopySettings(t *testing.T) {
 	g.Eq(m.had["b"], "default")
 }
 
-// Settings can be copied to every machine in reach but the one they are of, and
-// to those that couldn't be asked, once: a namespace out of reach on a host that
-// was reached by another is of that machine.
-func TestCopyTargets(t *testing.T) {
+// What a machine has, such as its settings, can go to every other one in reach,
+// and to those that couldn't be asked, once: a namespace out of reach on a host
+// that was reached by another is of that machine.
+func TestOthers(t *testing.T) {
 	g := got.T(t)
 
 	ns := func(id, host, state string) proto.Namespace {
@@ -85,7 +85,7 @@ func TestCopyTargets(t *testing.T) {
 	}}, nil)
 
 	said := func(from client.ReachMachine) []string {
-		targets := r.CopyTargets(from)
+		targets := r.Others(from)
 		out := make([]string, 0, len(targets))
 
 		for _, t := range targets {

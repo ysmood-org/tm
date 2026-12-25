@@ -65,6 +65,10 @@ type fakeAPI struct {
 	// setting a setting of it.
 	config    func(via []string) ([]proto.Setting, error)
 	configure func(via []string, name, value string) (proto.Configured, error)
+	// service and install, when set, stand in for how a machine's login service
+	// stands and for having it install that.
+	service func(via []string) (proto.ServiceState, error)
+	install func(via []string, password string) (proto.ServiceInstalled, error)
 	// rename, when set, stands in for renaming a namespace.
 	rename func(id, name string) error
 	// status, when set, stands in for what the server says of a namespace.
@@ -218,6 +222,22 @@ func (f fakeAPI) Configure(via []string, name, value string) (proto.Configured, 
 	}
 
 	return proto.Configured{To: value}, nil
+}
+
+func (f fakeAPI) ServiceState(via []string) (proto.ServiceState, error) {
+	if f.service != nil {
+		return f.service(via)
+	}
+
+	return proto.ServiceState{}, nil
+}
+
+func (f fakeAPI) InstallService(via []string, password string) (proto.ServiceInstalled, error) {
+	if f.install != nil {
+		return f.install(via, password)
+	}
+
+	return proto.ServiceInstalled{}, nil
 }
 
 func (f fakeAPI) Ping(id string) (proto.Link, error) {

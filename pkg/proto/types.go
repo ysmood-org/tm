@@ -168,6 +168,44 @@ type Configured struct {
 	To   string `json:"to"`
 }
 
+// ServiceState is how tm's login service stands on a machine (see
+// OpServiceState).
+type ServiceState struct {
+	Installed bool `json:"installed"`
+	// OutOfDate says that it isn't as it would be installed now: it was from a tm
+	// since moved, or of another version, or with another environment, or it no
+	// longer starts by itself.
+	OutOfDate bool `json:"outOfDate,omitempty"`
+	// LingerOff says that it runs the server only from the user's login to their
+	// logout, as lingering is off for them there (Linux only).
+	LingerOff bool `json:"lingerOff,omitempty"`
+}
+
+// When a login service starts the server (see ServiceInstalled.StartsAt).
+const (
+	AtLogin = "login"
+	AtBoot  = "boot"
+)
+
+// ServiceInstalled is what a machine answers when it was asked to install tm's
+// login service (see OpServiceInstall).
+type ServiceInstalled struct {
+	// Already says that it was installed before, as it is now, and nothing
+	// changed.
+	Already bool `json:"already,omitempty"`
+	// Waits says why it isn't installed yet: lingering has to be turned on first.
+	Waits string `json:"waits,omitempty"`
+	// StartsAt is when the service starts the server: AtLogin or AtBoot.
+	StartsAt string `json:"startsAt,omitempty"`
+	// LingerOff is ServiceState's: it couldn't be turned on. User is then who it
+	// is off for, and Sudo says that sudo there takes their password for it, which
+	// Args.Password gives. Refused is what it said to the one it was given.
+	LingerOff bool   `json:"lingerOff,omitempty"`
+	User      string `json:"user,omitempty"`
+	Sudo      bool   `json:"sudo,omitempty"`
+	Refused   string `json:"refused,omitempty"`
+}
+
 // Offer is what a machine answers about a namespace another would have it
 // connect (see OpNamespacesOffer).
 type Offer struct {

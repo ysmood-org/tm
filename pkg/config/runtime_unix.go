@@ -12,10 +12,20 @@ import (
 )
 
 // defaultRuntime returns a short per-user directory for transient sockets:
-// $TM_RUNTIME if set, otherwise /tmp/tm-<uid> — except on Android, where it is
-// empty, so the sockets go in the home (see Paths.sock). An Android app such as
-// Termux can't use /tmp: there is none, and the system won't let an app make
-// one or bind a socket in it.
+// $TM_RUNTIME if set, otherwise OwnRuntime.
+func defaultRuntime() string {
+	if d := os.Getenv(EnvRuntime); d != "" {
+		return d
+	}
+
+	return OwnRuntime()
+}
+
+// OwnRuntime is the runtime directory tm takes with no $TM_RUNTIME to name
+// another: /tmp/tm-<uid> — except on Android, where it is empty, so the sockets
+// go in the home (see Paths.sock). An Android app such as Termux can't use /tmp:
+// there is none, and the system won't let an app make one or bind a socket in
+// it.
 //
 // It deliberately does NOT use $XDG_RUNTIME_DIR. That directory's lifetime is
 // bound to the login session — systemd-logind destroys /run/user/<uid> when your
@@ -26,11 +36,7 @@ import (
 // connection computes a different (or now-empty) path and can't reach it. A
 // stable /tmp/tm-<uid> stays put across connect/disconnect, like tmux's
 // /tmp/tmux-<uid>. The path is kept short so it stays under the OS sun_path limit.
-func defaultRuntime() string {
-	if d := os.Getenv(EnvRuntime); d != "" {
-		return d
-	}
-
+func OwnRuntime() string {
 	if onAndroid() {
 		return ""
 	}

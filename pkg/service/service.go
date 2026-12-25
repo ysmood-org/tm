@@ -19,6 +19,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -71,6 +72,9 @@ type Service struct {
 	// run runs one of the service manager's commands and returns its output.
 	// A nil env runs it with this process's environment.
 	run func(env []string, name string, args ...string) (string, error)
+	// runWith is run with stdin for the command to read, which is a secret: it is
+	// in no error.
+	runWith func(stdin, name string, args ...string) (string, error)
 	// runTerm runs a command on the user's terminal, which it can ask them
 	// things on, as sudo asks for a password.
 	runTerm func(name string, args ...string) error
@@ -145,13 +149,17 @@ func newService(exe string, p config.Paths, environ []string, home, configDir st
 		runtimeBase: "/run/user",
 		systemdDir:  "/run/systemd/system",
 		run:         run,
+		runWith:     runWith,
 		runTerm:     runTerm,
 	}, nil
 }
 
 // pinnedEnv is the part of environ the server must keep when a service manager
 // starts it: where its home and sockets are, when not the defaults — a server
-// must agree on both with the clients that dial it — and the relay list. On
+// must agree on both with the clients that dial it — and the relay list. A
+// server is always told where its sockets are (see launch.Env), so one that
+// installs the service names the directory tm takes by itself: that isn't kept,
+// as a tm run from a shell, which names none, wouldn't. On
 // unix, where a service starts with a bare environment, it also keeps the
 // PATH, shell and locale, which sessions created from another machine start
 // with (a local client passes its own).
@@ -167,7 +175,9 @@ func pinnedEnv(p config.Paths, isDefault bool, environ []string) []string {
 			v = abs
 		}
 
-		env = append(env, config.EnvRuntime+"="+v)
+		if v != config.OwnRuntime() {
+			env = append(env, config.EnvRuntime+"="+v)
+		}
 	}
 
 	for _, k := range append([]string{config.EnvDERPMapURL}, keptEnv...) {
@@ -250,11 +260,20 @@ var runTimeout = 15 * time.Second
 // returns its combined output, trimmed, with the output folded into the error
 // when it fails, or when it takes longer than runTimeout, when it is killed.
 func run(env []string, name string, args ...string) (string, error) {
+	return runInput(env, nil, name, args...)
+}
+
+// runWith is run with stdin for the command to read.
+func runWith(stdin, name string, args ...string) (string, error) {
+	return runInput(nil, strings.NewReader(stdin), name, args...)
+}
+
+func runInput(env []string, stdin io.Reader, name string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Env = env
+	cmd.Env, cmd.Stdin = env, stdin
 
 	out, err := cmd.CombinedOutput()
 	s := strings.TrimSpace(string(out))

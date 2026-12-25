@@ -94,11 +94,15 @@ func (s *Server) upgradeSelf() (any, error) {
 }
 
 // passTimeout bounds request op passed on to a machine that passes it on rest
-// more times: an upgrade takes as long as its download.
+// more times: an upgrade takes as long as its download, and installing the
+// service as long as the service manager does.
 func passTimeout(op string, rest int) time.Duration {
-	if op == proto.OpServerUpgrade {
+	switch op {
+	case proto.OpServerUpgrade:
 		return upgradeTimeout + hopTimeout(rest)
+	case proto.OpServiceInstall:
+		return serviceTimeout + hopTimeout(rest)
+	default:
+		return hopTimeout(rest)
 	}
-
-	return hopTimeout(rest)
 }

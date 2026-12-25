@@ -1,16 +1,21 @@
 package service
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math/rand/v2"
 	"os"
+	"os/exec"
 	"os/user"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/ysmood-org/tm/pkg/proto"
 )
 
 // Manager names the service manager the service is kept by.
@@ -165,17 +170,116 @@ func (s *Service) startUserManager(nm *noManagerError) ([]string, error) {
 		return nil, err
 	}
 
-	for deadline := time.Now().Add(managerStartTimeout); ; time.Sleep(50 * time.Millisecond) {
-		if _, err := s.userManager(); err == nil {
-			break
-		}
-
-		if time.Now().After(deadline) {
-			return nil, fmt.Errorf("lingering is on for %s, but their systemd did not start in %s", nm.user, managerStartTimeout)
-		}
+	if err := s.awaitManager(nm.user); err != nil {
+		return nil, err
 	}
 
 	return []string{lingerOn(nm.user)}, nil
+}
+
+// awaitManager waits for the systemd of user that turning lingering on starts.
+func (s *Service) awaitManager(user string) error {
+	for deadline := time.Now().Add(managerStartTimeout); ; time.Sleep(50 * time.Millisecond) {
+		if _, err := s.userManager(); err == nil {
+			return nil
+		}
+
+		if time.Now().After(deadline) {
+			return fmt.Errorf("lingering is on for %s, but their systemd did not start in %s", user, managerStartTimeout)
+		}
+	}
+}
+
+// supported fails on a Linux that systemd doesn't run.
+func (s *Service) supported() error {
+	if _, err := s.userManager(); errors.Is(err, ErrUnsupported) {
+		return err
+	}
+
+	return nil
+}
+
+// lingerForAnother turns lingering on where it is off for the user, for
+// InstallForAnother, reporting whether it did. Where it couldn't, out says for
+// whom, and whether sudo takes a password for it; and where their systemd isn't
+// running either, that the service waits for it — or it fails, when no password
+// would help.
+func (s *Service) lingerForAnother(password string) (out proto.ServiceInstalled, turned bool, err error) {
+	_, err = s.userManager()
+	nm, down := errors.AsType[*noManagerError](err)
+
+	switch {
+	case err != nil && !down:
+		return out, false, err
+	case !down && s.lingering():
+		return out, false, nil
+	}
+
+	out.User = s.userName()
+
+	sudo, err := s.enableLingerUnasked(out.User, password)
+
+	switch {
+	case err == nil && down:
+		return out, true, s.awaitManager(out.User)
+	case err == nil:
+		return out, true, nil
+	case down && !sudo:
+		return out, false, fmt.Errorf("%s Lingering, which starts it, can't be turned on: %w", nm.because(), err)
+	case down:
+		out.Waits = nm.because()
+	}
+
+	out.LingerOff, out.Sudo = true, sudo
+	if password != "" {
+		out.Refused = err.Error()
+	}
+
+	return out, false, nil
+}
+
+// enableLingerUnasked is enableLinger with no terminal to ask on: by logind's
+// leave, or by that of a sudo that takes no password, or, once it is known to
+// take one, with password. sudo says that it takes one, or another.
+func (s *Service) enableLingerUnasked(user, password string) (sudo bool, err error) {
+	if password != "" {
+		// -k has sudo take this password and no other, and remember nothing.
+		said, err := s.runWith(password+"\n", "sudo", "-k", "-S", "loginctl", "enable-linger", user)
+		if err != nil {
+			return true, errors.New(cmp.Or(sudoSaid(said), err.Error()))
+		}
+
+		return false, nil
+	}
+
+	_, err = s.run(nil, "loginctl", "--no-ask-password", "enable-linger", user)
+	if err == nil || s.uid == 0 || errors.Is(err, exec.ErrNotFound) {
+		return false, err
+	}
+
+	_, serr := s.run(nil, "sudo", "-n", "loginctl", "enable-linger", user)
+
+	switch {
+	case serr == nil:
+		return false, nil
+	case errors.Is(serr, exec.ErrNotFound):
+		return false, err
+	}
+
+	return true, serr
+}
+
+// sudoPrompt is what sudo asks for a password with, which what it says next is on
+// the line of.
+var sudoPrompt = regexp.MustCompile(`^\[sudo[^\]]*\][^:\x{FF1A}]*[:\x{FF1A}] *`)
+
+// sudoSaid is why sudo did nothing: the last line of what it wrote, which comes
+// after what it lectures, and its first tries.
+func sudoSaid(out string) string {
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	last := sudoPrompt.ReplaceAllString(strings.TrimSpace(lines[len(lines)-1]), "")
+
+	return strings.TrimPrefix(last, "sudo: ")
 }
 
 // InstallAsks reports whether installing puts a question to the user first,
@@ -213,24 +317,9 @@ func (s *Service) enableLinger(user string) error {
 // unless one is running already. A unit that changed is restarted, so the
 // change takes effect.
 func (s *Service) Install() error {
-	// Before the unit is written: it is no use to a user with no systemd.
-	if _, err := s.userManager(); err != nil {
-		return err
-	}
-
 	_, current := fileState(s.Where(), s.systemdUnit())
 
-	if !current {
-		if err := s.installFile(s.Where(), s.systemdUnit()); err != nil {
-			return err
-		}
-
-		if _, err := s.systemctl("daemon-reload"); err != nil {
-			return err
-		}
-	}
-
-	if _, err := s.systemctl("enable", s.unit()); err != nil {
+	if err := s.rewrite(); err != nil {
 		return err
 	}
 
@@ -240,6 +329,29 @@ func (s *Service) Install() error {
 	}
 
 	_, err := s.systemctl(op, s.unit())
+
+	return err
+}
+
+// rewrite is Install that leaves the server the unit runs running: systemd goes by
+// the unit as it is now from the server's next start.
+func (s *Service) rewrite() error {
+	// Before the unit is written: it is no use to a user with no systemd.
+	if _, err := s.userManager(); err != nil {
+		return err
+	}
+
+	if _, current := fileState(s.Where(), s.systemdUnit()); !current {
+		if err := s.installFile(s.Where(), s.systemdUnit()); err != nil {
+			return err
+		}
+
+		if _, err := s.systemctl("daemon-reload"); err != nil {
+			return err
+		}
+	}
+
+	_, err := s.systemctl("enable", s.unit())
 
 	return err
 }
@@ -331,10 +443,10 @@ func (s *Service) Status() (State, error) {
 // starts, at boot where lingering is on for them, else at their login.
 func (s *Service) startsAt() string {
 	if s.lingering() {
-		return "boot"
+		return proto.AtBoot
 	}
 
-	return "login"
+	return proto.AtLogin
 }
 
 // lingering reports whether the user's systemd runs from boot to shutdown,

@@ -102,6 +102,11 @@ type Server struct {
 	upgrader  Upgrader
 	upgradeMu sync.Mutex
 	upgraded  *proto.Upgraded
+
+	// service describes this home's login service, nil when it has none (see
+	// service.go), and serviceMu has it installed once at a time.
+	service   func() (LoginService, error)
+	serviceMu sync.Mutex
 }
 
 // Run is `tm server`: it serves home p until asked to stop, starting session
@@ -128,6 +133,7 @@ func Run(p config.Paths, exe string) error {
 	s := New(NewCore(store.New(p), exe))
 	s.access = accessOf(exe)
 	s.upgrader = &upgrade.Upgrader{Exe: exe, Current: upgrade.Current()}
+	s.service = loginService(p, exe)
 	s.topt = transport.Options{DERPMapURL: os.Getenv(config.EnvDERPMapURL), Logf: log.Printf}
 
 	if _, err := s.core.st.EnsureDefaultNamespace(); err != nil {

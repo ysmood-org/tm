@@ -154,21 +154,45 @@ func serverCommand() *cli.Command {
 
 // serviceCommand is `tm service [install|uninstall|status]`.
 func serviceCommand() *cli.Command {
+	const (
+		label = "service"
+		on    = "on"
+	)
+
 	run := func(a service.Action) cli.ActionFunc {
-		return action("service", func(*cli.Command) error { return app.RunService(string(a), os.Stdout) })
+		return action(label, func(*cli.Command) error { return app.RunService(string(a), os.Stdout) })
 	}
 
 	return &cli.Command{
-		Name:  "service",
+		Name:  label,
 		Usage: "have tm's server start at login",
 		Description: "Sets tm's server up to start at login: a launchd agent on macOS, a systemd user\n" +
 			"unit on Linux, a Run entry in the registry on Windows. Alone, it is status.",
 		Action: run(service.ActionStatus),
 		Commands: []*cli.Command{
 			{
-				Name:   string(service.ActionInstall),
-				Usage:  "install the service and start the server",
-				Action: run(service.ActionInstall),
+				Name:  string(service.ActionInstall),
+				Usage: "install the service and start the server, here or on other machines",
+				Description: "With --on it is installed on other machines in reach instead, which `tm namespace\n" +
+					"reach` lists. One whose service is out of date has it brought up to date. Lingering\n" +
+					"is turned on, which keeps the server running from boot on Linux: where sudo takes a\n" +
+					"password for it, that is asked for on the terminal, for one machine after the other,\n" +
+					"and, for one reached through others, whether to connect it here itself first.\n\n" +
+					"   tm service install --on '*'\n" +
+					"   tm service install --on devbox --on devbox/build",
+				Flags: []cli.Flag{
+					&cli.StringSliceFlag{
+						Name:  on,
+						Usage: "a `MACHINE` to install it on, or '*' for every other one in reach; may be given again",
+					},
+				},
+				Action: action(label, func(cmd *cli.Command) error {
+					if cmd.IsSet(on) {
+						return app.InstallServiceOn(cmd.StringSlice(on))
+					}
+
+					return app.RunService(string(service.ActionInstall), os.Stdout)
+				}),
 			},
 			{
 				Name:   string(service.ActionUninstall),

@@ -27,6 +27,8 @@ type lineInput struct {
 	// selected is set while the text is selected whole, as one that is proposed
 	// is until something is typed (see selectionKey).
 	selected bool
+	// masked draws each character as a "*": the text is a password.
+	masked bool
 
 	past, future []inputState // to undo to and to redo to, the nearest last
 	run          editKind     // what the last change was, for the next to join its step
@@ -224,6 +226,11 @@ func pushState(states []inputState, s inputState) []inputState {
 func drawInput(in lineInput, width int) []string {
 	st := in.Styles().Focused
 	val := []rune(in.Value())
+
+	if in.masked {
+		val = []rune(strings.Repeat("*", len(val)))
+	}
+
 	col := min(max(0, in.Column()), len(val))
 	spans := []span{{text: in.Prompt, style: st.Prompt}, {text: string(val[:col]), style: st.Text}}
 

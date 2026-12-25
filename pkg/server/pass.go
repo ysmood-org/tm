@@ -299,6 +299,7 @@ func (s *Server) Adopt(ns proto.Namespace) error {
 var passOps = []string{
 	proto.OpMachine, proto.OpNamespacesLetIn, proto.OpNamespacesOffer, proto.OpNamespacesAdopt,
 	proto.OpServerUpgrade, proto.OpConfigList, proto.OpConfigSet,
+	proto.OpServiceState, proto.OpServiceInstall,
 }
 
 // passOn passes request op on along its path, a.Via: to the machine of the
@@ -311,6 +312,10 @@ func (s *Server) passOn(op string, a proto.Args) (json.RawMessage, error) {
 
 	if len(a.Via) > proto.MaxHops {
 		return nil, errors.New("too far: a request is passed on at most " + strconv.Itoa(proto.MaxHops) + " times")
+	}
+
+	if a.Password != "" && len(a.Via) > 1 {
+		return nil, errPasswordFar
 	}
 
 	r := s.remote(a.Via[0])

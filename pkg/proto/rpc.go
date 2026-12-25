@@ -144,6 +144,12 @@ const (
 	// OpServerUpgrade.
 	OpConfigList = "config.list"
 	OpConfigSet  = "config.set"
+	// OpServiceState asks how tm's login service, which starts a machine's
+	// server, stands there (a ServiceState), and OpServiceInstall has the machine
+	// install it, with Args.Password for its sudo (a ServiceInstalled): the
+	// machine at the end of path Args.Via, as for OpServerUpgrade.
+	OpServiceState   = "service.state"
+	OpServiceInstall = "service.install"
 	// OpServerAccess asks what the server's machine lets the server reach (an
 	// Access). Only for the machine's own clients.
 	OpServerAccess = "server.access"
@@ -179,6 +185,10 @@ type Args struct {
 	Links Links `json:"links,omitempty"`
 	// Value is what an OpConfigSet sets the setting called Name to.
 	Value string `json:"value,omitempty"`
+	// Password is the user's on the machine an OpServiceInstall is for, for sudo
+	// there. It is never logged, and only asked of a machine connected directly:
+	// one in between would read it.
+	Password string `json:"password,omitempty"`
 }
 
 // Links says which of the connected namespaces' links a Status tells, and

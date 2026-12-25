@@ -55,6 +55,10 @@ func (s *Service) Install() error {
 	return s.bootstrap(s.Where())
 }
 
+// rewrite writes the agent anew and leaves the server it runs running: launchd
+// reads the file at the next login. Loading it now would end that server first.
+func (s *Service) rewrite() error { return s.installFile(s.Where(), s.launchdPlist()) }
+
 // jobTarget is the on-demand job in its launchd domain.
 func (s *Service) jobTarget() string { return domain() + "/" + s.jobLabel() }
 

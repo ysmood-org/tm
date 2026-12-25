@@ -331,6 +331,8 @@ const (
 	pickCopyFrom
 	pickCopyWhich
 	pickCopyTo
+	pickInstallOn
+	pickConnectFar
 	pickNewSessionDir
 	pickCopyWay
 	pickCopySource
@@ -356,6 +358,7 @@ const (
 	inputForwardName
 	inputExportName
 	inputSetting
+	inputSudo
 )
 
 // Model is the Bubble Tea menu model.
@@ -436,7 +439,8 @@ type Model struct {
 	export    Export
 	exportDir string
 	fwd       forwardPlan
-	// pass is the /pass-namespaces or /copy-settings under way (see pass.go), and passGen
+	// pass is the /pass-namespaces, the /copy-settings or the remote-install of
+	// /service under way (see pass.go), and passGen
 	// counts them, so what one that was given up still answers is told apart.
 	pass    *passWalk
 	passGen int
@@ -444,6 +448,9 @@ type Model struct {
 	// and fleetGen numbers them likewise.
 	fleet    *fleetWalk
 	fleetGen int
+	// sudo is the machines /service's remote-install asks for passwords for (see
+	// remoteservice.go).
+	sudo sudoWalk
 	// conf is the /configure or /remote-configure being put together (see config.go).
 	conf configPlan
 
@@ -1684,14 +1691,13 @@ func (m Model) selectPicked(it pickerItem) (tea.Model, tea.Cmd) {
 			return m.selectShare(a)
 		}
 	case pickService:
-		if a, ok := it.payload.(service.Action); ok {
-			return m.selectService(a)
-		}
+		return m.selectServiceRow(it.payload)
 	case pickSetting, pickPing:
 		return m.selectSettingOrPing(it.payload)
 	case pickNewSessionDir, pickCopyWay, pickCopySource, pickCopyDest, pickCopyOverwrite,
-		pickPassTo, pickPassNamespaces, pickCopyFrom, pickCopyWhich, pickCopyTo, pickForwardWay, pickForwardTarget,
-		pickExportFormat, pickExportDest, pickExportOverwrite, pickUseConnected:
+		pickPassTo, pickPassNamespaces, pickCopyFrom, pickCopyWhich, pickCopyTo, pickInstallOn,
+		pickConnectFar, pickForwardWay, pickForwardTarget, pickExportFormat, pickExportDest, pickExportOverwrite,
+		pickUseConnected:
 		return m.selectStep(it.payload)
 	}
 
@@ -1711,8 +1717,8 @@ func (m Model) selectSettingOrPing(payload any) (tea.Model, tea.Cmd) {
 }
 
 // selectStep takes the row picked in a step of /new-session, /copy,
-// /forward-port, /pass-namespaces, /copy-settings, /export-history or /connect,
-// and opens the next.
+// /forward-port, /pass-namespaces, /copy-settings, /service's remote-install,
+// /export-history or /connect, and opens the next.
 func (m Model) selectStep(payload any) (tea.Model, tea.Cmd) {
 	switch m.pickFor {
 	case pickUseConnected:
@@ -1726,6 +1732,12 @@ func (m Model) selectStep(payload any) (tea.Model, tea.Cmd) {
 		return m.selectPass(payload)
 	case pickCopyFrom, pickCopyWhich, pickCopyTo:
 		return m.selectCopySettings(payload)
+	case pickInstallOn:
+		return m.installSelected()
+	case pickConnectFar:
+		use, _ := payload.(bool)
+
+		return m.connectFar(use)
 	case pickForwardWay, pickForwardTarget:
 		m.selectForward(payload)
 
@@ -1756,7 +1768,7 @@ func (m Model) selectSession(p sessPayload) (tea.Model, tea.Cmd) {
 		return m.inspectSession(p)
 	case pickMenu, pickUseNamespace, pickDropNamespace, pickRenameNamespace, pickInspectNamespace,
 		pickShare, pickService, pickSetting, pickPing, pickPassTo, pickPassNamespaces,
-		pickCopyFrom, pickCopyWhich, pickCopyTo, pickForwardWay, pickForwardTarget,
+		pickCopyFrom, pickCopyWhich, pickCopyTo, pickInstallOn, pickConnectFar, pickForwardWay, pickForwardTarget,
 		pickExportFormat, pickExportDest, pickExportOverwrite,
 		pickNewSessionDir, pickCopyWay, pickCopySource, pickCopyDest, pickCopyOverwrite, pickUseConnected:
 		// Not session choosers; selectPicked never routes them here.
@@ -2072,6 +2084,7 @@ func (m *Model) enterInput(p inputPurpose, prompt, value string) {
 	m.inputPurpose = p
 	m.input.Prompt = prompt + " "
 	m.input.SetValue(value)
+	m.input.masked = false
 	_ = m.input.Focus()
 }
 
@@ -2088,6 +2101,11 @@ func (m Model) back() (tea.Model, tea.Cmd) {
 		m.quit = true
 
 		return m, tea.Quit
+	}
+
+	// A question of askSudo's: esc goes on to the next.
+	if m.sudo.fleetWalk != nil {
+		return m.skipSudo()
 	}
 
 	// What the header said was about the step left.
@@ -2113,9 +2131,10 @@ func (m Model) back() (tea.Model, tea.Cmd) {
 
 // progressBack gives up what is waited for on other machines (see back),
 // while that is still finding out what there is: which machines there are to
-// upgrade or to configure, or what those in reach of a /pass-namespaces or a
-// /copy-settings have connected. Once they are asked to do it they are waited out: what was asked of
-// other machines can't be taken back.
+// upgrade or to configure, or what those in reach of a /pass-namespaces, a
+// /copy-settings or /service's remote-install have connected. Once they are asked
+// to do it they are waited out: what was asked of other machines can't be taken
+// back.
 func (m *Model) progressBack() {
 	// The one shown (see viewProgress).
 	if w := m.fleet; w != nil {
@@ -2132,8 +2151,7 @@ func (m *Model) progressBack() {
 	}
 
 	if m.pass != nil && m.pass.jobs == nil {
-		m.pass = nil
-		m.showMenu()
+		m.leavePass()
 	}
 }
 
@@ -2165,11 +2183,8 @@ func (m *Model) pickBack() {
 		m.showPassTo()
 	case pickCopyWhich, pickCopyTo:
 		m.copySettingsBack()
-	case pickPassTo, pickCopyFrom:
-		// The step before looked at what there is, which the next
-		// /pass-namespaces or /copy-settings does anew.
-		m.pass = nil
-		m.showMenu()
+	case pickPassTo, pickCopyFrom, pickInstallOn:
+		m.leavePass()
 	case pickForwardTarget:
 		m.showForwardWays()
 	case pickUseConnected:
@@ -2177,7 +2192,7 @@ func (m *Model) pickBack() {
 	case pickMenu, pickRenameSession, pickKillSession, pickClearHistory, pickHistory, pickExportHistory,
 		pickInspectSession, pickUseNamespace, pickDropNamespace, pickRenameNamespace, pickInspectNamespace, pickShare,
 		pickService, pickSetting, pickPing, pickNewSessionDir,
-		pickCopyWay, pickForwardWay:
+		pickCopyWay, pickForwardWay, pickConnectFar:
 		m.showMenu()
 	}
 }
@@ -2208,6 +2223,8 @@ func (m *Model) inputBack() {
 		// The namespace is added by now: esc leaves it as it is, and the menu
 		// where it was.
 		m.useConnected(false)
+	case inputSudo:
+		// It goes on rather than back (see back).
 	}
 }
 
@@ -2224,6 +2241,10 @@ func (m Model) updateInput(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 		return m, nil
 	case keyEnter:
+		if m.inputPurpose == inputSudo {
+			return m.submitSudo(m.input.Value()) // spaces and all
+		}
+
 		return m.submitInput(strings.TrimSpace(m.input.Value()))
 	}
 
@@ -2257,6 +2278,8 @@ func (m Model) submitInput(val string) (tea.Model, tea.Cmd) {
 		return m.submitSetting(val)
 	case inputExportName:
 		return m.submitExportName(val)
+	case inputSudo:
+		// A password is taken as it is typed (see updateInput).
 	}
 
 	return m, nil
@@ -2544,6 +2567,8 @@ func (m Model) View() tea.View {
 			content = m.viewSetting()
 		case inputNameConnected:
 			content = m.viewNameConnected()
+		case inputSudo:
+			content = m.viewSudo()
 		case inputRenameSession, inputRenameNamespace, inputConnect:
 		}
 	case modeService:
@@ -2758,7 +2783,8 @@ func helpCommands(switchHint string) [][2]string {
 			"picked from what listens there or typed: a session listed in that namespace does it, and its " +
 			"screen says what the port carries"},
 		{"/status", "show how many sessions run and how much disk they use"},
-		{"/service", "start the server at login, stop doing so, or see whether it does"},
+		{"/service", "start the server at login, stop doing so, or see whether it does; or have other machines " +
+			"in reach start theirs, or update how they do (shown once one is connected)"},
 		{"/stop-server", "stop tm's server and leave; sessions keep running, and tm starts it again"},
 		{"/self-upgrade", "install tm's latest release, restart the server from it, and reopen tm"},
 		{"/remote-upgrade", "have the machine of every connected namespace do the same to its tm " +

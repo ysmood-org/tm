@@ -11,6 +11,9 @@ func (s *Service) Where() string { return "" }
 // Install fails: tm knows no service manager on this system.
 func (s *Service) Install() error { return ErrUnsupported }
 
+// rewrite fails: tm knows no service manager on this system.
+func (s *Service) rewrite() error { return ErrUnsupported }
+
 // Uninstall fails: tm knows no service manager on this system.
 func (s *Service) Uninstall() (bool, error) { return false, ErrUnsupported }
 

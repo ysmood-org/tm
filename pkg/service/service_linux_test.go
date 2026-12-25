@@ -3,6 +3,7 @@ package service
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"os/user"
 	"path/filepath"
 	"slices"
@@ -14,6 +15,7 @@ import (
 	"github.com/ysmood/got"
 
 	"github.com/ysmood-org/tm/pkg/lock"
+	"github.com/ysmood-org/tm/pkg/proto"
 )
 
 // The systemctl calls these tests expect more than once: after a unit file
@@ -21,6 +23,10 @@ import (
 const (
 	daemonReload = "systemctl --user daemon-reload"
 	enableUnit   = "systemctl --user enable tm.service"
+	restartUnit  = "systemctl --user restart tm.service"
+
+	// isEnabled is what systemctl says of a unit that starts at login.
+	isEnabled = "enabled"
 )
 
 // Installing writes the unit, enables and starts it; installing it unchanged
@@ -32,7 +38,7 @@ func TestInstallSystemd(t *testing.T) {
 	f.answer = func(call string) (string, error) {
 		switch {
 		case strings.Contains(call, " is-enabled "):
-			return "enabled", nil
+			return isEnabled, nil
 		case strings.Contains(call, " show "):
 			return "4321", nil
 		}
@@ -44,7 +50,7 @@ func TestInstallSystemd(t *testing.T) {
 	g.Eq(f.calls, []string{
 		daemonReload,
 		enableUnit,
-		"systemctl --user restart tm.service",
+		restartUnit,
 	})
 
 	b, err := os.ReadFile(s.Where())
@@ -82,7 +88,7 @@ func TestStatusLinger(t *testing.T) {
 	s, f := testService(t, ".tm", nil)
 	f.answer = func(call string) (string, error) {
 		if strings.Contains(call, " is-enabled ") {
-			return "enabled", nil
+			return isEnabled, nil
 		}
 
 		return "", nil
@@ -174,7 +180,7 @@ func TestStartSystemdMoved(t *testing.T) {
 	g.Eq(f.calls, []string{
 		daemonReload,
 		enableUnit,
-		"systemctl --user restart tm.service",
+		restartUnit,
 	})
 
 	b, err := os.ReadFile(s.Where())
@@ -444,6 +450,232 @@ func TestNoSystemd(t *testing.T) {
 	g.Is(s.Start(), ErrUnsupported)
 	g.Is(s.Install(), ErrUnsupported)
 	g.Nil(f.calls)
+}
+
+// another is the service of a user whose lingering is off, but for whom loginctl
+// and sudo may turn it on, as another machine has it installed: what each call
+// comes to is answer's, or nothing.
+type another struct {
+	got.G
+
+	*Service
+
+	f        *fakeManager
+	enabled  bool
+	pid      int
+	loginctl error // what logind says to the user
+	sudo     error // what sudo says with no password
+}
+
+const sudoLinger = "sudo -n loginctl enable-linger "
+
+// errAsks is a command that would have to ask for a password.
+var errAsks = errors.New("exit status 1: a password is required")
+
+func newAnother(t *testing.T) *another {
+	t.Helper()
+
+	s, f := testService(t, ".tm", []string{testPATH})
+
+	// Not root, whom logind never refuses, but a user there is, as the tests may
+	// run as either.
+	u, err := user.Lookup("nobody")
+	got.T(t).E(err)
+	s.uid, err = strconv.Atoi(u.Uid)
+	got.T(t).E(err)
+
+	s.Exe = testExe(t)
+	startManager(t, s)
+
+	a := &another{G: got.T(t), Service: s, f: f, enabled: true, loginctl: errAsks, sudo: errAsks}
+	f.answer = func(call string) (string, error) {
+		switch {
+		case strings.Contains(call, " is-enabled ") && a.enabled:
+			return isEnabled, nil
+		case strings.Contains(call, " show "):
+			return strconv.Itoa(a.pid), nil
+		case call == quietLinger(s):
+			return "", a.loginctl
+		case call == sudoLinger+s.userName():
+			return "", a.sudo
+		}
+
+		return "", nil
+	}
+
+	return a
+}
+
+// installs is what installing with password comes to, and the calls that
+// changed something.
+func (a *another) installs(password string) (proto.ServiceInstalled, []string) {
+	a.Helper()
+
+	a.f.calls = nil
+	in, err := a.InstallForAnother(password)
+	a.E(err)
+
+	return in, slices.DeleteFunc(a.f.calls, func(call string) bool {
+		return strings.Contains(call, " is-enabled ") || strings.Contains(call, " show ")
+	})
+}
+
+// Asked by another machine, the server installs the unit; one that is out of
+// date is restarted, unless it runs this very server: then systemd only reads it
+// again, and nothing is stopped.
+func TestInstallForAnotherSystemd(t *testing.T) {
+	a := newAnother(t)
+	a.loginctl = nil // logind lets the user turn lingering on
+
+	state := func() proto.ServiceState {
+		st, err := a.StateForAnother()
+		a.E(err)
+
+		return st
+	}
+
+	quiet := quietLinger(a.Service)
+	user := a.userName()
+
+	a.Eq(state(), proto.ServiceState{LingerOff: true})
+
+	in, calls := a.installs("")
+	a.Eq(in, proto.ServiceInstalled{StartsAt: proto.AtBoot, User: user})
+	a.Eq(calls, []string{quiet, daemonReload, enableUnit, restartUnit})
+	a.Eq(state(), proto.ServiceState{Installed: true, LingerOff: true})
+
+	// From another tm: brought up to date.
+	a.Exe = testExe(t)
+	a.True(state().OutOfDate)
+
+	_, calls = a.installs("")
+	a.Eq(calls, []string{quiet, daemonReload, enableUnit, restartUnit})
+
+	// The same, running this process.
+	a.pid = os.Getpid()
+	a.Exe = testExe(t)
+
+	in, calls = a.installs("")
+	a.False(in.Already)
+	a.Eq(calls, []string{quiet, daemonReload, enableUnit})
+	a.False(state().OutOfDate)
+
+	// Disabled since, running it still.
+	a.enabled = false
+	a.True(state().OutOfDate)
+
+	_, calls = a.installs("")
+	a.Eq(calls, []string{quiet, enableUnit})
+}
+
+// Lingering is turned on by whoever may do it without a password: logind, or
+// sudo. Where sudo takes one the service is installed without, and says so; with
+// the password it is asked again, and what sudo says to a wrong one is handed on.
+func TestLingerForAnother(t *testing.T) {
+	a := newAnother(t)
+	user := a.userName()
+	quiet, sudo := quietLinger(a.Service), sudoLinger+user
+
+	a.sudo = nil
+
+	in, calls := a.installs("")
+	a.Eq(in, proto.ServiceInstalled{StartsAt: proto.AtBoot, User: user})
+	a.Eq(calls[:2], []string{quiet, sudo})
+
+	a.sudo = errAsks
+
+	needs := proto.ServiceInstalled{Already: true, StartsAt: proto.AtLogin, LingerOff: true, User: user, Sudo: true}
+
+	in, calls = a.installs("")
+	a.Eq(in, needs)
+	a.Eq(calls, []string{quiet, sudo})
+
+	const with = "sudo -k -S loginctl enable-linger "
+
+	answer := a.f.answer
+	a.f.answer = func(call string) (string, error) {
+		if call != with+user {
+			return answer(call)
+		}
+
+		if a.f.stdin[len(a.f.stdin)-1] != "se cret\n" {
+			return "[sudo] password for bob: \nSorry, try again.\n[sudo] password for bob: \n" +
+				"sudo: 1 incorrect password attempt", errors.New("exit status 1")
+		}
+
+		return "", nil
+	}
+
+	needs.Refused = "1 incorrect password attempt"
+
+	in, calls = a.installs("wrong")
+	a.Eq(in, needs)
+	a.Eq(calls, []string{with + user})
+
+	in, _ = a.installs("se cret")
+	a.Eq(in, proto.ServiceInstalled{StartsAt: proto.AtBoot, User: user})
+
+	// No sudo there: no password would help, and none is asked for.
+	a.f.answer = answer
+	a.sudo = exec.ErrNotFound
+
+	in, _ = a.installs("")
+	a.True(in.LingerOff)
+	a.False(in.Sudo)
+}
+
+// With no systemd running for the user, the service waits for lingering, which
+// starts it: it is installed once that is on.
+func TestInstallForAnotherNoManager(t *testing.T) {
+	a := newAnother(t)
+	stopManager(t, a.Service)
+
+	in, calls := a.installs("")
+	a.Has(in.Waits, "systemd is not running for "+a.userName())
+	a.True(in.Sudo)
+	a.Len(calls, 2)
+
+	_, err := os.Stat(a.Where())
+	a.True(os.IsNotExist(err))
+
+	answer := a.f.answer
+	a.f.answer = func(call string) (string, error) {
+		if strings.HasPrefix(call, "sudo -k -S ") {
+			startManager(t, a.Service)
+		}
+
+		return answer(call)
+	}
+
+	in, _ = a.installs("secret")
+	a.Eq(in, proto.ServiceInstalled{StartsAt: proto.AtBoot, User: a.userName()})
+	a.False(in.Already)
+
+	// Nor is there a sudo to ask: it fails, saying why.
+	stopManager(t, a.Service)
+
+	a.sudo = exec.ErrNotFound
+
+	_, err = a.InstallForAnother("")
+	a.Has(err.Error(), "Lingering, which starts it, can't be turned on: exit status 1: a password is required")
+
+	a.E(os.RemoveAll(a.systemdDir))
+
+	_, err = a.StateForAnother()
+	a.Is(err, ErrUnsupported)
+	_, err = a.InstallForAnother("")
+	a.Is(err, ErrUnsupported)
+}
+
+// What sudo says is told from the prompt it is on the line of.
+func TestSudoSaid(t *testing.T) {
+	g := got.T(t)
+
+	g.Eq(sudoSaid("lecture\n[sudo] password for bob: bob is not in the sudoers file.\n"),
+		"bob is not in the sudoers file.")
+	g.Eq(sudoSaid("[sudo: authenticate] Password: \nsudo: Authentication failed, try again.\n"),
+		"Authentication failed, try again.")
+	g.Eq(sudoSaid(""), "")
 }
 
 // stopManager has no systemd run for the user.

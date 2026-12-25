@@ -204,6 +204,17 @@ func NotCopiedSettingsNotice(machine, reason string) string {
 	return noticeLine("[tm did not copy every setting to ", machine, ": "+reason+"]")
 }
 
+// InstalledServiceNotice is shown after /service had the machine called machine
+// install tm's login service, with what that does there.
+func InstalledServiceNotice(machine, does string) string {
+	return noticeLine("[tm installed the service on ", machine, ": "+does+"]")
+}
+
+// NotInstalledServiceNotice is shown when that machine didn't, with why.
+func NotInstalledServiceNotice(machine, reason string) string {
+	return noticeLine("[tm did not install the service on ", machine, ": "+reason+"]")
+}
+
 // NamespaceGoneNotice is shown when the namespace of the session the relay is on
 // went away under it: a remote namespace whose address was rotated or
 // unshared, or whose server stopped.

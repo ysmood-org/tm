@@ -13,8 +13,8 @@ import (
 
 // The fleet is the machines of the connected namespaces, for the commands that
 // have each of them do something: /remote-upgrade and /remote-configure. What
-// /copy-settings has the machines picked in it do goes the same way, but for the
-// first step: it knows them by then.
+// /copy-settings and /service's remote-install have the machines picked in them
+// do goes the same way, but for the first step: they know them by then.
 //
 // Such a command first asks the machine of each namespace which it is, so that
 // one with several namespaces connected here does it once; then it asks each
@@ -54,6 +54,8 @@ type fleetAnswer struct {
 	now     string
 	changed bool
 	set     []proto.Setting
+	// service is what it answered when it was asked to install its login service.
+	service proto.ServiceInstalled
 }
 
 // fleetAsk is a connected namespace whose machine is asked which it is, and

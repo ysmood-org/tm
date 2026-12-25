@@ -3,9 +3,12 @@ package service
 import (
 	"errors"
 	"os"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/ysmood-org/tm/pkg/proto"
 	"github.com/ysmood/got"
 )
 
@@ -196,4 +199,90 @@ func TestStartLaunchdRefused(t *testing.T) {
 		"launchctl print " + s.jobTarget(),
 		"launchctl bootstrap " + domain() + " " + s.jobFile(),
 	})
+}
+
+// Asked by another machine, the server installs the agent, whose own server
+// leaves at once as this one holds the home. One that is out of date is loaded
+// again, unless it runs this very server: then only its file is written, which
+// launchd reads at the next login, and nothing is stopped.
+func TestInstallForAnotherLaunchd(t *testing.T) {
+	g := got.T(t)
+
+	s, f := testService(t, ".tm", []string{testPATH})
+	s.Exe = testExe(t)
+
+	pid := 0 // that launchd says the agent runs, once it is loaded
+	loaded := false
+	f.answer = func(call string) (string, error) {
+		switch {
+		case strings.HasPrefix(call, "launchctl print") && !loaded:
+			return "", errors.New("not found")
+		case strings.HasPrefix(call, "launchctl print") && pid > 0:
+			return "\tpid = " + strconv.Itoa(pid) + "\n", nil
+		case strings.HasPrefix(call, "launchctl bootstrap"):
+			loaded = true
+		case strings.HasPrefix(call, "launchctl bootout"):
+			loaded = false
+		}
+
+		return "", nil
+	}
+
+	state := func() proto.ServiceState {
+		st, err := s.StateForAnother()
+		g.E(err)
+
+		return st
+	}
+	install := func() proto.ServiceInstalled {
+		f.calls = nil
+		in, err := s.InstallForAnother("")
+		g.E(err)
+
+		return in
+	}
+	touched := func() bool {
+		return slices.ContainsFunc(f.calls, func(call string) bool { return !strings.HasPrefix(call, "launchctl print") })
+	}
+
+	installed := proto.ServiceInstalled{StartsAt: proto.AtLogin}
+
+	g.Eq(state(), proto.ServiceState{})
+	g.Eq(install(), installed)
+	g.True(loaded)
+	g.Eq(state(), proto.ServiceState{Installed: true})
+
+	g.Eq(install(), proto.ServiceInstalled{Already: true, StartsAt: proto.AtLogin})
+	g.False(touched())
+
+	// From another tm, and running nothing: it is loaded again.
+	s.Exe = testExe(t)
+
+	g.Eq(state(), proto.ServiceState{Installed: true, OutOfDate: true})
+	g.Eq(install(), installed)
+	g.Has(f.calls, "launchctl bootout "+s.target())
+	g.True(loaded)
+	g.Eq(state(), proto.ServiceState{Installed: true})
+
+	// The same, and running this process.
+	pid = os.Getpid()
+	s.Exe = testExe(t)
+
+	g.True(state().OutOfDate)
+	g.Eq(install(), installed)
+	g.False(touched())
+	g.Eq(state(), proto.ServiceState{Installed: true})
+
+	// A service for a tm that is gone would start nothing.
+	g.E(os.Remove(s.Exe))
+
+	_, err := s.InstallForAnother("")
+	g.Has(err.Error(), "the tm its server was started from is gone")
+
+	// What launchd says goes back to the machine that asked.
+	s.Exe = testExe(t)
+	f.answer = func(string) (string, error) { return "", errors.New("125: Domain does not support specified action") }
+
+	_, err = s.InstallForAnother("")
+	g.Has(err.Error(), "Domain does not support")
 }

@@ -327,7 +327,7 @@ func (m *Model) askForward(step inputPurpose) {
 	case inputForwardName:
 		prompt, value = "Name it:", m.forwardName()
 	case inputNewSession, inputRenameSession, inputRenameNamespace, inputConnect, inputNameConnected,
-		inputExportName, inputSetting:
+		inputExportName, inputSetting, inputSudo:
 		return
 	}
 
@@ -366,7 +366,7 @@ func (m Model) submitForward(val string) (tea.Model, tea.Cmd) {
 	case inputForwardName:
 		return m.startForward(val)
 	case inputNewSession, inputRenameSession, inputRenameNamespace, inputConnect, inputNameConnected,
-		inputExportName, inputSetting:
+		inputExportName, inputSetting, inputSudo:
 	}
 
 	return m, nil
@@ -412,7 +412,7 @@ func (m Model) viewForward() string {
 	case inputForwardName:
 		under = renderSpans(forwardSpans(forward.Describe(m.fwd.Forward, m.thisMachine(), m.fwd.label), th.desc))
 	case inputNewSession, inputRenameSession, inputRenameNamespace, inputConnect, inputNameConnected,
-		inputExportName, inputSetting:
+		inputExportName, inputSetting, inputSudo:
 	}
 
 	return m.headerBox([]string{m.selectableInput() + "\n" + under})

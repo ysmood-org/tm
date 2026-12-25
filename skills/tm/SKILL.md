@@ -118,7 +118,9 @@ These let machines in, cut them off, or change tm itself. Run them only when
 the user asks for exactly that:
 
 - `tm namespace share`, `rotate`, `unshare`, `connect`, `pass`, `drop`
-- `tm upgrade`, `tm service`, `tm server`
+- `tm upgrade`, `tm service`, `tm server`; `tm service install --on devbox` installs the service on
+  that machine rather than this one, or updates it. Without a terminal it can't ask for the password
+  `sudo` may take there, and says what the user is to run instead
 - `tm config set`, which with `--remote` changes the other machines' tm too, and `tm config copy`,
   which copies one machine's settings to others
 

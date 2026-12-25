@@ -6,7 +6,6 @@ import (
 	"io"
 	"net"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strings"
@@ -15,6 +14,7 @@ import (
 	"github.com/ysmood-org/tm/pkg/client"
 	"github.com/ysmood-org/tm/pkg/config"
 	"github.com/ysmood-org/tm/pkg/launch"
+	"github.com/ysmood-org/tm/pkg/proto"
 	"github.com/ysmood-org/tm/pkg/service"
 	"github.com/ysmood-org/tm/pkg/tui"
 	"github.com/ysmood-org/tm/pkg/upgrade"
@@ -47,6 +47,184 @@ func RunService(action string, out io.Writer) error {
 	}
 
 	return err
+}
+
+// InstallServiceOn is `tm service install --on`: it has the machines in reach that
+// on names, as `tm namespace reach` does, install the service, or bring it up to
+// date, as the remote-install of /service does. "*" is every one but this. On a
+// terminal it then asks for the passwords their sudo takes to turn lingering on,
+// one after the other. How it went is said for each.
+func InstallServiceOn(on []string) error {
+	return command(func(c *client.Client) error {
+		r, err := client.Walk(c)
+		if err != nil {
+			return err
+		}
+
+		machines, err := otherMachines(r, r.Machines[0], on,
+			usagef("--on names other machines: plain tm service install installs it on this one"))
+		if err != nil {
+			return err
+		}
+
+		answers := make([]proto.ServiceInstalled, len(machines))
+
+		each(len(machines), func(i int) {
+			if mc := &machines[i]; mc.err == nil {
+				answers[i], mc.err = c.InstallService(mc.Via, "")
+			}
+		})
+
+		if term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stderr.Fd())) {
+			askPasswords(c, r, machines, answers)
+		}
+
+		said := make([]string, len(machines))
+
+		for i, in := range answers {
+			if mc := &machines[i]; mc.err == nil {
+				said[i], mc.err = client.DescribeService(in, mc.Via)
+
+				if in.Already {
+					said[i] = "installed already: " + said[i]
+				} else {
+					said[i] = "installed: " + said[i]
+				}
+			}
+		}
+
+		return tellMachines(machines, said, "not installed")
+	})
+}
+
+// passwordTries is how often a machine's password is asked for, as sudo does.
+const passwordTries = 3
+
+// askPasswords asks, for each of machines whose sudo takes a password to turn
+// lingering on, as its answer says, for that password, and has it try again. One
+// reached through others, which r found, is connected here itself first, if the
+// user says so: the others would read it. Enter alone goes on without a password,
+// and Ctrl-C without any more.
+func askPasswords(c *client.Client, r *client.Reach, machines []machine, answers []proto.ServiceInstalled) {
+	for i := range machines {
+		mc := &machines[i]
+
+		if mc.err != nil || !answers[i].Sudo {
+			continue
+		}
+
+		if client.Far(mc.Via) {
+			connected, stopped := connectFar(c, r, mc, &answers[i])
+			if stopped {
+				return
+			}
+
+			if !connected {
+				continue
+			}
+		}
+
+		if stopped := askPassword(c, mc, &answers[i]); stopped {
+			return
+		}
+	}
+}
+
+// connectFar has this machine connect the namespace of mc itself, as `tm namespace
+// pass --to .` does, if the user says so.
+func connectFar(
+	c *client.Client, r *client.Reach, mc *machine, in *proto.ServiceInstalled,
+) (connected, stopped bool) {
+	answer, stopped := askLine("sudo on "+mc.Label+" takes a password, which the machines on the way to it would read.\n"+
+		"Connect it here first, and leave it connected? [y/N] ", false)
+	if stopped || !yes(answer) {
+		return false, stopped
+	}
+
+	p, _, ok := r.PassHere(mc.Via)
+	err := errors.New("it is no longer in reach")
+
+	if ok {
+		_, err = c.PassNamespace(p)
+	}
+
+	if err != nil {
+		*in, mc.err = client.WithPassword(*in, proto.ServiceInstalled{}, err)
+
+		return false, false
+	}
+
+	mc.Via = []string{p.ID}
+
+	return true, false
+}
+
+// askPassword asks for the password of mc, which is connected here itself, until
+// its sudo takes it, or passwordTries times.
+func askPassword(c *client.Client, mc *machine, in *proto.ServiceInstalled) (stopped bool) {
+	for range passwordTries {
+		password, stopped := askLine("Password of "+in.User+" for sudo on "+mc.Label+
+			", to turn lingering on (Enter to go on without): ", true)
+		if stopped || password == "" {
+			return stopped
+		}
+
+		then, err := c.InstallService(mc.Via, password)
+		if err == nil && then.Refused != "" {
+			_, _ = fmt.Fprintln(os.Stderr, then.Refused)
+
+			continue
+		}
+
+		*in, mc.err = client.WithPassword(*in, then, err)
+
+		return false
+	}
+
+	return false
+}
+
+// askLine asks for a line typed at the terminal, which isn't shown when hidden.
+// stopped reports that Ctrl-C was pressed instead: what still reads the terminal
+// then takes what is typed next, so it is for one who is about to leave.
+func askLine(question string, hidden bool) (line string, stopped bool) {
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt)
+
+	defer signal.Stop(sig)
+
+	fd := int(os.Stdin.Fd())
+	was, _ := term.GetState(fd)
+
+	_, _ = fmt.Fprint(os.Stderr, question)
+
+	typed := make(chan string, 1)
+
+	go func() {
+		if !hidden {
+			typed <- readLine(os.Stdin)
+
+			return
+		}
+
+		b, _ := term.ReadPassword(fd)
+		_, _ = fmt.Fprintln(os.Stderr) // the one typed wasn't shown either
+
+		typed <- string(b)
+	}()
+
+	select {
+	case line := <-typed:
+		return line, false
+	case <-sig:
+		if was != nil {
+			_ = term.Restore(fd, was)
+		}
+
+		_, _ = fmt.Fprintln(os.Stderr)
+
+		return "", true
+	}
 }
 
 // yes reports whether answer, to a question asked with [y/N], is yes.
@@ -176,8 +354,7 @@ func newService() (*service.Service, error) {
 }
 
 // serviceExe is the tm binary a service should run: this one, by the path it
-// was found at in PATH when it was run that way — a package manager's link
-// keeps working across upgrades, where the file it points at may not.
+// was found at in PATH when it was run that way (see launch.Linked).
 func serviceExe() (string, error) {
 	exe, err := launch.Self()
 	if err != nil {
@@ -188,24 +365,7 @@ func serviceExe() (string, error) {
 		return exe, nil
 	}
 
-	found, err := exec.LookPath(os.Args[0])
-	if err != nil {
-		return exe, nil //nolint:nilerr // not found in PATH: use the binary itself
-	}
-
-	found, err = filepath.Abs(found)
-	if err != nil {
-		return exe, nil //nolint:nilerr // use the binary itself
-	}
-
-	a, errA := os.Stat(found)
-	b, errB := os.Stat(exe)
-
-	if errA == nil && errB == nil && os.SameFile(a, b) {
-		return found, nil
-	}
-
-	return exe, nil
+	return launch.Linked(os.Args[0], exe), nil
 }
 
 // newUpgrader is what /self-upgrade installs the latest release with: over the

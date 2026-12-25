@@ -22,18 +22,16 @@ import (
 const copyTitle = "tm - copy settings"
 
 // settingsCopy is the /copy-settings being put together: the machine whose
-// settings are copied, how that is set, those of them to copy, and the machines
-// they can be copied to.
+// settings are copied, how that is set, and those of them to copy.
 type settingsCopy struct {
-	from    client.ReachMachine
-	all     []proto.Setting
-	list    []proto.Setting
-	targets []client.CopyTarget
+	from client.ReachMachine
+	all  []proto.Setting
+	list []proto.Setting
 }
 
 // showCopySettings opens /copy-settings: it starts looking for the machines in
 // reach.
-func (m Model) showCopySettings() (tea.Model, tea.Cmd) { return m.lookAround(&settingsCopy{}) }
+func (m Model) showCopySettings() (tea.Model, tea.Cmd) { return m.lookAround(passWalk{copying: &settingsCopy{}}) }
 
 // showCopyFrom opens /copy-settings's first step: the machine whose settings are
 // copied, as they were found, this one first.
@@ -68,37 +66,8 @@ func (m *Model) showCopyWhich() {
 // showCopyTo opens its third step: the machines to copy them to, every one
 // selected but those out of reach.
 func (m *Model) showCopyTo() {
-	w, c := m.pass, m.pass.copying
-	c.targets = w.CopyTargets(c.from)
-
-	items := make([]pickerItem, 0, len(c.targets))
-
-	for i := range c.targets {
-		t := &c.targets[i]
-		mark := markOnline
-
-		if t.Offline {
-			// Its namespace is what names it: no machine answered by it.
-			t.Label, mark = w.labels[t.Via[len(t.Via)-1]], markOffline
-		}
-
-		it := machineRow(t.ReachMachine, mark, i)
-		it.checked = !t.Offline
-		items = append(items, it)
-	}
-
-	if len(items) == 0 {
-		m.pass = nil
-		m.showMenu()
-		m.status = "no other machine is in reach"
-
-		return
-	}
-
-	alignDescs(items)
-	m.openPicker(pickCopyTo, "Copy "+count(len(c.list), "setting")+" of "+c.from.Label+" to:", items)
-	m.pick.setMulti()
-	m.status = m.pick.multiHint()
+	c := m.pass.copying
+	m.showOthers(c.from, pickCopyTo, "Copy "+count(len(c.list), "setting")+" of "+c.from.Label+" to:", nil)
 }
 
 // selectCopySettings takes the row Enter was pressed on in a step of
@@ -148,20 +117,6 @@ func (m *Model) copySettingsBack() {
 	}
 }
 
-// selectedAt is where the rows selected in a list of n things are, by the
-// places their payloads say.
-func (m Model) selectedAt(n int) []int {
-	var out []int
-
-	for _, it := range m.pick.checked() {
-		if i, ok := it.payload.(int); ok && i < n {
-			out = append(out, i)
-		}
-	}
-
-	return out
-}
-
 // askCopied asks machine from how it is set, and lists that.
 func (m Model) askCopied(from client.ReachMachine) (tea.Model, tea.Cmd) {
 	api := m.api
@@ -187,32 +142,9 @@ func (m Model) askCopied(from client.ReachMachine) (tea.Model, tea.Cmd) {
 // copySelected copies the settings picked to the machines selected, those the
 // filter hides too.
 func (m Model) copySelected() (tea.Model, tea.Cmd) {
-	c := m.pass.copying
+	api, list := m.api, slices.Clone(m.pass.copying.list)
 
-	selected := m.selectedAt(len(c.targets))
-	jobs := make([]fleetJob, 0, len(selected))
-
-	for _, i := range selected {
-		t := c.targets[i]
-		label := t.Label
-
-		if len(t.Via) > 0 {
-			label += " @ " + t.Host
-		}
-
-		jobs = append(jobs, fleetJob{label: label, via: t.Via})
-	}
-
-	if len(jobs) == 0 {
-		m.status = "nothing is selected: space selects a machine"
-
-		return m, nil
-	}
-
-	m.pass = nil
-	api, list := m.api, slices.Clone(c.list)
-
-	return m.startJobs(fleetTask{
+	return m.startSelected(fleetTask{
 		title:  copyTitle,
 		doing:  "Copying " + count(len(list), "setting") + " to",
 		footer: configFooter,
@@ -226,5 +158,5 @@ func (m Model) copySelected() (tea.Model, tea.Cmd) {
 		status: func(done, failed, same int) string {
 			return fleetStatus("copied settings to", done, failed, same, "not all copied", "had them already")
 		},
-	}, nil, jobs)
+	})
 }

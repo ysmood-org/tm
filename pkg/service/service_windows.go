@@ -43,6 +43,9 @@ func (s *Service) Install() error {
 	return launch.Server(s.Exe, s.Paths)
 }
 
+// rewrite is Install, which restarts nothing here.
+func (s *Service) rewrite() error { return s.Install() }
+
 // Uninstall removes the Run entry. The server keeps running: Windows doesn't
 // manage it. It reports whether there was anything to remove.
 func (s *Service) Uninstall() (bool, error) {
