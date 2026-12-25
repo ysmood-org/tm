@@ -4,7 +4,7 @@ import "github.com/ysmood-org/tm/pkg/proto"
 
 // This file tells the machines the connected namespaces live on apart, for
 // what is done once to each machine however many of its namespaces are
-// connected: /remote-upgrade.
+// connected: /remote-upgrade and /remote-configure.
 
 // MachineAsk is a connected namespace whose machine was asked which it is
 // (see PassAPI.Machine), and what it answered, or why it didn't.

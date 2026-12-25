@@ -7,6 +7,8 @@ import (
 	"os"
 	"slices"
 	"sync"
+
+	"github.com/ysmood-org/tm/pkg/settings"
 )
 
 // tailBytes bounds how much of the log file's end History reads to find its last
@@ -16,14 +18,6 @@ import (
 // bounded tail (rather than the whole file) keeps an attach's cost fixed no
 // matter how long the session has been running.
 const tailBytes = 10 << 20 // 10 MiB
-
-// maxLogBytes caps a session's log file. Only what scrolls off the screen is
-// recorded (see screen), so redraws cost nothing, but a session can run for
-// weeks, and a program can still print without end (a log tail, a `clear` loop,
-// each clear keeping a screenful). Past the cap the log's oldest output is
-// dropped (see trim), keeping its newest half, so the file stays between half
-// and all of this size however much the session prints.
-const maxLogBytes = 500 << 20 // 500 MiB
 
 // trimBufSize is the chunk size trim copies the kept half of the log in.
 const trimBufSize = 64 << 10 // 64 KiB
@@ -35,11 +29,17 @@ const trimBufSize = 64 << 10 // 64 KiB
 // /history — rather than the raw control stream a terminal would act on; what
 // is still on screen is the screen's, until it scrolls off.
 type scrollback struct {
-	mu    sync.Mutex
-	path  string
-	log   *os.File
-	size  int64 // the log file's length, tracked so Write needn't stat per chunk
-	limit int64 // the size past which the log is trimmed (maxLogBytes)
+	mu   sync.Mutex
+	path string
+	log  *os.File
+	size int64 // the log file's length, tracked so Write needn't stat per chunk
+	// limit caps the log: the history-limit setting. Only what scrolls off the
+	// screen is recorded (see screen), so redraws cost nothing, but a session can
+	// run for weeks, and a program can still print without end (a log tail, a
+	// `clear` loop, each clear keeping a screenful). Past the cap the log's oldest
+	// output is dropped (see trim), keeping its newest half, so the file stays
+	// between half and all of this size however much the session prints.
+	limit int64
 	scr   *screen
 	// changed records that the screen may differ from its last Changed snapshot.
 	changed bool
@@ -64,7 +64,7 @@ func newScrollback(logPath string, cols, rows int) (*scrollback, error) {
 	}
 
 	return &scrollback{
-		path: logPath, log: f, size: info.Size(), limit: maxLogBytes, scr: newScreen(cols, rows),
+		path: logPath, log: f, size: info.Size(), limit: settings.Values{}.HistoryLimit(), scr: newScreen(cols, rows),
 	}, nil
 }
 
@@ -76,6 +76,15 @@ func (s *scrollback) Write(p []byte) {
 
 	s.changed = true
 	s.record(s.scr.write(p))
+}
+
+// SetLimit caps the log at n bytes from now on. One that is larger already is
+// trimmed once the session adds to it.
+func (s *scrollback) SetLimit(n int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.limit = n
 }
 
 // Resize changes the screen's size, recording any rows a shrink pushed off.

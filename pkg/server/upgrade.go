@@ -26,9 +26,7 @@ type Upgrader interface {
 	Upgrade(ctx context.Context) (from, to string, err error)
 }
 
-// upgradeTimeout bounds finding, downloading and installing a release. It is
-// shorter than remoteIdle, so the connection the request came over is still
-// there for the answer.
+// upgradeTimeout bounds finding, downloading and installing a release.
 const upgradeTimeout = 4 * time.Minute
 
 var (

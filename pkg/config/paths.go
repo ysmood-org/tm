@@ -23,7 +23,9 @@ const EnvNamespace = "TM_NAMESPACE"
 
 // EnvDERPMapURL points tm at another relay list for tailcat — say, one naming
 // relays of your own — instead of tailcat's default. It is passed to tailcat as
-// its DERP map URL.
+// its DERP map URL. Both ends of a connection need it, as an address names a
+// relay by its number on the list; the relay setting (see package settings)
+// needs it nowhere else, and keeps this list as the fallback.
 const EnvDERPMapURL = "TM_DERP_MAP_URL"
 
 // EnvDirectServer has tm, when it is set to anything but empty, start a server
@@ -100,6 +102,10 @@ func (p Paths) LastNamespaceFile() string { return filepath.Join(p.Home, "last-n
 // AskedDiskAccessFile marks that this home's user was asked to give tm
 // macOS's Full Disk Access, which is asked once (see store.Store.AskOnce).
 func (p Paths) AskedDiskAccessFile() string { return filepath.Join(p.Home, "asked-disk-access") }
+
+// SettingsFile holds what is set about this machine's tm, by /configure or
+// /remote-configure (see package settings).
+func (p Paths) SettingsFile() string { return filepath.Join(p.Home, "config.json") }
 
 // RecentFile lists the keys of the menu rows used last, most recent first
 // (see store.Store.Recent).

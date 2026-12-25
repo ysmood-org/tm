@@ -180,6 +180,18 @@ func NotUpgradedNotice(name, reason string) string {
 	return noticeLine("[tm did not upgrade ", name, ": "+reason+"]")
 }
 
+// ConfiguredNotice is shown after /remote-configure had the machine called machine
+// set the setting called name, with what it is now.
+func ConfiguredNotice(name, machine, now string) string {
+	return noticeLine("[tm set "+name+" on ", machine, " to "+now+"]")
+}
+
+// NotConfiguredNotice is shown when /remote-configure could not have that machine
+// set the setting, with why.
+func NotConfiguredNotice(name, machine, reason string) string {
+	return noticeLine("[tm did not set "+name+" on ", machine, ": "+reason+"]")
+}
+
 // NamespaceGoneNotice is shown when the namespace of the session the relay is on
 // went away under it: a remote namespace whose address was rotated or
 // unshared, or whose server stopped.

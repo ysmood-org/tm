@@ -56,6 +56,11 @@ type ServerAPI interface {
 	// restart its server from it. It returns the release that machine's tm
 	// was and is now: the same one when it was the latest already.
 	UpgradeMachine(via []string) (proto.Upgraded, error)
+	// Config is how tm is set on the machine at the end of path via, and
+	// Configure sets its setting name to value, "default" for its default. It
+	// returns what the setting was and is now.
+	Config(via []string) ([]proto.Setting, error)
+	Configure(via []string, name, value string) (proto.Configured, error)
 }
 
 // NamespaceAPI manages namespaces.

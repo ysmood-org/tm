@@ -1,0 +1,308 @@
+//go:build unix
+
+package server
+
+import (
+	"testing"
+	"time"
+
+	"github.com/ysmood-org/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/settings"
+	"github.com/ysmood-org/tm/pkg/transport"
+	"github.com/ysmood-org/tm/pkg/transport/transporttest"
+)
+
+// ways is the address e's connection to namespace ns goes to, while it is up,
+// and the two it knows of.
+func (e *shareEnv) ways(ns string) (over string, at proto.Remote) {
+	e.srv.mu.Lock()
+	r := e.srv.remotes[ns]
+	e.srv.mu.Unlock()
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.c != nil {
+		over = r.over
+	}
+
+	return over, *r.ns.Remote
+}
+
+// relayed waits until e is connected to namespace ns by the relays its machine
+// has set, and returns the address there.
+func (e *shareEnv) relayed(ns string) string {
+	e.Helper()
+
+	var addr string
+
+	e.eventually("connected by the relays set", func() bool {
+		over, at := e.ways(ns)
+		addr = at.RelayAddr
+
+		return addr != "" && over == addr
+	})
+
+	return addr
+}
+
+// unrelayed waits until e is connected to namespace ns by the default relays.
+func (e *shareEnv) unrelayed(ns string) {
+	e.Helper()
+
+	e.eventually("connected by the default relays", func() bool {
+		over, at := e.ways(ns)
+
+		return over != "" && over == at.Addr
+	})
+}
+
+// works checks that e reaches namespace ns, which holds one session.
+func (e *shareEnv) works(ns string) {
+	e.Helper()
+
+	e.eventually("the namespace is connected", func() bool {
+		sessions, err := e.c.Sessions(ns)
+
+		return err == nil && len(sessions) == 1 && e.stateOf(ns) == ""
+	})
+
+	m, err := e.c.Machine([]string{ns})
+	e.E(err)
+	e.Neq(m.ID, "")
+}
+
+// secondHand is a relay that runs until stop is called.
+func secondHand(t *testing.T) (url string, stop func()) {
+	t.Helper()
+
+	up, down, done := make(chan string), make(chan struct{}), make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		t.Run("relay", func(t *testing.T) {
+			up <- transporttest.Relay(t)
+
+			<-down
+		})
+	}()
+
+	return <-up, func() { close(down); <-done }
+}
+
+// Relays set on a machine by another that connected its namespace are used by
+// it from then on, with nothing set there, while the address the namespace had
+// works as ever; and unset, the default ones are, again.
+func TestRelaySetFromAnotherMachine(t *testing.T) {
+	x := setupShare(t)
+	x.srv.relayGrace = 100 * time.Millisecond
+
+	w := x.second(t)
+	hub := x.shares("hub", w)
+
+	w.works(hub.ID)
+
+	_, before := w.ways(hub.ID)
+	w.Eq(before.RelayAddr, "")
+
+	own := transporttest.Relay(t)
+
+	done, err := w.c.Configure([]string{hub.ID}, settings.Relay, own)
+	w.E(err)
+	w.Eq(done, proto.Configured{To: own})
+
+	first := w.relayed(hub.ID)
+	w.works(hub.ID)
+
+	_, at := w.ways(hub.ID)
+	w.Eq(at.Addr, before.Addr)
+	w.Neq(at.RelayAddr, at.Addr)
+
+	st, err := x.c.Status(hub.ID, proto.LinksNone)
+	x.E(err)
+	x.Has(st.Shared[0].Relay, ", or else ")
+	x.Len(st.Shared[0].Peers, 1)
+
+	// The address given out is still the one every tm can use, and it works.
+	addr, err := x.c.ShareNamespace(hub.ID)
+	x.E(err)
+	x.Eq(addr, before.Addr)
+	x.E(x.visitAs(addr, transport.NewIdentity()))
+
+	// Other relays: it moves to those, as the first are let go.
+	_, err = w.c.Configure([]string{hub.ID}, settings.Relay, transporttest.Relay(t))
+	w.E(err)
+	w.eventually("connected by the other relays", func() bool {
+		over, at := w.ways(hub.ID)
+
+		return over != "" && over == at.RelayAddr && over != first
+	})
+	w.works(hub.ID)
+
+	x.eventually("the listener on the first relays is closed", func() bool {
+		x.srv.mu.Lock()
+		defer x.srv.mu.Unlock()
+
+		return len(x.srv.shares[hub.ID].listeners()) == 2
+	})
+
+	_, err = w.c.Configure([]string{hub.ID}, settings.Relay, settings.Unset)
+	w.E(err)
+	w.unrelayed(hub.ID)
+	w.works(hub.ID)
+
+	_, at = w.ways(hub.ID)
+	w.Eq(at, before)
+}
+
+// With the relays set down the namespace is reached by the default ones, in
+// both directions of time: by a machine connected when they went, and by one
+// that finds them down as it connects.
+func TestRelayFallsBack(t *testing.T) {
+	x := setupShare(t)
+	w := x.second(t)
+	hub := x.shares("hub", w)
+
+	own, stop := secondHand(t)
+
+	_, err := x.c.Configure(nil, settings.Relay, own)
+	x.E(err)
+	w.relayed(hub.ID)
+	w.works(hub.ID)
+
+	stop()
+
+	// w starts anew, knowing of the relays that are gone.
+	w.restart()
+	w.srv.remote(hub.ID)
+	w.unrelayed(hub.ID)
+	w.works(hub.ID)
+
+	_, at := w.ways(hub.ID)
+	w.Neq(at.RelayAddr, "")
+}
+
+// The address on the relays set is the same after the server was started anew,
+// and gives way with the other when the namespace's address is rotated: a
+// machine let in before is in by neither.
+func TestRelayAddressLasts(t *testing.T) {
+	x := setupShare(t)
+	w := x.second(t)
+	hub := x.shares("hub", w)
+
+	_, err := x.c.Configure(nil, settings.Relay, transporttest.Relay(t))
+	x.E(err)
+
+	addr := w.relayed(hub.ID)
+
+	x.restart()
+	x.eventually("the relays set are used again", func() bool {
+		at := x.srv.reach(hub.ID)
+
+		return at != nil && at.RelayAddr != ""
+	})
+	x.Eq(x.srv.reach(hub.ID).RelayAddr, addr)
+
+	key := w.srv.remoteKey(hub.ID)
+	x.E(x.visitAs(addr, key))
+
+	_, err = x.c.RotateNamespace(hub.ID)
+	x.E(err)
+	x.eventually("it has another address on them", func() bool {
+		at := x.srv.reach(hub.ID)
+
+		return at != nil && at.RelayAddr != ""
+	})
+	x.Neq(x.srv.reach(hub.ID).RelayAddr, addr)
+	x.eventually("w is told", func() bool { return w.stateOf(hub.ID) != "" })
+	x.Err(x.visitAs(addr, key))
+}
+
+// With the default relays out of reach, a namespace is shared by those set
+// alone: the address given out is the one there, and it is no error.
+func TestRelayAlone(t *testing.T) {
+	x := setupShare(t)
+	work := x.work()
+
+	_, err := x.c.Configure(nil, settings.Relay, transporttest.Relay(t))
+	x.E(err)
+
+	reach := x.unreachableRelay()
+	x.restart()
+
+	addr, err := x.c.ShareNamespace(work.ID) // at once: the listener is waited for
+	x.E(err)
+	x.Eq(x.stateOf(work.ID), proto.StateLettingIn)
+
+	one := transport.NewIdentity()
+	x.E(x.visitAs(addr, one))
+
+	at := x.srv.reach(work.ID)
+	x.Eq(*at, proto.Reach{RelayAddr: addr})
+
+	// Rotated meanwhile, nobody let in before gets in by the old address, though
+	// the share is waiting for the default relays still.
+	x.srv.mu.Lock()
+	old := x.srv.shares[work.ID]
+	x.srv.mu.Unlock()
+
+	again, err := x.c.RotateNamespace(work.ID)
+	x.E(err)
+	x.Neq(again, addr)
+	x.Err(x.visitAs(addr, one))
+	x.False(x.srv.addPeer(old, nil, sharePeer{}))
+	x.E(x.visitAs(again, one))
+
+	// Once they are in reach it is shared by both.
+	reach()
+	x.eventually("it has an address on the default relays", func() bool {
+		return x.srv.reach(work.ID).Addr != ""
+	})
+	x.E(x.visitAs(x.srv.reach(work.ID).Addr, one))
+}
+
+// A request under way, and a terminal attached, are not cut off by a better
+// way to their machine: it is taken once they are done.
+func TestRelayWaitsItsTurn(t *testing.T) {
+	x := setupShare(t)
+	w := x.second(t)
+	hub := x.shares("hub", w)
+	w.works(hub.ID)
+
+	w.srv.mu.Lock()
+	r := w.srv.remotes[hub.ID]
+	w.srv.mu.Unlock()
+
+	r.mu.Lock()
+	r.attaches++
+	r.mu.Unlock()
+
+	_, err := x.c.Configure(nil, settings.Relay, transporttest.Relay(t))
+	x.E(err)
+	w.eventually("w knows of the relays", func() bool {
+		_, at := w.ways(hub.ID)
+
+		return at.RelayAddr != ""
+	})
+
+	w.srv.seekBetter(r)
+	time.Sleep(300 * time.Millisecond)
+	w.unrelayed(hub.ID)
+
+	answered := w.srv.asking(r)
+
+	r.mu.Lock()
+	r.attaches--
+	c := r.c
+	r.mu.Unlock()
+
+	w.srv.seekBetter(r)
+	time.Sleep(time.Second)
+	w.unrelayed(hub.ID)
+	w.True(c.Alive())
+
+	answered()
+	w.relayed(hub.ID)
+	w.works(hub.ID)
+}

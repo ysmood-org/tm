@@ -17,6 +17,7 @@ const (
 	flagNamespace = "namespace"
 	flagJSON      = "json"
 	flagTimeout   = "timeout"
+	flagRemote    = "remote"
 )
 
 // cmdList is the command of a group that lists what the group is about, which is also
@@ -490,8 +491,6 @@ func statusCommand() *cli.Command {
 
 // upgradeCommand is `tm upgrade`.
 func upgradeCommand() *cli.Command {
-	const remote = "remote"
-
 	return &cli.Command{
 		Name:  "upgrade",
 		Usage: "install tm's latest release, here or on the machines of connected namespaces",
@@ -500,19 +499,87 @@ func upgradeCommand() *cli.Command {
 			"one do the same, or of those named, each machine once.",
 		ArgsUsage: "[" + argNamespace + "...]",
 		Flags: []cli.Flag{
-			&cli.BoolFlag{Name: remote, Usage: "upgrade tm on the machines of connected namespaces instead"},
+			&cli.BoolFlag{Name: flagRemote, Usage: "upgrade tm on the machines of connected namespaces instead"},
 		},
 		Action: takes(func(cmd *cli.Command, args []string) error {
-			if cmd.Bool(remote) {
+			if cmd.Bool(flagRemote) {
 				return app.RemoteUpgrade(args)
 			}
 
 			if len(args) > 0 {
-				return app.UsageError{Err: errors.New("namespaces are named with --remote: alone, this tm is upgraded")}
+				return namedAlone("this tm is upgraded")
 			}
 
 			return app.UpgradeCommand()
 		}),
+	}
+}
+
+// namedAlone refuses namespaces named to a command without --remote, which then does
+// alone what it says.
+func namedAlone(alone string) error {
+	return app.UsageError{Err: errors.New("namespaces are named with --remote: alone, " + alone)}
+}
+
+// configCommands is `tm config ...`.
+func configCommands() *cli.Command {
+	const argOthers = "[" + argNamespace + "...]"
+
+	list := func(cmd *cli.Command, args []string) error {
+		if cmd.Bool(flagRemote) {
+			return app.RemoteConfigList(args, cmd.Bool(flagJSON))
+		}
+
+		if len(args) > 0 {
+			return namedAlone("this machine's settings are listed")
+		}
+
+		return app.ConfigList(cmd.Bool(flagJSON))
+	}
+
+	return &cli.Command{
+		Name:  "config",
+		Usage: "list and change tm's settings, here or on the machines of connected namespaces",
+		Description: "A setting holds as soon as it is set, with no restart. With --remote it is that of\n" +
+			"the machine of every namespace connected from another one, or of those named, each\n" +
+			"machine once. Alone, it is list.",
+		Action: action("config", func(cmd *cli.Command) error { return list(cmd, nil) }),
+		Commands: []*cli.Command{
+			{
+				Name:      cmdList,
+				Usage:     "list the settings, and what each is set to",
+				ArgsUsage: argOthers,
+				Flags: []cli.Flag{
+					&cli.BoolFlag{Name: flagRemote, Usage: "list those of the machines of connected namespaces instead"},
+					jsonFlag(),
+				},
+				Action: takes(list),
+			},
+			{
+				Name:  "set",
+				Usage: "change a setting",
+				Description: "The value \"default\" sets it back to its default. `tm config list` says what\n" +
+					"there is to set.\n\n" +
+					"   tm config set idle-timeout 30m\n" +
+					"   tm config set --remote relay https://relay.example/derpmap.json\n" +
+					"   tm config set --remote relay default devbox",
+				ArgsUsage: "<setting> <value> " + argOthers,
+				Flags: []cli.Flag{
+					&cli.BoolFlag{Name: flagRemote, Usage: "set it on the machines of connected namespaces instead"},
+				},
+				Action: takes(func(cmd *cli.Command, args []string) error {
+					if cmd.Bool(flagRemote) {
+						return app.RemoteConfigSet(args[0], args[1], args[2:])
+					}
+
+					if len(args) > 2 { //nolint:mnd // the setting and its value
+						return namedAlone("this machine's setting is set")
+					}
+
+					return app.ConfigSet(args[0], args[1])
+				}),
+			},
+		},
 	}
 }
 

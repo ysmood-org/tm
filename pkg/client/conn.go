@@ -686,6 +686,21 @@ func (c *Client) UpgradeMachine(via []string) (proto.Upgraded, error) {
 	return out, c.call(proto.OpServerUpgrade, proto.Args{Via: via}, &out)
 }
 
+// Config is how tm is set on the machine at the end of path via, the server's
+// own with no path.
+func (c *Client) Config(via []string) ([]proto.Setting, error) {
+	var out []proto.Setting
+
+	return out, c.call(proto.OpConfigList, proto.Args{Via: via}, &out)
+}
+
+// Configure sets setting name to value on the machine at the end of path via.
+func (c *Client) Configure(via []string, name, value string) (proto.Configured, error) {
+	var out proto.Configured
+
+	return out, c.call(proto.OpConfigSet, proto.Args{Via: via, Name: name, Value: value}, &out)
+}
+
 // Access is what the server's machine lets the server, and so its sessions,
 // reach.
 func (c *Client) Access() (proto.Access, error) {

@@ -204,6 +204,10 @@ func (s *Server) handleServer(op string, a proto.Args, scope string) (res any, o
 		res, err = s.status(a.NS, a.Links, scope)
 	case proto.OpServerAccess:
 		res = s.access()
+	case proto.OpConfigList:
+		res = s.Config()
+	case proto.OpConfigSet:
+		res, err = s.Configure(a.Name, a.Value)
 	default:
 		return nil, false, nil
 	}
@@ -263,6 +267,10 @@ func (s *Server) namespaces(scope string) ([]proto.Namespace, error) {
 			ns.State = s.shareState(ns.ID)
 		}
 
+		if scope != "" {
+			ns.Reach = s.reach(scope)
+		}
+
 		out = append(out, ns)
 	}
 
@@ -271,7 +279,8 @@ func (s *Server) namespaces(scope string) ([]proto.Namespace, error) {
 
 // errOutOfScope refuses what a caller that came in through a shared namespace
 // may not do: act on the machine as a whole — but to upgrade its tm (see
-// upgrade.go) — or manage the namespace's sharing.
+// upgrade.go) and to set its settings (see config.go) — or manage the
+// namespace's sharing.
 var errOutOfScope = errors.New("not allowed through a shared namespace")
 
 // narrow checks a request from a caller scoped to namespace scope, and narrows
@@ -283,7 +292,8 @@ var errOutOfScope = errors.New("not allowed through a shared namespace")
 func (s *Server) narrow(op string, a *proto.Args, scope string) error {
 	switch op {
 	case proto.OpSubscribe, proto.OpSessionsReap, proto.OpNamespacesList,
-		proto.OpMachine, proto.OpNamespacesOffer, proto.OpNamespacesAdopt, proto.OpServerUpgrade:
+		proto.OpMachine, proto.OpNamespacesOffer, proto.OpNamespacesAdopt, proto.OpServerUpgrade,
+		proto.OpConfigList, proto.OpConfigSet:
 		return nil
 	case proto.OpNamespacesLetIn:
 		return s.narrowLetIn(a, scope)

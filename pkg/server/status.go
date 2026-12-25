@@ -91,6 +91,8 @@ func (s *Server) remoteRows(ns string) []proto.StatusRow {
 		return nil
 	}
 
+	defer s.asking(r)()
+
 	c, err := r.client()
 	if err != nil {
 		return nil

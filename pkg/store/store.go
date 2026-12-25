@@ -6,6 +6,7 @@ package store
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 	"github.com/ysmood-org/tm/pkg/config"
 	"github.com/ysmood-org/tm/pkg/naming"
 	"github.com/ysmood-org/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/settings"
 )
 
 // errNotFound is returned when a session id has no metadata file. Unexported: no
@@ -482,6 +484,34 @@ func (s *Store) DeleteSecret(id string) error {
 	}
 
 	return err
+}
+
+// Settings is what is set about this machine's tm. An error is a file that
+// can't be read, or holds something else.
+func (s *Store) Settings() (settings.Values, error) {
+	data, err := os.ReadFile(s.paths.SettingsFile())
+	if errors.Is(err, os.ErrNotExist) {
+		return settings.Values{}, nil
+	} else if err != nil {
+		return nil, err
+	}
+
+	v := settings.Values{}
+	if err := json.Unmarshal(data, &v); err != nil {
+		return nil, fmt.Errorf("%s: %w", s.paths.SettingsFile(), err)
+	}
+
+	return v, nil
+}
+
+// SaveSettings atomically writes what is set about this machine's tm.
+func (s *Store) SaveSettings(v settings.Values) error {
+	data, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+
+	return atomicWrite(s.paths.SettingsFile(), append(data, '\n'))
 }
 
 // LastNamespace is the namespace the menu was last switched to — an id, or

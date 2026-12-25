@@ -15,6 +15,7 @@ import (
 
 	"github.com/ysmood-org/tm/pkg/config"
 	"github.com/ysmood-org/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/settings"
 	"github.com/ysmood-org/tm/pkg/store"
 	"github.com/ysmood-org/tm/pkg/worker"
 	"github.com/ysmood/got"
@@ -777,4 +778,29 @@ func exists(path string) bool {
 	_, err := os.Lstat(path)
 
 	return err == nil
+}
+
+// The history-limit setting caps the log of a session: what it printed past
+// that goes, the oldest first.
+func TestHistoryLimitSetting(t *testing.T) {
+	g, st, p := setupWorker(t)
+	sess := makeSession(g, st, "limited")
+
+	g.E(st.SaveSettings(settings.Values{settings.HistoryLimit: "1MiB"}))
+
+	w, err := worker.Start(p, sess)
+	g.E(err)
+	g.Cleanup(func() { _ = w.Close() })
+
+	nc, c := dialAttach(g, proto.SockAddr(p, sess.ID), proto.Attach{Cols: 80, Rows: 24})
+	g.Cleanup(func() { _ = nc.Close() })
+
+	// 1.4 MB of lines: past the limit once, and not half of it again.
+	g.E(c.Write(proto.MsgInput, []byte("yes 'a line of history' | head -n 64000; echo DONE$((40+2))\n")))
+	g.True(readUntil(nc, c, "DONE42"))
+
+	info, err := os.Stat(p.LogFile(sess.ID))
+	g.E(err)
+	g.Lt(info.Size(), int64(1<<20))
+	g.Gt(info.Size(), int64(1<<19))
 }

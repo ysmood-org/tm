@@ -16,6 +16,7 @@ import (
 	"github.com/ysmood-org/tm/pkg/forward"
 	"github.com/ysmood-org/tm/pkg/lock"
 	"github.com/ysmood-org/tm/pkg/proto"
+	"github.com/ysmood-org/tm/pkg/settings"
 	"github.com/ysmood-org/tm/pkg/store"
 	"github.com/ysmood-org/tm/pkg/transport"
 	"github.com/ysmood-org/tm/pkg/upgrade"
@@ -48,12 +49,23 @@ type Server struct {
 	// share.go), and topt how tailcat is set up.
 	shares map[string]*share
 	topt   transport.Options
+	// secretMu orders what is written to the secret files of shared namespaces
+	// (see saveShare). It is taken before mu.
+	secretMu sync.Mutex
+	// settings is what is set about this machine's tm, and configMu has one
+	// setting set at a time (see config.go).
+	settings settings.Values
+	configMu sync.Mutex
+	// relayGrace is how long a listener on relays that are no longer the ones
+	// set is kept for the machines connected through it to move (see relay.go):
+	// relayGrace, but tests can't wait that long.
+	relayGrace time.Duration
 	// window is how long a shared namespace lets the next machine in, from when
 	// its address is shown: letInWindow, but tests can't wait that long.
 	window time.Duration
 	// idleAfter is how long a namespace of another machine stays connected
-	// with nothing needing it, and checkEvery how often that is looked at:
-	// remoteIdle and remoteCheck, but tests can't wait that long.
+	// with nothing needing it, which is a setting, guarded by mu, and checkEvery
+	// how often that is looked at: remoteCheck, but tests can't wait that long.
 	idleAfter  time.Duration
 	checkEvery time.Duration
 	// remotes is each remote namespace being followed, by id (see remote.go).
@@ -169,6 +181,11 @@ func holdLock(p config.Paths) (*os.File, error) {
 
 // New builds a server over core. Serve starts it.
 func New(core *Core) *Server {
+	set, err := core.st.Settings()
+	if err != nil {
+		log.Printf("settings: %v: going by the defaults", err)
+	}
+
 	s := &Server{
 		core:         core,
 		paths:        core.st.Paths(),
@@ -181,7 +198,9 @@ func New(core *Core) *Server {
 		incompatible: map[string]bool{},
 		shares:       map[string]*share{},
 		window:       letInWindow,
-		idleAfter:    remoteIdle,
+		settings:     set,
+		relayGrace:   relayGrace,
+		idleAfter:    set.IdleTimeout(),
 		checkEvery:   remoteCheck,
 		remotes:      map[string]*remote{},
 		announced:    map[*proto.Conn]announced{},
@@ -521,7 +540,7 @@ func (s *Server) serveConn(nc net.Conn, scope string) {
 		return
 	}
 
-	if !s.addStream(c, scope) {
+	if !s.addStream(c, nc, scope) {
 		_ = c.WriteString(proto.MsgBye, s.byeReason())
 
 		return
@@ -546,9 +565,10 @@ func (s *Server) serveConn(nc net.Conn, scope string) {
 	}
 }
 
-// addStream records an open client stream — with the share it came in through,
-// if any — reporting false once the server is stopping or the share is gone.
-func (s *Server) addStream(c *proto.Conn, scope string) bool {
+// addStream records an open client stream, on connection nc — with the share it
+// came in through, if any — reporting false once the server is stopping or the
+// share is gone.
+func (s *Server) addStream(c *proto.Conn, nc net.Conn, scope string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -562,7 +582,7 @@ func (s *Server) addStream(c *proto.Conn, scope string) bool {
 			return false
 		}
 
-		sh.streams[c] = struct{}{}
+		sh.streams[c] = sh.peers[nc].t
 	}
 
 	s.streams[c] = struct{}{}

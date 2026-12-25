@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -111,6 +112,11 @@ type Options struct {
 	// default. Pointing it at a list of one's own relays runs tm without
 	// Tailscale's public ones (and lets the tests run offline).
 	DERPMapURL string
+	// WholeAddr has the address of what Listen shares carry the details of its
+	// relay, rather than a number to look up in the relay list: a machine
+	// reaches it without knowing of the list. Such an address is longer, and
+	// good only while the relay stays where it is.
+	WholeAddr bool
 	// Logf receives tailcat's diagnostics, with the address redacted.
 	Logf Logf
 	// Identity is who a tunnel's streams say they are from. Nil, each tunnel
@@ -147,6 +153,9 @@ type Share struct {
 	addr string
 	// relay is the relay region the address names (see regionName).
 	relay string
+
+	closing sync.Once
+	closed  error
 }
 
 // Listen brings up the tailcat server for keys and listens on it. When keys
@@ -159,6 +168,9 @@ func Listen(ctx context.Context, keys *Keys, opt Options) (*Share, error) {
 	}
 
 	addr := Addr(keys)
+	if opt.WholeAddr {
+		addr = wholeAddr(keys, region)
+	}
 
 	srv := &tailcat.Server{
 		Key:          keys.Node,
@@ -183,12 +195,7 @@ func Listen(ctx context.Context, keys *Keys, opt Options) (*Share, error) {
 // first when it names none — or one the relay list no longer has, which no
 // address can reach.
 func pickRegion(ctx context.Context, keys *Keys, opt Options) (*tailcfg.DERPRegion, error) {
-	fetch := []any{tailcat.ExpandForServer, relays}
-	if opt.DERPMapURL != "" {
-		fetch = append(fetch, tailcat.DERPMapURL(opt.DERPMapURL))
-	}
-
-	dm, err := tailcat.FetchDERPMap(ctx, fetch...)
+	dm, err := fetchRelays(ctx, opt.DERPMapURL)
 	if err != nil {
 		return nil, err
 	}
@@ -207,17 +214,64 @@ func pickRegion(ctx context.Context, keys *Keys, opt Options) (*tailcfg.DERPRegi
 	return ci.Region[0], nil
 }
 
+// fetchRelays is the relay list at url, tailcat's own for "", for a server.
+func fetchRelays(ctx context.Context, url string) (*tailcfg.DERPMap, error) {
+	fetch := []any{tailcat.ExpandForServer, relays}
+	if url != "" {
+		fetch = append(fetch, tailcat.DERPMapURL(url))
+	}
+
+	return tailcat.FetchDERPMap(ctx, fetch...)
+}
+
+// CheckRelays reports what is wrong with the relay list at url, if anything: it
+// can't be fetched from here, or it names no relay.
+func CheckRelays(ctx context.Context, url string) error {
+	dm, err := fetchRelays(ctx, url)
+	if err != nil {
+		return err
+	}
+
+	for _, r := range dm.Regions {
+		if r == nil {
+			continue
+		}
+
+		for _, n := range r.Nodes {
+			if n != nil && !n.STUNOnly {
+				return nil
+			}
+		}
+	}
+
+	return errors.New("the list names no relay")
+}
+
 // Addr is the address of the namespace shared with keys, which must name a
 // region: the server's keys, the pre-shared key, and the region's number.
 func Addr(keys *Keys) string {
-	ci := tailcat.ConnInfo{
+	ci := connInfo(keys)
+	ci.RegionID = keys.Region
+
+	return string(ci.Addr())
+}
+
+// wholeAddr is Addr with the details of region, in place of its number (see
+// Options.WholeAddr).
+func wholeAddr(keys *Keys, region *tailcfg.DERPRegion) string {
+	ci := connInfo(keys)
+	ci.Region = []*tailcfg.DERPRegion{region}
+
+	return string(ci.Addr())
+}
+
+// connInfo is what an address says of the server with keys, but for its region.
+func connInfo(keys *Keys) tailcat.ConnInfo {
+	return tailcat.ConnInfo{
 		ServerPublic:      tailcat.NodePublic{NodePublic: keys.Node.Public()},
 		ServerDiscoPublic: tailcat.DiscoPublicForNode(keys.Node),
 		PresharedKey:      keys.PSK,
-		RegionID:          keys.Region,
 	}
-
-	return string(ci.Addr())
 }
 
 // Addr is the namespace's tailcat address, which a machine needs to reach it
@@ -290,11 +344,15 @@ func (s *Share) Identify(nc net.Conn) (string, error) {
 // StopAccepting stops taking new streams, leaving the open ones up until Close.
 func (s *Share) StopAccepting() { _ = s.ln.Close() }
 
-// Close stops listening and shuts the tailcat server down.
+// Close stops listening and shuts the tailcat server down. Closing it again
+// does nothing.
 func (s *Share) Close() error {
-	_ = s.ln.Close()
+	s.closing.Do(func() {
+		_ = s.ln.Close()
+		s.closed = s.srv.Close()
+	})
 
-	return s.srv.Close()
+	return s.closed
 }
 
 // Tunnel reaches one remote namespace at its tailcat address.
@@ -373,6 +431,10 @@ func (t *Tunnel) Dial(ctx context.Context) (net.Conn, error) {
 
 	return newStream(nc), nil
 }
+
+// Used reports whether a stream was ever opened through the tunnel: its relay,
+// and the machine at the other end, answered.
+func (t *Tunnel) Used() bool { return t.since.Load() != 0 }
 
 // Ping registers with the remote server again — what a client must do once that
 // server restarted, which forgets it. How long it took says nothing: tailcat

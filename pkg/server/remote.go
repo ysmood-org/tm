@@ -27,9 +27,6 @@ const (
 	// remoteCheck is how often a connected remote namespace is checked on:
 	// whether it is still needed, and, while a menu shows it, what it holds.
 	remoteCheck = 15 * time.Second
-	// remoteIdle is how long a remote namespace's tunnel stays up with nothing
-	// using it: no open menu, no attached terminal.
-	remoteIdle = 5 * time.Minute
 	// maxBackoff caps the wait between attempts to reach a remote namespace, or
 	// to bring a shared one's listener up.
 	maxBackoff = 30 * time.Second
@@ -48,6 +45,18 @@ type remote struct {
 	mu  sync.Mutex
 	ns  proto.Namespace
 	tun *transport.Tunnel
+	// over is the address tun goes to, of the two the namespace may have, and
+	// balked when the one on the relays its machine has set last didn't answer.
+	// next is a tunnel to the better of them, nextOver, that is up and to take
+	// tun's place, ready saying so; probing is set while one is tried, and
+	// switched once one took over, until the watch loop saw it (see relay.go).
+	over     string
+	balked   time.Time
+	next     *transport.Tunnel
+	nextOver string
+	ready    chan struct{}
+	probing  bool
+	switched bool
 	// state is what Namespace.State says (connecting, offline…), sessions the
 	// last session list fetched, and c the rpc client while connected.
 	state    string
@@ -61,6 +70,9 @@ type remote struct {
 	running  bool
 	attaches int
 	lastUse  time.Time
+	// asks counts the requests under way to its server, which need the
+	// connection they went out on for their answer.
+	asks int
 	// forwards counts, among those streams, the ones of forwarded ports (see
 	// relayRemote).
 	forwards int
@@ -117,7 +129,10 @@ func (s *Server) register(id string) *remote {
 
 	r := s.remotes[id]
 	if r == nil {
-		r = &remote{id: id, key: key, ns: ns, closed: make(chan struct{}), kick: make(chan struct{}, 1)}
+		r = &remote{
+			id: id, key: key, ns: ns, closed: make(chan struct{}),
+			kick: make(chan struct{}, 1), ready: make(chan struct{}, 1),
+		}
 		s.remotes[id] = r
 	}
 	s.mu.Unlock()
@@ -302,33 +317,41 @@ func (r *remote) closeTunnel() {
 		_ = r.tun.Close()
 		r.tun = nil
 	}
+
+	if r.next != nil {
+		_ = r.next.Close()
+		r.next = nil
+	}
 }
 
 // dialWith opens a stream to the remote server. tailcat's client registers
 // with the server only on first use, so after the remote server restarts its
 // dials go unanswered: a failed dial pings to register again, and if that fails
-// too, the tunnel is rebuilt.
+// too, the tunnel is rebuilt — to the namespace's other address, when it has two
+// (see abandon). One that was never up, through relays the namespace's machine
+// has set, is given up sooner: there is the other address to try.
 func (r *remote) dialWith(opt transport.Options) (net.Conn, error) {
-	try := func() (net.Conn, error) {
-		tun, err := r.tunnel(opt)
-		if err != nil {
-			return nil, err
-		}
-
-		ctx, cancel := context.WithTimeout(context.Background(), remoteDialTimeout)
-		defer cancel()
-
-		return tun.Dial(ctx)
-	}
-
-	nc, err := try()
-	if err == nil || errors.Is(err, errRemoteDropped) {
-		return nc, err
-	}
-
 	tun, err := r.tunnel(opt)
 	if err != nil {
 		return nil, err
+	}
+
+	if r.unproven(tun) {
+		nc, err := dialWithin(tun, relayDialTimeout)
+		if err == nil {
+			return nc, nil
+		}
+
+		r.abandon(tun)
+
+		if tun, err = r.tunnel(opt); err != nil {
+			return nil, err
+		}
+	}
+
+	nc, err := dialWithin(tun, remoteDialTimeout)
+	if err == nil {
+		return nc, nil
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), remoteDialTimeout)
@@ -337,16 +360,26 @@ func (r *remote) dialWith(opt transport.Options) (net.Conn, error) {
 	cancel()
 
 	if perr == nil {
-		if nc, err = try(); err == nil {
+		if nc, err = dialWithin(tun, remoteDialTimeout); err == nil {
 			return nc, nil
 		}
 	}
 
-	r.mu.Lock()
-	r.closeTunnel()
-	r.mu.Unlock()
+	r.abandon(tun)
 
-	return try()
+	if tun, err = r.tunnel(opt); err != nil {
+		return nil, err
+	}
+
+	return dialWithin(tun, remoteDialTimeout)
+}
+
+// dialWithin opens a stream through tun, giving up after d.
+func dialWithin(tun *transport.Tunnel, d time.Duration) (net.Conn, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), d)
+	defer cancel()
+
+	return tun.Dial(ctx)
 }
 
 // tunnel returns the remote's tunnel, making one when there is none — but not
@@ -363,7 +396,8 @@ func (r *remote) tunnel(opt transport.Options) (*transport.Tunnel, error) {
 
 	if r.tun == nil {
 		opt.Identity = r.key
-		r.tun = transport.NewTunnel(r.ns.Remote.Addr, opt)
+		r.over = r.aim()
+		r.tun = transport.NewTunnel(r.over, opt)
 	}
 
 	return r.tun, nil
@@ -463,8 +497,10 @@ func (s *Server) watchRemote(r *remote) {
 			return
 		}
 
-		if time.Since(began) >= lasted {
-			backoff = time.Second // it was lost: it may be back at once
+		// It moved to another tunnel, which is up, or was lost: it may be back
+		// at once.
+		if r.tookOver() || time.Since(began) >= lasted {
+			backoff = time.Second
 
 			continue
 		}
@@ -531,6 +567,10 @@ func (s *Server) followRemote(r *remote, c *client.Client) (stop bool) {
 		select {
 		case <-r.kick:
 			s.announce(r, c, &told)
+		case <-r.ready:
+			if r.takeOver(c) {
+				return false
+			}
 		case ev := <-events:
 			if ev.Kind == proto.EventBye {
 				return s.remoteBye(r, ev.Reason)
@@ -545,32 +585,8 @@ func (s *Server) followRemote(r *remote, c *client.Client) (stop bool) {
 				return false
 			}
 		case <-tick.C:
-			s.announce(r, c, &told)
-
-			if s.idle(r) {
-				s.setRemoteState(r, proto.StateIdle)
-
-				// The client first: one that lost its stream to the tunnel
-				// closing would dial again, through a tunnel made anew, which
-				// nothing would close.
-				_ = c.Close()
-
-				r.mu.Lock()
-				r.closeTunnel()
-				r.mu.Unlock()
-
-				return true
-			}
-
-			// What it holds is asked only for a menu to show: a change comes as
-			// an event anyway. For one no menu shows, the stream's own
-			// keep-alive says whether it is still there.
-			if s.shown(r.id, false) {
-				if s.refreshRemote(r, c) != nil {
-					return false
-				}
-			} else if !c.Alive() {
-				return false
+			if over, stop := s.checkRemote(r, c, &told); over {
+				return stop
 			}
 		case <-r.closed:
 			return true
@@ -578,6 +594,43 @@ func (s *Server) followRemote(r *remote, c *client.Client) (stop bool) {
 			return true
 		}
 	}
+}
+
+// checkRemote looks at a connected remote namespace every now and then: what its
+// server is to be told, whether it is still needed, and still there, and
+// whether there is a better way to it. over reports that the connection is, with
+// stop as followRemote returns it.
+func (s *Server) checkRemote(r *remote, c *client.Client, told *[]proto.Session) (over, stop bool) {
+	s.announce(r, c, told)
+
+	if s.idle(r) {
+		s.setRemoteState(r, proto.StateIdle)
+
+		// The client first: one that lost its stream to the tunnel closing would
+		// dial again, through a tunnel made anew, which nothing would close.
+		_ = c.Close()
+
+		r.mu.Lock()
+		r.closeTunnel()
+		r.mu.Unlock()
+
+		return true, true
+	}
+
+	// What it holds is asked only for a menu to show: a change comes as an event
+	// anyway. For one no menu shows, the stream's own keep-alive says whether it
+	// is still there.
+	if s.shown(r.id, false) {
+		if s.refreshRemote(r, c) != nil {
+			return true, false
+		}
+	} else if !c.Alive() {
+		return true, false
+	}
+
+	s.seekBetter(r)
+
+	return false, false
 }
 
 // notLetIn reports whether err is a shared namespace's server refusing this
@@ -615,10 +668,30 @@ func (s *Server) idle(r *remote) bool {
 		return false
 	}
 
+	s.mu.Lock()
+	idleAfter := s.idleAfter
+	s.mu.Unlock()
+
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	return r.attaches == 0 && time.Since(r.lastUse) > s.idleAfter
+	return r.attaches == 0 && r.asks == 0 && time.Since(r.lastUse) > idleAfter
+}
+
+// asking notes that a request is being made of remote namespace r's server,
+// until the function it returns is called: its connection is neither let go nor
+// changed for another meanwhile.
+func (s *Server) asking(r *remote) (done func()) {
+	r.mu.Lock()
+	r.asks++
+	r.mu.Unlock()
+
+	return func() {
+		r.mu.Lock()
+		r.asks--
+		r.lastUse = time.Now()
+		r.mu.Unlock()
+	}
 }
 
 // wait sleeps for d, reporting false if r was dropped or the server is
@@ -635,8 +708,8 @@ func (s *Server) wait(r *remote, d time.Duration) bool {
 }
 
 // refreshRemote refetches the remote namespace's sessions — and, at the same
-// time, its name and host, which can change there — and tells local subscribers
-// what changed.
+// time, its name and host, and where it is reached, which can change there —
+// and tells local subscribers what changed.
 func (s *Server) refreshRemote(r *remote, c *client.Client) error {
 	type answer struct {
 		list []proto.Namespace
@@ -661,7 +734,7 @@ func (s *Server) refreshRemote(r *remote, c *client.Client) error {
 	}
 
 	if ns := <-named; ns.err == nil && len(ns.list) == 1 && ns.list[0].ID == r.id {
-		s.syncRemote(r, ns.list[0].Name, c.Host())
+		s.syncRemote(r, ns.list[0].Name, c.Host(), ns.list[0].Reach)
 	}
 
 	s.setRemoteState(r, "")
@@ -754,9 +827,10 @@ func (s *Server) remoteSessions() []proto.Session {
 	return out
 }
 
-// syncRemote records a remote namespace's name and host, as its server now
-// reports them — unless it was dropped meanwhile, which saving would undo.
-func (s *Server) syncRemote(r *remote, name, host string) {
+// syncRemote records a remote namespace's name and host, and the addresses it
+// is reached at, as its server now reports them, "" and nil for what it doesn't
+// — unless it was dropped meanwhile, which saving would undo.
+func (s *Server) syncRemote(r *remote, name, host string, reach *proto.Reach) {
 	// A drop forgets r holding recordMu: either it is still known here, or
 	// its record is gone and must stay gone.
 	s.recordMu.Lock()
@@ -771,18 +845,30 @@ func (s *Server) syncRemote(r *remote, name, host string) {
 	}
 
 	r.mu.Lock()
-	changed := r.ns.Name != name || (host != "" && r.ns.Remote.Host != host)
+	at := *r.ns.Remote // a new one: copies of r.ns share the old
+
+	if host != "" {
+		at.Host = host
+	}
+
+	if reach != nil {
+		at.Addr, at.RelayAddr = cmp.Or(reach.Addr, at.Addr), reach.RelayAddr
+	}
+
+	if at.RelayAddr != r.ns.Remote.RelayAddr {
+		r.balked = time.Time{} // which was another's
+	}
+
+	changed := r.ns.Name != name || *r.ns.Remote != at
 
 	if changed {
-		r.ns.Name = name
-
-		if host != "" {
-			r.ns.Remote.Host = host
-		}
+		r.ns.Name, r.ns.Remote = name, &at
 	}
 
 	ns := r.ns
 	r.mu.Unlock()
+
+	s.seekBetter(r)
 
 	if !changed {
 		return

@@ -162,9 +162,11 @@ func Start(p config.Paths, sess store.Session) (*Worker, error) {
 		rows:    defaultRows,
 		done:    make(chan struct{}),
 	}
+	set := w.keepLimit(nil)
+
 	go w.acceptLoop()
 	go w.ptyLoop()
-	go w.keep()
+	go w.keep(set)
 
 	return w, nil
 }

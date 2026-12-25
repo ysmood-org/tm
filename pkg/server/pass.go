@@ -150,6 +150,8 @@ func (s *Server) LetIn(id, peer string) (string, error) {
 	}
 
 	if r := s.remote(id); r != nil {
+		defer s.asking(r)()
+
 		c, err := r.await()
 		if err != nil {
 			return "", err
@@ -172,25 +174,24 @@ func (s *Server) LetIn(id, peer string) (string, error) {
 	s.mu.Lock()
 
 	sh := s.shares[id]
-	if sh == nil || sh.t == nil {
+	if sh == nil || sh.addr() == "" {
 		s.mu.Unlock()
 
 		return "", errors.New("the namespace isn't shared")
 	}
 
-	addr, known := sh.t.Addr(), slices.Contains(sh.sec.Clients, peer)
+	addr, known := sh.addr(), slices.Contains(sh.sec.Clients, peer)
 	if !known {
 		sh.sec.Clients = append(slices.Clone(sh.sec.Clients), peer)
 	}
 
-	sec := *sh.sec
 	s.mu.Unlock()
 
 	if known {
 		return addr, nil
 	}
 
-	if err := s.saveSecret(id, &sec); err != nil {
+	if err := s.saveShare(sh); err != nil {
 		return "", err
 	}
 
@@ -224,16 +225,9 @@ func (s *Server) shareUp(id string) error {
 		return err
 	}
 
-	select {
-	case <-sh.ready:
-	case <-time.After(shareTimeout):
-		return errors.New("timed out sharing the namespace")
-	}
+	_, err = s.awaitAddr(sh)
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	return sh.err
+	return err
 }
 
 // maxOffered bounds the keys kept for namespaces offered and not adopted
@@ -304,7 +298,7 @@ func (s *Server) Adopt(ns proto.Namespace) error {
 // passOps is the requests a machine passes on along a path (see passOn).
 var passOps = []string{
 	proto.OpMachine, proto.OpNamespacesLetIn, proto.OpNamespacesOffer, proto.OpNamespacesAdopt,
-	proto.OpServerUpgrade,
+	proto.OpServerUpgrade, proto.OpConfigList, proto.OpConfigSet,
 }
 
 // passOn passes request op on along its path, a.Via: to the machine of the
@@ -323,6 +317,8 @@ func (s *Server) passOn(op string, a proto.Args) (json.RawMessage, error) {
 	if r == nil {
 		return nil, errors.New("the namespace to go through isn't connected there")
 	}
+
+	defer s.asking(r)()
 
 	c, err := r.await()
 	if err != nil {

@@ -502,6 +502,12 @@ func (a askedAPI) UpgradeMachine(via []string) (proto.Upgraded, error) {
 	return a.fakeAPI.UpgradeMachine(via)
 }
 
+func (a askedAPI) Configure(via []string, name, value string) (proto.Configured, error) {
+	a.note("Configure", "") // it may fetch what the value names
+
+	return a.fakeAPI.Configure(via, name, value)
+}
+
 func (a askedAPI) PassNamespace(p proto.Pass) (bool, error) {
 	a.note("PassNamespace", "")
 

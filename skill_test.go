@@ -160,6 +160,8 @@ var (
 		"/stop-server":       {"server stop"},
 		"/self-upgrade":      {"upgrade"},
 		"/remote-upgrade":    {"upgrade"},
+		"/configure":         {"config list", "config set"},
+		"/remote-configure":  {"config list", "config set"},
 		// --help, which every command takes.
 		"/help": nil,
 	}

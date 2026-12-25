@@ -78,6 +78,53 @@ func TestAddressNamesTheRegion(t *testing.T) {
 	g.Lt(len(share.Addr()), 160)
 }
 
+// A whole address carries its relay, so a machine with another relay list, that
+// has nothing of this one, reaches it all the same.
+func TestWholeAddressNeedsNoRelayList(t *testing.T) {
+	g, ctx, opt := setup(t)
+	opt.WholeAddr = true
+
+	share, err := transport.Listen(ctx, transport.NewKeys(), opt)
+	g.E(err)
+	g.Cleanup(func() { _ = share.Close() })
+
+	ci, err := tailcat.ParseAddr(tailcat.Addr(share.Addr()))
+	g.E(err)
+	g.Len(ci.Region, 1)
+
+	addr, err := transport.CleanAddr(share.Addr())
+	g.E(err)
+
+	tun := transport.NewTunnel(addr, transport.Options{DERPMapURL: "http://127.0.0.1:1/none"})
+
+	g.Cleanup(func() { _ = tun.Close() })
+	g.False(tun.Used())
+
+	c, err := tun.Dial(ctx)
+	g.E(err)
+	g.True(tun.Used())
+	g.E(c.Close())
+}
+
+// A relay list is good when it can be fetched and names a relay.
+func TestCheckRelays(t *testing.T) {
+	g, ctx, opt := setup(t)
+
+	g.E(transport.CheckRelays(ctx, opt.DERPMapURL))
+	g.Err(transport.CheckRelays(ctx, "http://127.0.0.1:1/none"))
+
+	for _, list := range []string{
+		`{}`,
+		`{"Regions": {"1": null, "2": {"RegionID": 2, "Nodes": [null, {"Name": "s", "RegionID": 2, "STUNOnly": true}]}}}`,
+	} {
+		s := g.Serve()
+		s.Route("/", ".json", list)
+
+		err := transport.CheckRelays(ctx, s.URL())
+		g.Desc("%s", list).Eq(err.Error(), "the list names no relay")
+	}
+}
+
 // A tunnel to the address reaches the listener, and each stream says which
 // machine it is from.
 func TestTunnelReachesShare(t *testing.T) {

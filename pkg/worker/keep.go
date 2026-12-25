@@ -1,11 +1,13 @@
 package worker
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"time"
 
 	"github.com/ysmood-org/tm/pkg/proc"
+	"github.com/ysmood-org/tm/pkg/store"
 )
 
 // keepEvery is how often a worker saves what its session would need to be
@@ -19,7 +21,10 @@ var keepEvery = 2 * time.Second
 // (see config.Paths.ScreenFile). Each is written only when it changed, so an
 // idle session costs a few syscalls a tick. What happened since the last save
 // is lost with the worker.
-func (w *Worker) keep() {
+//
+// It goes by the settings that are about a session as often, set being the file
+// they were read from (see keepLimit).
+func (w *Worker) keep(set os.FileInfo) {
 	t := time.NewTicker(keepEvery)
 	defer t.Stop()
 
@@ -39,7 +44,32 @@ func (w *Worker) keep() {
 		}
 
 		w.keepScreen()
+
+		set = w.keepLimit(set)
 	}
+}
+
+// keepLimit has the session's history kept within the history-limit setting,
+// which the server writes to the home, whenever that may have changed: when the
+// settings file is another than was, the one read last. It returns the file as
+// it is now, nil for none. One that can't be read changes nothing.
+func (w *Worker) keepLimit(was os.FileInfo) os.FileInfo {
+	now, err := os.Stat(w.paths.SettingsFile())
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return was
+	}
+
+	same := now == nil && was == nil ||
+		now != nil && was != nil && os.SameFile(now, was) && now.ModTime().Equal(was.ModTime()) && now.Size() == was.Size()
+	if same {
+		return was
+	}
+
+	if set, err := store.New(w.paths).Settings(); err == nil {
+		w.sb.SetLimit(set.HistoryLimit())
+	}
+
+	return now
 }
 
 // keepScreen saves what the screen shows, if it changed since the last save.

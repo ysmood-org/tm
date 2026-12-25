@@ -27,11 +27,13 @@ const (
 )
 
 // shareSecret is what a shared namespace keeps in its secret file: the keys its
-// address comes from, and the machines it let in, by their public keys.
+// address comes from, those of its address on the relays set, if any (see
+// relay.go), and the machines it let in, by their public keys.
 type shareSecret struct {
 	transport.Keys
 
-	Clients []string `json:"clients,omitempty"`
+	Relay   *relayKeys `json:"relay,omitempty"`
+	Clients []string   `json:"clients,omitempty"`
 }
 
 // share is one shared namespace's tailcat listener, and the streams that came
@@ -42,22 +44,58 @@ type share struct {
 	ready chan struct{}
 	t     *transport.Share
 	err   error
+	// via is its listener on the relays set to be used first, nil when none are
+	// (see relay.go), and old those on relays that were, until they are closed.
+	// Guarded by Server.mu.
+	via *relayShare
+	old []*oldShare
 	// sec is what the share keeps on disk, and until when it lets the next
 	// machine in (zero: it doesn't). Both are guarded by Server.mu.
 	sec   *shareSecret
 	until time.Time
 
-	streams map[*proto.Conn]struct{}
+	// streams is the streams being served, each with the listener it came in
+	// by. Guarded by Server.mu, as is peers.
+	streams map[*proto.Conn]*transport.Share
 	// peers is the connections being served, each with the machine it is from
-	// (see peerLinks). Guarded by Server.mu.
+	// (see peerLinks).
 	peers map[net.Conn]sharePeer
 }
 
 // sharePeer is the machine a connection to a shared namespace is from, by its
-// public key, and when the connection was made.
+// public key, the listener it came in by, and when it was made.
 type sharePeer struct {
 	machine string
+	t       *transport.Share
 	since   time.Time
+}
+
+// listeners is every listener of the share that is up. The caller holds s.mu.
+func (sh *share) listeners() []*transport.Share {
+	all := []*transport.Share{sh.t}
+	if sh.via != nil {
+		all = append(all, sh.via.t)
+	}
+
+	for _, o := range sh.old {
+		all = append(all, o.t)
+	}
+
+	return slices.DeleteFunc(all, func(t *transport.Share) bool { return t == nil })
+}
+
+// addr is the address to give out: the one on the default relays, which every
+// tm can use, or, while those are out of reach, the one on the relays set. Empty
+// when neither listener is up. The caller holds s.mu.
+func (sh *share) addr() string {
+	switch {
+	case sh.t != nil:
+		return sh.t.Addr()
+	case sh.via != nil && sh.via.t != nil:
+		return sh.via.t.Addr()
+	}
+
+	return ""
 }
 
 // state is how the share is doing, for Namespace.State. The caller holds s.mu.
@@ -69,7 +107,7 @@ func (sh *share) state() string {
 	}
 
 	switch {
-	case sh.err != nil:
+	case sh.err != nil && sh.addr() == "":
 		return "error: " + sh.err.Error()
 	case time.Now().Before(sh.until):
 		return proto.StateLettingIn
@@ -107,16 +145,18 @@ func (s *Server) startShares() {
 	}
 }
 
-// startShare starts the listener for namespace id with sec's keys, in the
-// background, and records it. The caller holds s.mu.
+// startShare starts the listeners for namespace id with sec's keys, in the
+// background, and records them. The caller holds s.mu.
 func (s *Server) startShare(id string, sec *shareSecret) *share {
 	sh := &share{
 		ns: id, ready: make(chan struct{}), sec: sec,
-		streams: map[*proto.Conn]struct{}{}, peers: map[net.Conn]sharePeer{},
+		streams: map[*proto.Conn]*transport.Share{}, peers: map[net.Conn]sharePeer{},
 	}
 	s.shares[id] = sh
 
 	go s.listenShare(sh)
+
+	s.useRelay(sh, s.settings.Relay())
 
 	return sh
 }
@@ -158,17 +198,26 @@ func (s *Server) listenShare(sh *share) {
 // the region last saved for sh's keys, which a listener that picked another
 // saves.
 func (s *Server) tryListen(sh *share, region *tailcfg.DERPRegionID, first bool) (*transport.Share, bool) {
-	sec := sh.sec
+	keys := sh.sec.Keys // which nothing else changes
 
 	ctx, cancel := context.WithTimeout(context.Background(), shareTimeout)
-	t, err := transport.Listen(ctx, &sec.Keys, s.topt)
+	t, err := transport.Listen(ctx, &keys, s.topt)
 
 	cancel()
 
-	if err == nil && sec.Region != *region {
+	if err == nil && keys.Region != *region {
 		// The region picked is the address's from now on.
-		*region = sec.Region
-		err = s.saveSecret(sh.ns, sec)
+		s.mu.Lock()
+		sh.sec.Keys = keys
+		s.mu.Unlock()
+
+		if err = s.saveShare(sh); err == nil {
+			*region = keys.Region
+		} else {
+			// An address that would be another after a restart isn't given out.
+			_ = t.Close()
+			t = nil
+		}
 	}
 
 	s.mu.Lock()
@@ -225,25 +274,21 @@ func (s *Server) acceptShared(sh *share, t *transport.Share) {
 			return
 		}
 
-		go s.serveShared(sh, nc)
+		go s.serveShared(sh, t, nc)
 	}
 }
 
-// serveShared serves a stream that came in through sh, if the machine that
-// opened it is let in; otherwise it is refused, saying so.
-func (s *Server) serveShared(sh *share, nc net.Conn) {
-	machine, err := sh.t.Identify(nc)
+// serveShared serves a stream that came in through sh by its listener t, if the
+// machine that opened it is let in; otherwise it is refused, saying so.
+func (s *Server) serveShared(sh *share, t *transport.Share, nc net.Conn) {
+	machine, err := t.Identify(nc)
 	if err != nil {
 		_ = nc.Close()
 
 		return
 	}
 
-	if s.letIn(sh, machine) {
-		s.mu.Lock()
-		sh.peers[nc] = sharePeer{machine: machine, since: time.Now()}
-		s.mu.Unlock()
-
+	if s.letIn(sh, machine) && s.addPeer(sh, nc, sharePeer{machine: machine, t: t, since: time.Now()}) {
 		s.serveConn(nc, sh.ns)
 
 		s.mu.Lock()
@@ -259,8 +304,24 @@ func (s *Server) serveShared(sh *share, nc net.Conn) {
 	_ = proto.Refuse(c, proto.ByeNotLetIn)
 }
 
-// describe fills in what /status says of shared namespace row.ID: the relay
-// its address names, how many machines it let in, and how each of those
+// addPeer records connection nc to sh, from p, reporting false when sh is no
+// longer its namespace's share: rotated, it lets nobody in, though a listener of
+// it may be up for a moment yet.
+func (s *Server) addPeer(sh *share, nc net.Conn, p sharePeer) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.shares[sh.ns] != sh {
+		return false
+	}
+
+	sh.peers[nc] = p
+
+	return true
+}
+
+// describe fills in what /status says of shared namespace row.ID: the relays
+// it is reached through, how many machines it let in, and how each of those
 // connected is reached, the one connected longest first.
 func (s *Server) describe(row *proto.StatusNamespace) {
 	s.mu.Lock()
@@ -270,13 +331,13 @@ func (s *Server) describe(row *proto.StatusNamespace) {
 		row.LetIn = len(sh.sec.Clients)
 	}
 
-	if sh == nil || sh.t == nil {
+	if sh == nil || sh.addr() == "" {
 		s.mu.Unlock()
 
-		return // its listener isn't up
+		return // no listener of it is up
 	}
 
-	t := sh.t
+	row.Relay = sh.relays()
 
 	// A machine has several connections, and for a moment two tunnels, when it
 	// had to make a new one: it is reached as its last connection is.
@@ -292,21 +353,24 @@ func (s *Server) describe(row *proto.StatusNamespace) {
 			last[p.machine] = nc
 		}
 	}
+
+	by := make(map[net.Conn]*transport.Share, len(last))
+	for _, nc := range last {
+		by[nc] = sh.peers[nc].t
+	}
 	s.mu.Unlock()
 
 	machines := slices.SortedFunc(maps.Keys(last), func(a, b string) int {
 		return cmp.Or(since[a].Compare(since[b]), cmp.Compare(a, b))
 	})
 
-	conns := make([]net.Conn, 0, len(machines))
+	row.Peers = make([]proto.Link, 0, len(machines))
+
 	for _, m := range machines {
-		conns = append(conns, last[m])
-	}
-
-	row.Relay, row.Peers = t.Relay(), t.Links(conns)
-
-	for i, m := range machines {
-		row.Peers[i].Since = since[m]
+		nc := last[m]
+		l := by[nc].Links([]net.Conn{nc})[0]
+		l.Since = since[m]
+		row.Peers = append(row.Peers, l)
 	}
 }
 
@@ -343,10 +407,9 @@ func (s *Server) letIn(sh *share, peer string) bool {
 
 	sh.sec.Clients = append(slices.Clone(sh.sec.Clients), peer)
 	sh.until = time.Time{}
-	sec := *sh.sec
 	s.mu.Unlock()
 
-	if err := s.saveSecret(sh.ns, &sec); err != nil {
+	if err := s.saveShare(sh); err != nil {
 		log.Printf("namespace %s: save the machine let in: %v", sh.ns, err)
 	}
 
@@ -371,24 +434,58 @@ func (s *Server) openWindow(sh *share) {
 // waitShare waits for sh's listener and returns its address, opening the
 // window that lets the next machine in: the address was asked for to be shown.
 func (s *Server) waitShare(sh *share) (string, error) {
-	select {
-	case <-sh.ready:
-	case <-time.After(shareTimeout):
-		return "", errors.New("timed out sharing the namespace")
-	}
-
-	s.mu.Lock()
-	t, err := sh.t, sh.err
-	s.mu.Unlock()
-
+	addr, err := s.awaitAddr(sh)
 	if err != nil {
 		return "", err
 	}
 
 	s.openWindow(sh)
 
-	return t.Addr(), nil
+	return addr, nil
 }
+
+// awaitAddr waits for sh to have an address to give out, and returns it: for its
+// listener on the default relays, and, when that can't come up, for the one on
+// the relays set.
+func (s *Server) awaitAddr(sh *share) (string, error) {
+	timeout := time.After(shareTimeout)
+
+	select {
+	case <-sh.ready:
+	case <-timeout:
+		return "", errShareTimeout
+	}
+
+	s.mu.Lock()
+	addr, err, via := sh.addr(), sh.err, sh.via
+	s.mu.Unlock()
+
+	if addr != "" {
+		return addr, nil
+	}
+
+	if via == nil {
+		return "", err
+	}
+
+	select {
+	case <-via.tried:
+	case <-timeout:
+		return "", errShareTimeout
+	}
+
+	s.mu.Lock()
+	addr = sh.addr()
+	s.mu.Unlock()
+
+	if addr == "" {
+		return "", err
+	}
+
+	return addr, nil
+}
+
+var errShareTimeout = errors.New("timed out sharing the namespace")
 
 // Share shares local namespace id and returns its address, or just returns the
 // address of one already shared. Either way, the namespace lets in the next
@@ -409,7 +506,7 @@ func (s *Server) Share(id string) (string, error) {
 	s.mu.Lock()
 
 	sh := s.shares[id]
-	if sh != nil && sh.state() != proto.StateStarting && sh.err != nil {
+	if sh != nil && sh.state() != proto.StateStarting && len(sh.listeners()) == 0 {
 		delete(s.shares, id) // it failed to come up: try again
 
 		sh = nil
@@ -471,13 +568,21 @@ func (s *Server) Rotate(id string) (string, error) {
 	}
 
 	sec := &shareSecret{Keys: *transport.NewKeys()}
+
+	// Until the new share is recorded the old one is the namespace's, and could
+	// save its keys over the new ones.
+	s.secretMu.Lock()
+
 	if err := s.saveSecret(id, sec); err != nil {
+		s.secretMu.Unlock()
+
 		return "", err
 	}
 
 	s.mu.Lock()
 	sh := s.startShare(id, sec)
 	s.mu.Unlock()
+	s.secretMu.Unlock()
 
 	s.cutOff(old, proto.ByeRotated)
 
@@ -510,7 +615,11 @@ func (s *Server) unshare(id string) error {
 		s.cutOff(sh, proto.ByeUnshared)
 	}
 
-	if err := s.core.st.DeleteSecret(id); err != nil {
+	s.secretMu.Lock() // what the share was saving is written by then
+	err = s.core.st.DeleteSecret(id)
+	s.secretMu.Unlock()
+
+	if err != nil {
 		return err
 	}
 
@@ -527,7 +636,7 @@ func (s *Server) unshare(id string) error {
 }
 
 // cutOff stops sh taking streams, says Bye with reason on the ones it took,
-// and shuts its tailcat server down once they are told — in the background, so
+// and shuts its tailcat servers down once they are told — in the background, so
 // the caller doesn't wait on a slow peer.
 func (s *Server) cutOff(sh *share, reason string) {
 	s.mu.Lock()
@@ -536,22 +645,28 @@ func (s *Server) cutOff(sh *share, reason string) {
 	for c := range sh.streams {
 		conns = append(conns, c)
 	}
+
+	up := sh.listeners()
 	s.mu.Unlock()
 
+	for _, t := range up {
+		t.StopAccepting()
+	}
+
 	go func() {
-		<-sh.ready
+		<-sh.ready // it may be coming up on the default relays yet
 
 		s.mu.Lock()
-		t := sh.t
+		listeners := sh.listeners()
 		s.mu.Unlock()
 
-		if t != nil {
+		for _, t := range listeners {
 			t.StopAccepting()
 		}
 
 		s.byeAndDrain(conns, reason)
 
-		if t != nil {
+		for _, t := range listeners {
 			_ = t.Close()
 		}
 	}()
@@ -564,8 +679,8 @@ func (s *Server) stopShares() {
 	defer s.mu.Unlock()
 
 	for _, sh := range s.shares {
-		if sh.t != nil {
-			sh.t.StopAccepting()
+		for _, t := range sh.listeners() {
+			t.StopAccepting()
 		}
 	}
 }
@@ -578,15 +693,31 @@ func (s *Server) closeShares() {
 
 	listeners := make([]*transport.Share, 0, len(s.shares))
 	for _, sh := range s.shares {
-		if sh.t != nil {
-			listeners = append(listeners, sh.t)
-		}
+		listeners = append(listeners, sh.listeners()...)
 	}
 	s.mu.Unlock()
 
 	for _, t := range listeners {
 		_ = t.Close()
 	}
+}
+
+// saveShare writes what sh keeps on disk, as it is now, unless sh is no longer
+// its namespace's share: the file is another's then, or gone. One at a time, so
+// what is written last is what sh came to last.
+func (s *Server) saveShare(sh *share) error {
+	s.secretMu.Lock()
+	defer s.secretMu.Unlock()
+
+	s.mu.Lock()
+	current, sec := s.shares[sh.ns] == sh, *sh.sec
+	s.mu.Unlock()
+
+	if !current {
+		return nil
+	}
+
+	return s.saveSecret(sh.ns, &sec)
 }
 
 // loadSecret reads namespace id's secret file, or nil when it has none.
@@ -620,7 +751,7 @@ func (s *Server) shareAddr(addr string) bool {
 	defer s.mu.Unlock()
 
 	for _, sh := range s.shares {
-		if sh.t != nil && sh.t.Addr() == addr {
+		if slices.ContainsFunc(sh.listeners(), func(t *transport.Share) bool { return t.Addr() == addr }) {
 			return true
 		}
 	}

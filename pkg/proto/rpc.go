@@ -134,6 +134,12 @@ const (
 	// machine at the end of path Args.Via — this one, with no path. It is
 	// passed on like the requests of a pass (see OpNamespacesPass).
 	OpServerUpgrade = "server.upgrade"
+	// OpConfigList asks how a machine's tm is set (a []Setting), and OpConfigSet
+	// sets its setting Args.Name to Args.Value, "default" for its default (a
+	// Configured): the machine at the end of path Args.Via, as for
+	// OpServerUpgrade.
+	OpConfigList = "config.list"
+	OpConfigSet  = "config.set"
 	// OpServerAccess asks what the server's machine lets the server reach (an
 	// Access). Only for the machine's own clients.
 	OpServerAccess = "server.access"
@@ -167,6 +173,8 @@ type Args struct {
 	Forwards []Session `json:"forwards,omitempty"`
 	// Links is whose links an OpStatus measures.
 	Links Links `json:"links,omitempty"`
+	// Value is what an OpConfigSet sets the setting called Name to.
+	Value string `json:"value,omitempty"`
 }
 
 // Links says which connected namespaces' links a Status measures. That takes a

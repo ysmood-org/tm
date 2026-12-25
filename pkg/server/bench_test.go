@@ -14,6 +14,7 @@ import (
 	"github.com/ysmood-org/tm/pkg/client"
 	"github.com/ysmood-org/tm/pkg/proto"
 	"github.com/ysmood-org/tm/pkg/store"
+	"github.com/ysmood-org/tm/pkg/transport"
 )
 
 // request is something a menu asks its server.
@@ -144,7 +145,7 @@ func farPair(b *testing.B) (near *testServer, ns string) {
 	// Shared, but for the listener: what comes in is handed to it below.
 	sh := &share{
 		ns: work.ID, ready: make(chan struct{}), sec: &shareSecret{},
-		streams: map[*proto.Conn]struct{}{}, peers: map[net.Conn]sharePeer{},
+		streams: map[*proto.Conn]*transport.Share{}, peers: map[net.Conn]sharePeer{},
 	}
 	close(sh.ready)
 

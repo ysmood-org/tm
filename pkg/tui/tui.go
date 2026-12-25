@@ -161,6 +161,8 @@ const (
 	cmdStopServer
 	cmdUpgrade
 	cmdRemoteUpgrade
+	cmdConfig
+	cmdRemoteConfig
 	cmdHelp
 )
 
@@ -205,6 +207,8 @@ var palette = []paletteCmd{
 	{cmdStopServer, "/stop-server", "", "", "stop tm's server; sessions keep running"},
 	{cmdUpgrade, "/self-upgrade", "", "", "upgrade tm to its latest release"},
 	{cmdRemoteUpgrade, "/remote-upgrade", "", "", "upgrade tm on connected namespaces"},
+	{cmdConfig, "/configure", "", "", "change tm's settings"},
+	{cmdRemoteConfig, "/remote-configure", "", "", "change tm's settings on connected namespaces"},
 	{cmdHelp, "/help", "", "", "keys and commands"},
 }
 
@@ -288,7 +292,7 @@ const (
 	modeInput                // a free-text prompt
 	modeService              // what a /service action did
 	modeUpgrade              // what /self-upgrade did, or that it is running
-	modeProgress             // how far a /pass-namespaces or /remote-upgrade is, which is waited out
+	modeProgress             // how far what other machines were asked to do is, which is waited out
 )
 
 // pickPurpose says what the active picker selects, so Enter dispatches correctly.
@@ -313,6 +317,7 @@ const (
 	pickPassTo
 	pickPassNamespaces
 	pickService
+	pickSetting
 	pickNewSessionDir
 	pickCopyWay
 	pickCopySource
@@ -337,6 +342,7 @@ const (
 	inputForwardListen
 	inputForwardName
 	inputExportName
+	inputSetting
 )
 
 // Model is the Bubble Tea menu model.
@@ -421,10 +427,12 @@ type Model struct {
 	// counts them, so what one that was given up still answers is told apart.
 	pass    *passWalk
 	passGen int
-	// upgrades is the /remote-upgrade under way (see remoteupgrade.go), and
-	// upgradesGen numbers them likewise.
-	upgrades    *upgradeWalk
-	upgradesGen int
+	// fleet is the /remote-upgrade or /remote-configure under way (see fleet.go),
+	// and fleetGen numbers them likewise.
+	fleet    *fleetWalk
+	fleetGen int
+	// conf is the /configure or /remote-configure being put together (see config.go).
+	conf configPlan
 
 	// pendingName is that session's (or namespace's) label as the rename prompt
 	// opened, kept so the notice printed afterwards can name both sides of the
@@ -867,9 +875,9 @@ func (m *Model) offers(id cmdID) bool {
 	case cmdForwardPort:
 		// /forward-port is between this machine and another, likewise.
 		return len(m.copyTargets()) > 0
-	case cmdPassNamespaces, cmdRemoteUpgrade:
+	case cmdPassNamespaces, cmdRemoteUpgrade, cmdRemoteConfig:
 		// /pass-namespaces is between machines, likewise, and
-		// /remote-upgrade upgrades the others.
+		// /remote-upgrade and /remote-configure are for the others.
 		return len(m.remotes()) > 0
 	default:
 		return true
@@ -1144,7 +1152,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.onUpgradeDone(msg)
 	case connectDone, renameDone, inspected:
 		return m.onNamespaceDone(msg)
-	case passMachineMsg, passDoneMsg, upgradeMachineMsg, upgradeMachineDone:
+	case passMachineMsg, passDoneMsg, fleetMachineMsg, fleetDoneMsg:
 		return m.onMachineDone(msg)
 	case addressDone:
 		return m.onAddressDone(msg)
@@ -1178,18 +1186,18 @@ func (m Model) onNamespaceDone(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// onMachineDone takes what a machine that /pass-namespaces or /remote-upgrade
-// asked said, or did.
+// onMachineDone takes what a machine that /pass-namespaces, /remote-upgrade or
+// /remote-configure asked said, or did.
 func (m Model) onMachineDone(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case passMachineMsg:
 		return m.onPassMachine(msg)
 	case passDoneMsg:
 		return m.onPassDone(msg)
-	case upgradeMachineMsg:
-		return m.onUpgradeMachine(msg)
-	case upgradeMachineDone:
-		return m.onUpgradeMachineDone(msg)
+	case fleetMachineMsg:
+		return m.onFleetMachine(msg)
+	case fleetDoneMsg:
+		return m.onFleetDone(msg)
 	}
 
 	return m, nil
@@ -1665,6 +1673,10 @@ func (m Model) selectPicked(it pickerItem) (tea.Model, tea.Cmd) {
 		if a, ok := it.payload.(service.Action); ok {
 			return m.selectService(a)
 		}
+	case pickSetting:
+		if s, ok := it.payload.(proto.Setting); ok {
+			m.askSetting(s)
+		}
 	case pickNewSessionDir, pickCopyWay, pickCopySource, pickCopyDest, pickCopyOverwrite,
 		pickPassTo, pickPassNamespaces, pickForwardWay, pickForwardTarget,
 		pickExportFormat, pickExportDest, pickExportOverwrite, pickUseConnected:
@@ -1717,7 +1729,7 @@ func (m Model) selectSession(p sessPayload) (tea.Model, tea.Cmd) {
 	case pickInspectSession:
 		return m.inspectSession(p)
 	case pickMenu, pickUseNamespace, pickDropNamespace, pickRenameNamespace, pickInspectNamespace,
-		pickShare, pickService, pickPassTo, pickPassNamespaces, pickForwardWay, pickForwardTarget,
+		pickShare, pickService, pickSetting, pickPassTo, pickPassNamespaces, pickForwardWay, pickForwardTarget,
 		pickExportFormat, pickExportDest, pickExportOverwrite,
 		pickNewSessionDir, pickCopyWay, pickCopySource, pickCopyDest, pickCopyOverwrite, pickUseConnected:
 		// Not session choosers; selectPicked never routes them here.
@@ -1828,7 +1840,7 @@ func (m Model) selectMenu(p menuPayload) (tea.Model, tea.Cmd) {
 		m.showCopyWays()
 	case cmdForwardPort:
 		m.showForwardWays()
-	case cmdStatus, cmdService, cmdStopServer, cmdUpgrade, cmdRemoteUpgrade:
+	case cmdStatus, cmdService, cmdStopServer, cmdConfig, cmdRemoteConfig, cmdUpgrade, cmdRemoteUpgrade:
 		return m.selectServerCmd(p.cmdID)
 	case cmdHelp:
 		return m.page(m.viewHelp(), m.here())
@@ -1847,7 +1859,7 @@ func (m Model) page(text string, back List) (Model, tea.Cmd) {
 }
 
 // selectServerCmd carries out one of the commands about tm itself: its
-// status, its login service, its server and its version.
+// status, its login service, its server, its settings and its version.
 func (m Model) selectServerCmd(id cmdID) (tea.Model, tea.Cmd) {
 	switch id {
 	case cmdStatus:
@@ -1856,6 +1868,8 @@ func (m Model) selectServerCmd(id cmdID) (tea.Model, tea.Cmd) {
 		m.showService()
 	case cmdStopServer:
 		return m.stopServer()
+	case cmdConfig, cmdRemoteConfig:
+		m.showConfig(id == cmdRemoteConfig)
 	case cmdUpgrade:
 		return m.showUpgrade()
 	case cmdRemoteUpgrade:
@@ -2067,15 +2081,15 @@ func (m Model) back() (tea.Model, tea.Cmd) {
 }
 
 // progressBack gives up what is waited for on other machines (see back),
-// while that is still finding out what there is: what a /remote-upgrade's
-// machines are, or what those in reach of a /pass-namespaces have connected.
-// Once the upgrades or the passes are under way they are waited out: what was
-// asked of other machines can't be taken back.
+// while that is still finding out what there is: which machines there are to
+// upgrade or to configure, or what those in reach of a /pass-namespaces have
+// connected. Once they are asked to do it they are waited out: what was asked of
+// other machines can't be taken back.
 func (m *Model) progressBack() {
 	// The one shown (see viewProgress).
-	if w := m.upgrades; w != nil {
+	if w := m.fleet; w != nil {
 		if w.jobs == nil {
-			m.upgrades = nil
+			m.fleet = nil
 			m.showMenu()
 		}
 
@@ -2125,7 +2139,7 @@ func (m *Model) pickBack() {
 		m.useConnected(false) // esc stays, as the default does
 	case pickMenu, pickRenameSession, pickKillSession, pickClearHistory, pickHistory, pickExportHistory,
 		pickInspectSession, pickUseNamespace, pickDropNamespace, pickRenameNamespace, pickInspectNamespace, pickShare,
-		pickService, pickNewSessionDir,
+		pickService, pickSetting, pickNewSessionDir,
 		pickCopyWay, pickForwardWay:
 		m.showMenu()
 	}
@@ -2149,6 +2163,8 @@ func (m *Model) inputBack() {
 		m.showNamespaces(pickRenameNamespace)
 	case inputExportName:
 		m.showExportDest()
+	case inputSetting:
+		m.showConfig(m.conf.remote)
 	case inputConnect:
 		m.showMenu()
 	case inputNameConnected:
@@ -2200,6 +2216,8 @@ func (m Model) submitInput(val string) (tea.Model, tea.Cmd) {
 		return m.connect(val)
 	case inputForwardListen, inputForwardName:
 		return m.submitForward(val)
+	case inputSetting:
+		return m.submitSetting(val)
 	case inputExportName:
 		return m.submitExportName(val)
 	}
@@ -2485,6 +2503,8 @@ func (m Model) View() tea.View {
 			content = m.viewForward()
 		case inputExportName:
 			content = m.viewExportName()
+		case inputSetting:
+			content = m.viewSetting()
 		case inputNameConnected:
 			content = m.viewNameConnected()
 		case inputRenameSession, inputRenameNamespace, inputConnect:
@@ -2703,6 +2723,9 @@ func helpCommands(switchHint string) [][2]string {
 		{"/stop-server", "stop tm's server and leave; sessions keep running, and tm starts it again"},
 		{"/self-upgrade", "install tm's latest release, restart the server from it, and reopen tm"},
 		{"/remote-upgrade", "have the machine of every connected namespace do the same to its tm " +
+			"(shown once one is connected)"},
+		{"/configure", "change how tm works on this machine: " + settingNames()},
+		{"/remote-configure", "change a setting on the machine of every connected namespace " +
 			"(shown once one is connected)"},
 		{"/help", "show this help"},
 	}

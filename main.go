@@ -3,8 +3,8 @@
 // arguments opens the interactive menu, starting tm's server in the background
 // when it isn't running. What a person does in the menu, a script or an agent
 // does with the commands that take arguments (see commands.go): `tm session`,
-// `tm namespace`, `tm copy`, `tm port`, `tm status`, `tm upgrade`, and `tm
-// skill` for the instructions that teach an agent to use them. `tm server run`
+// `tm namespace`, `tm copy`, `tm port`, `tm status`, `tm upgrade`, `tm config`,
+// and `tm skill` for the instructions that teach an agent to use them. `tm server run`
 // runs the server in the foreground, `tm server stop` stops it and `tm server
 // restart` restarts it; `tm service install` has it start at login; `tm
 // version` prints its version. The hidden
@@ -91,6 +91,7 @@ func root() *cli.Command {
 			portCommands(),
 			statusCommand(),
 			upgradeCommand(),
+			configCommands(),
 			skillCommand(skill),
 			serverCommand(),
 			serviceCommand(),

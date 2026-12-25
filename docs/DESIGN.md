@@ -133,6 +133,7 @@ directory per session:
 ~/.tm/server.lock                          # held by the running server
 ~/.tm/server.log                           # the server's own diagnostics
 ~/.tm/server.plist                         # macOS: the launchd job the server is started with
+~/.tm/config.json                          # the settings changed from their defaults
 ~/.tm/last-namespace                       # the namespace tm opens in, the one last switched to
 ~/.tm/recent                               # the menu rows used last, newest first
 ~/.tm/namespaces/<namespace_id>/meta.json  # the namespace's name
@@ -376,8 +377,8 @@ line it is. Hyperlinks (OSC 8) are kept with their text.
   selected whole, so Enter takes it and typing replaces it. The file is readable by its owner alone,
   since it holds whatever the session printed. It is written beside where it goes and moved there
   once whole: an export that fails, or is stopped with Ctrl-C, leaves nothing.
-- A log is capped at 500 MiB, so a session that prints forever can't fill the disk: past that, its
-  oldest lines are dropped, keeping the newest 250 MiB.
+- A log is capped at 500 MiB, or what the `history-limit` [setting](#settings) says, so a session that
+  prints forever can't fill the disk: past that, its oldest lines are dropped, keeping the newest half.
 - `/clear-history` truncates the log, blanks tm's copy of the screen and deletes its saved copy, so
   nothing of the session's past is left on disk or in memory — for when a secret was echoed to the
   terminal. The session keeps running. Re-attaching before it has printed anything new shows a dim
@@ -420,7 +421,8 @@ machine's picker, among those sessions were started in lately.
 
 Connections go over [tailcat](https://github.com/tailscale/tailcat). They start through Tailscale's
 public relays, which see when you connect but not what you send, and go direct when the network
-allows. Set `TM_DERP_MAP_URL` to use a relay list of your own instead.
+allows. The `relay` [setting](#settings) has them start through [relays of your own](#relays-of-your-own)
+first.
 
 What crosses between machines is compressed with zstd, which a terminal's repetitive output takes
 to a half or a quarter of its size, so a slow link falls behind less. Nothing is held back to
@@ -477,6 +479,32 @@ breaks a copy picked up are ignored).
 - If the relay can't be reached when the server starts — at boot, before the network is up — the
   namespace shows the error and tm keeps trying, so it comes back once the network does.
 
+### Relays of your own
+
+A connection's relay is picked by the machine that shares the namespace, so that is where to set
+one: `relay` takes the URL of a relay list, a [DERP map](https://tailscale.com/kb/1118/custom-derp-servers)
+as JSON. The machines that connect need nothing set, and `/remote-configure` sets it from any of them.
+The default relays stay the fallback, whatever the setting names:
+
+- The sharing machine keeps the listener it always had on the default relays, at the address it
+  always had, and adds one on the nearest of the relays set, with an address of its own that carries
+  the relay's details. `/share-namespace` goes on showing the first, which every `tm` can use; it
+  shows the second only while the default relays can't be reached.
+- The machines let in are told the second address each time they ask how the namespace is, and keep
+  it beside the first. They connect by it first, and by the first when it doesn't answer within 5
+  seconds; then they leave the relays set alone for 10 minutes, unless the default ones fail too.
+- A machine that is connected moves to the relays set once a connection through them is up, and only
+  while no terminal, copy or forwarded port of its own goes through the other: those stay where
+  they are until they are over.
+- So a list with a mistake in it, relays that are down, or ones only some machines can reach cut
+  nobody off, nor does the setting cut off a machine that is off when it is changed, or whose `tm`
+  is from before it. A list that can't be fetched, or that names no relay, is refused.
+- With other relays set, or none, the listener on those before is closed 10 seconds after the new
+  one is up. What still goes through it then reconnects; a copy under way through it fails.
+
+`TM_DERP_MAP_URL` replaces the default relays themselves, for one server: an address names one of
+those by its number on the list, so every machine that connects needs the same list in its own.
+
 ### The connecting side
 
 A connected namespace is listed with an `@` and the hostname of the machine it lives on beside its
@@ -498,7 +526,8 @@ sessions`. These are underlined, as are the words `current`, for the one the men
 - The server keeps one connection to such a namespace for every `tm` you open, so the menu shows
   its sessions at once and updates as they change. It keeps it only while it is needed: while a
   menu shows the namespace — each menu tells the server which it shows — or a terminal is attached
-  to a session of it, and for five minutes after. Then the connection is let go, tunnel and all,
+  to a session of it, and for five minutes after, or as long as the `idle-timeout`
+  [setting](#settings) says. Then the connection is let go, tunnel and all,
   and comes back, in about a second, when the namespace is picked or used again. What waits on it
   meanwhile waits for it, up to 15 seconds, rather than failing as connecting: a rename, and what
   the pickers of `/forward-port`, `/copy` and `/new-session` ask of that machine. So a hundred
@@ -714,9 +743,10 @@ machine is connected first, while the list it was picked from stays open; `esc` 
 it says is about the connection:
 
 - For a namespace of another machine, since when it is connected and by which path, the round trip
-  over that path, the relay region its address names, and how much tm sent and received, compressed.
+  over that path, the relay region it goes through, and how much tm sent and received, compressed.
   Or why it can't be reached.
-- For one of this machine, whether it is shared, its relay region, how many machines it let in, and
+- For one of this machine, whether it is shared, its relay region — with
+  [relays set](#relays-of-your-own), theirs and the fallback's —, how many machines it let in, and
   a table of those connected now: how each is reached, for how long it has been connected, and what
   went through its tunnel. A machine doesn't say what it is called, so it goes by its address. None
   of this is told to a machine that came in through the namespace.
@@ -760,11 +790,40 @@ A `tm` built from a checkout isn't a release, so it is left alone. Where you can
 directory `tm` is in, install the new version the way you installed it, then run
 `tm server restart`.
 
+## Settings
+
+`/configure` lists tm's settings, each with what it is set to, and changes the one picked.
+`/remote-configure` changes one on the machine of every connected namespace, as `/remote-upgrade`
+upgrades them: each machine once, all at the same time, and a line in the scrollback for each that
+says how it went. It is listed once a namespace of another machine is connected, and leaves this
+machine's settings to `/configure`.
+
+| Setting         | Default          | What it does                                                        |
+| --------------- | ---------------- | ------------------------------------------------------------------- |
+| `history-limit` | `500MiB`         | how large a session's [history](#history) may grow                  |
+| `idle-timeout`  | `5m`             | how long an unused [connection](#the-connecting-side) is kept       |
+| `relay`         | tailcat's relays | [relays of your own](#relays-of-your-own) to share namespaces through |
+
+- A setting holds as soon as it is set: no server restarts, and the sessions that run go by it too,
+  but for those an older `tm` started. A lower `history-limit` drops nothing until a session next adds
+  to a history that is over it.
+- The value `default` sets it back.
+- The machine the setting is for checks the value, so one that is wrong, or can't work there,
+  changes nothing there, and its line says why. A `tm` from before settings, or one that hasn't the
+  setting, says that.
+- What is set is kept in `~/.tm/config.json`, only what isn't the default. It can be edited by hand;
+  the server reads it when it starts. A value it can't make sense of counts as the default, and one
+  of a newer `tm` is kept.
+- As with an upgrade, setting another machine's settings gives a machine nothing it couldn't take:
+  one let into a namespace has shells there, and could run `tm config set` in one.
+- A new setting is an entry in `settings.All` (`pkg/settings`), and a line where tm goes by it. The
+  menu, the commands and the requests between machines know only names and values.
+
 ## The command line
 
 The menu is for a person. A script, or an agent such as Claude, does the same things with
-commands: `tm session ...`, `tm namespace ...`, `tm copy`, `tm port ...`, `tm status` and
-`tm upgrade`. Each connects to the server, does one thing and leaves; none keeps anything between
+commands: `tm session ...`, `tm namespace ...`, `tm copy`, `tm port ...`, `tm status`,
+`tm upgrade` and `tm config ...`. Each connects to the server, does one thing and leaves; none keeps anything between
 runs. Every command of the menu has one, but the two that are about the terminal the menu is in,
 `/detach-session` and `/exit`, and a test (`TestMenuCommandsHaveTwins`) fails when one is added to
 the menu without.
@@ -788,6 +847,8 @@ the menu without.
 | `/forward-port`                        | `tm port list`, `forward`                            |
 | `/status`                              | `tm status`                                          |
 | `/self-upgrade`, `/remote-upgrade`     | `tm upgrade`, `tm upgrade --remote`                  |
+| `/configure`                           | `tm config list`, `set`                              |
+| `/remote-configure`                    | `tm config list --remote`, `set --remote`            |
 | `/service`, `/stop-server`, `/help`    | `tm service`, `tm server stop`, `--help`             |
 
 - A session is named by its id, the start of its id (4 characters or more), its name, or, where
@@ -916,7 +977,7 @@ only a file `tm` wrote, which a line in it says, and adds none.
 | `TM_HOME`          | where tm keeps its state (default `~/.tm`); one server per home      |
 | `TM_RUNTIME`       | where the sockets go (default `/tmp/tm-<uid>`)                       |
 | `TM_NAMESPACE`     | the namespace tm opens in, instead of the last one switched to       |
-| `TM_DERP_MAP_URL`  | a relay list of your own, instead of Tailscale's public relays       |
+| `TM_DERP_MAP_URL`  | a relay list in place of Tailscale's public relays, on every machine; the `relay` [setting](#settings) needs only one |
 | `TM_DIRECT_SERVER` | start the server as tm's own process, not through launchd or systemd |
 | `TM_DISK_ACCESS`   | `yes`, `no` or a file holding one: the server's Full Disk Access (tests) |
 | `TM_INSTALL_DIR`   | `install.sh`: where to put `tm`                                      |

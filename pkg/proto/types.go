@@ -85,6 +85,11 @@ type Namespace struct {
 	// Remote is set when the namespace lives on another machine's server.
 	Remote *Remote `json:"remote,omitempty"`
 
+	// Reach is where a shared namespace is reached, as its server says it to a
+	// machine let into it, and to no other. It is never stored: the machine
+	// keeps it as its Remote.
+	Reach *Reach `json:"reach,omitempty"`
+
 	// State is how a shared or remote namespace is doing right now, as the
 	// server reports it; empty when there is nothing to say. It is never stored.
 	State string `json:"state,omitempty"`
@@ -144,6 +149,25 @@ type Upgraded struct {
 	To   string `json:"to"`
 }
 
+// Setting is one of a machine's settings, as it is set there (see package
+// settings).
+type Setting struct {
+	Name string `json:"name"`
+	// Value is what it is set to, empty when it has its default, which Default
+	// says.
+	Value   string `json:"value"`
+	Default string `json:"default"`
+	Usage   string `json:"usage"`
+}
+
+// Configured is what a machine answers when it was asked to set a setting: what
+// that was and is now, empty for its default. They are the same when there was
+// nothing to change.
+type Configured struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
 // Offer is what a machine answers about a namespace another would have it
 // connect (see OpNamespacesOffer).
 type Offer struct {
@@ -162,8 +186,20 @@ type Remote struct {
 	// reach the namespace and be let in, so it is a secret: it is stored 0600
 	// and never logged.
 	Addr string `json:"addr"`
+	// RelayAddr is the namespace's address on the relays its machine is set to
+	// use first (its relay setting), empty when it has none: it is tried before
+	// Addr, which stays the fallback. The namespace's server says it once the
+	// namespace is connected (see Reach), and it is as secret as Addr.
+	RelayAddr string `json:"relayAddr,omitempty"`
 	// Host is the remote server's hostname, from its hello reply.
 	Host string `json:"host"`
+}
+
+// Reach is the addresses of a shared namespace: on the default relays, and, when
+// its machine is set to use others first, on those (see Remote).
+type Reach struct {
+	Addr      string `json:"addr,omitempty"`
+	RelayAddr string `json:"relayAddr,omitempty"`
 }
 
 // IsRemote reports whether the namespace lives on another server.
@@ -254,8 +290,9 @@ type StatusNamespace struct {
 	State string `json:"state,omitempty"`
 	// Host is a remote namespace's machine.
 	Host string `json:"host,omitempty"`
-	// Relay is the relay region the namespace's address names, as in "Tokyo
-	// (tok)": machines meet there, and go direct from there when they can.
+	// Relay is the relay region the namespace is reached through, as in "Tokyo
+	// (tok)": machines meet there, and go direct from there when they can. For
+	// a shared namespace whose machine has relays of its own set, it says both.
 	Relay string `json:"relay,omitempty"`
 	// LetIn is how many machines a shared namespace has let in, and Peers how
 	// each of those connected now is reached.

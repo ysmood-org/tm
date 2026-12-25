@@ -257,7 +257,7 @@ func TestDroppedRemoteStaysDropped(t *testing.T) {
 	_, err := r.dialWith(srv.topt)
 	ts.Is(err, errRemoteDropped)
 
-	srv.syncRemote(r, "renamed", "elsewhere")
+	srv.syncRemote(r, "renamed", "elsewhere", nil)
 
 	_, err = srv.core.st.GetNamespace(ns.ID)
 	ts.Err(err)

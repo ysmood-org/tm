@@ -122,97 +122,27 @@ func UpgradeCommand() error {
 // RemoteUpgrade is `tm upgrade --remote`: it has the machine of each
 // namespace connected from another one — or of each that nsVals names —
 // install tm's latest release and restart its server from it, as
-// /remote-upgrade does: each machine once, however many of its namespaces
-// are connected, all at the same time. How it went is said for each.
+// /remote-upgrade does (see onMachines). How it went is said for each.
 func RemoteUpgrade(nsVals []string) error {
 	return command(func(c *client.Client) error {
-		list, err := c.Namespaces()
+		machines, err := connectedMachines(c, nsVals, "plain tm upgrade upgrades this one")
 		if err != nil {
 			return err
 		}
 
-		remotes, err := remoteNamespaces(c, list, nsVals)
-		if err != nil {
-			return err
-		}
+		return onMachines(machines, "not upgraded", func(via []string) (string, error) {
+			up, err := c.UpgradeMachine(via)
 
-		asks := make([]client.MachineAsk, len(remotes))
-		each(len(remotes), func(i int) {
-			asks[i].NS = remotes[i]
-			asks[i].Machine, asks[i].Err = c.Machine([]string{remotes[i].ID})
-		})
-
-		names := client.DisplayNames(list)
-		label := func(id string) string { return names[id] }
-		failed := 0
-
-		for _, ask := range asks {
-			if ask.Err != nil {
-				failed++
-
-				_, _ = fmt.Fprintf(stdout, "%s: not upgraded: %v\n", ask.Label(label(ask.NS.ID)), ask.Err)
-			}
-		}
-
-		machines := client.Machines(asks, label)
-		ups, errs := make([]proto.Upgraded, len(machines)), make([]error, len(machines))
-
-		each(len(machines), func(i int) { ups[i], errs[i] = c.UpgradeMachine(machines[i].Via) })
-
-		for i, mc := range machines {
 			switch {
-			case errs[i] != nil:
-				failed++
-
-				_, _ = fmt.Fprintf(stdout, "%s: not upgraded: %v\n", mc.Label, errs[i])
-			case ups[i].To == ups[i].From:
-				_, _ = fmt.Fprintf(stdout, "%s: tm %s is the latest release\n", mc.Label, ups[i].From)
-			default:
-				_, _ = fmt.Fprintf(stdout, "%s: upgraded tm from %s to %s\n", mc.Label, ups[i].From, ups[i].To)
+			case err != nil:
+				return "", err
+			case up.To == up.From:
+				return "tm " + up.From + " is the latest release", nil
 			}
-		}
 
-		if failed > 0 {
-			return fmt.Errorf("%d not upgraded", failed)
-		}
-
-		return nil
+			return "upgraded tm from " + up.From + " to " + up.To, nil
+		})
 	})
-}
-
-// remoteNamespaces is the namespaces connected from other machines among
-// list: those nsVals names, or every one when it names none.
-func remoteNamespaces(c *client.Client, list []proto.Namespace, nsVals []string) ([]proto.Namespace, error) {
-	var out []proto.Namespace
-
-	for _, val := range nsVals {
-		ns, err := namespaceNamed(c, val)
-		if err != nil {
-			return nil, err
-		}
-
-		if !ns.IsRemote() {
-			return nil, usagef("namespace %s is this machine's: plain tm upgrade upgrades this one", ns.Name)
-		}
-
-		out = append(out, ns)
-	}
-
-	if len(nsVals) > 0 {
-		return out, nil
-	}
-
-	for _, ns := range list {
-		if ns.IsRemote() {
-			out = append(out, ns)
-		}
-	}
-
-	if len(out) == 0 {
-		return nil, errors.New("no namespace of another machine is connected")
-	}
-
-	return out, nil
 }
 
 // each runs do for 0 to n-1, all at the same time, and waits for them.

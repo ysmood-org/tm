@@ -185,7 +185,7 @@ func TestUpgradeCommandDevBuild(t *testing.T) {
 		args []string
 		says string
 	}{
-		{[]string{upgrade, rack}, "namespaces are named with --remote"},
+		{[]string{upgrade, rack}, namedRemote},
 		{[]string{upgrade, remote, desk}, "is this machine's: plain tm upgrade upgrades this one"},
 		{[]string{upgrade, remote, "nothing"}, `no namespace "nothing"`},
 	} {

@@ -63,6 +63,8 @@ func (s *Server) forward(op string, a proto.Args) (res any, ok bool, err error) 
 		return append(list, s.forwards(r.id)...), true, nil
 	}
 
+	defer s.asking(r)()
+
 	c, err := r.clientFor(op)
 	if err != nil {
 		return nil, true, err
@@ -72,7 +74,7 @@ func (s *Server) forward(op string, a proto.Args) (res any, ok bool, err error) 
 	case proto.OpNamespacesRename:
 		_, err = timed(func() (any, error) { return nil, c.RenameNamespace(a.ID, a.Name) })
 		if err == nil {
-			s.syncRemote(r, a.Name, "")
+			s.syncRemote(r, a.Name, "", nil)
 		}
 	case proto.OpSessionsGet:
 		res, err = timed(func() (proto.Session, error) { return c.Session(a.NS, a.ID) })
@@ -166,6 +168,8 @@ func (s *Server) forwardsPort(op string, a proto.Args) bool {
 //
 // It returns the stream and what the remote server's OK carried.
 func (s *Server) openRemote(r *remote, kind string, t proto.MsgType, payload []byte) (*proto.Conn, []byte, error) {
+	defer s.asking(r)()
+
 	if nc := r.takeSpare(); nc != nil {
 		s.spare(r)
 

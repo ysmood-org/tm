@@ -13,6 +13,7 @@ import (
 	"github.com/ysmood-org/tm/pkg/config"
 	"github.com/ysmood-org/tm/pkg/proto"
 	"github.com/ysmood-org/tm/pkg/server"
+	"github.com/ysmood-org/tm/pkg/settings"
 	"github.com/ysmood-org/tm/pkg/store"
 	"github.com/ysmood/got"
 )
@@ -60,6 +61,10 @@ type fakeAPI struct {
 	// upgrade, when set, stands in for /remote-upgrade's request to a
 	// machine to upgrade its tm.
 	upgrade func(via []string) (proto.Upgraded, error)
+	// config and configure, when set, stand in for how this machine is set and
+	// for setting a machine's setting.
+	config    func() ([]proto.Setting, error)
+	configure func(via []string, name, value string) (proto.Configured, error)
 	// rename, when set, stands in for renaming a namespace.
 	rename func(id, name string) error
 	// status, when set, stands in for what the server says of a namespace.
@@ -190,6 +195,27 @@ func (f fakeAPI) UpgradeMachine(via []string) (proto.Upgraded, error) {
 	}
 
 	return proto.Upgraded{}, nil
+}
+
+func (f fakeAPI) Config([]string) ([]proto.Setting, error) {
+	if f.config != nil {
+		return f.config()
+	}
+
+	out := make([]proto.Setting, 0, len(settings.All))
+	for _, s := range settings.All {
+		out = append(out, proto.Setting{Name: s.Name, Default: s.Default, Usage: s.Usage})
+	}
+
+	return out, nil
+}
+
+func (f fakeAPI) Configure(via []string, name, value string) (proto.Configured, error) {
+	if f.configure != nil {
+		return f.configure(via, name, value)
+	}
+
+	return proto.Configured{To: value}, nil
 }
 
 func (f fakeAPI) PassNamespace(p proto.Pass) (bool, error) {

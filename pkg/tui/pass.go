@@ -441,12 +441,12 @@ func progressBar(done, total, width int) string {
 }
 
 // viewProgress shows how far what is waited for on other machines is: a
-// /remote-upgrade (see viewUpgrades), or a /pass-namespaces — with looking
-// at what the machines in reach have connected, or with passing the
-// namespaces selected.
+// /remote-upgrade or /remote-configure (see viewFleet), or a /pass-namespaces —
+// with looking at what the machines in reach have connected, or with passing
+// the namespaces selected.
 func (m Model) viewProgress() string {
-	if m.upgrades != nil {
-		return m.viewUpgrades()
+	if m.fleet != nil {
+		return m.viewFleet()
 	}
 
 	w := m.pass
