@@ -22,7 +22,7 @@ func TestHelp(t *testing.T) {
 
 	out := e.tmRun("--help")
 	for _, sub := range []string{
-		"session", "namespace", "copy", "port", "status", "upgrade", "skill", cliServer, "service", "version",
+		"session", "namespace", "copy", "port", cliStatus, "upgrade", "skill", cliServer, "service", "version",
 	} {
 		e.Has(out, "\n   "+sub+" ")
 	}

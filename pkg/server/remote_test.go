@@ -707,6 +707,63 @@ func TestStatusLinks(t *testing.T) {
 	b.Len(measured(proto.LinksNone), 0)
 }
 
+// /status says how each machine was reached when that was last measured, and
+// neither pings one nor connects one for it, not even that of the namespace it
+// is asked about: one that was let go since keeps what is known of it, and one
+// that can't be reached has none.
+func TestStatusRecalls(t *testing.T) {
+	a := setupShare(t)
+	b := a.second(t)
+	hub := a.shares("hub", b)
+
+	far := func() proto.StatusNamespace {
+		st, err := b.c.Status(hub.ID, proto.LinksAll)
+		b.E(err)
+		b.Len(st.Remotes, 1)
+
+		return st.Remotes[0]
+	}
+
+	b.eventually("it is measured once it is connected", func() bool { return far().RTT > 0 })
+
+	r := b.srv.following(hub.ID)
+	known := proto.Link{Path: proto.PathRelayed, Via: "Tokyo (tok)", RTT: 42 * time.Second}
+
+	set := func(state string) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+
+		r.link, r.relay, r.state = known, known.Via, state
+	}
+
+	set("")
+	b.Eq(far().Link, known) // not measured anew
+	b.Eq(far().Relay, known.Via)
+
+	set(proto.StateIdle)
+	b.Eq(far().Link, known)
+
+	set(proto.StateOffline + ": its server stopped")
+	b.Eq(far().Link, proto.Link{})
+	b.Eq(far().Relay, "")
+
+	// Started anew, with nothing using the namespace, it stays let go.
+	b.restart()
+
+	for range 3 {
+		b.Eq(far().State, proto.StateIdle)
+		time.Sleep(100 * time.Millisecond)
+	}
+
+	b.Nil(b.srv.following(hub.ID))
+
+	// A ping connects it, and what that measured is what is said from then on.
+	l, err := b.c.Ping(hub.ID)
+	b.E(err)
+	b.Gt(far().RTT, time.Duration(0))
+	b.Eq(far().Path, l.Path)
+}
+
 // A server that is stopping takes connections still, only to say that it is: it
 // is tried again after a while, and a longer one each time, not over and over,
 // which would leave it no time to stop.

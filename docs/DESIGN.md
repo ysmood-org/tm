@@ -448,8 +448,11 @@ A slow link is otherwise made up for where it shows:
   over there can't be taken back, so it is waited out, and takes no key but `Ctrl-C`, which leaves
   tm.
 - What asks about one namespace or session asks only the machine it is on, and all it has to ask at
-  once. `/status` alone measures the round trip to every connected machine, and takes as long as the
-  slowest; a ping that gets no answer is sent again in under half a second, for three seconds.
+  once. `/status` pings none of the machines it lists, and connects none: the server measures the
+  round trip to each connected one as it connects and every 15 seconds after, and `/status` says what
+  that last came to. Only the machine of the namespace it is asked about, when that is connected, is
+  asked for its sessions; when it isn't, they are said not to be known. A ping that gets no answer is
+  sent again in under half a second, for three seconds.
 - The relay list, which takes most of a second to fetch from far away, is fetched at the first
   connection and then renewed behind the ones after, which use the list there is: only a connection
   that failed has the next one wait for a new list.
@@ -734,11 +737,12 @@ many namespaces there are, how much disk tm's home takes, where it keeps its fil
 the server's process id and uptime. A table lists the namespaces you share, and another the ones you
 connected, with the machine each is on, how it is doing, its round-trip time and whether the connection
 is direct, and at which address the other machine answers, or relayed, and through which of the relay's
-regions, by its name and code: `relayed via Tokyo (tok)`. That address is the one this
-machine sees: on the same network the other machine's own, across the internet usually its
-router's. Below that, each session in the current namespace (every session of this machine, in `*`)
-with its worker's process id, uptime and disk use — mostly its history log, so this is where to look
-before reaching for `/clear-history`.
+regions, by its name and code: `relayed via Tokyo (tok)`. Those are as last measured, by the server or
+by `/ping`, and stay for a namespace that was let go since. That address is the one this machine sees:
+on the same network the other machine's own, across the internet usually its router's. Below that, each
+session in the current namespace (every session of this machine, in `*`) with its worker's process id,
+uptime and disk use — mostly its history log, so this is where to look before reaching for
+`/clear-history`.
 
 `/ping` says whether the machine of a namespace answers now, with the round trip to it and how it is
 reached, or why it isn't: of the one picked, or, with `*`, which is on top, of every one of another

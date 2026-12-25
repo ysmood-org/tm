@@ -1,7 +1,6 @@
 package server
 
 import (
-	"context"
 	"os"
 	"sync"
 	"time"
@@ -19,8 +18,9 @@ const statusTimeout = 3 * time.Second
 // from another machine sees only its namespace, and nothing of this machine's
 // paths.
 //
-// Other machines are asked all at once: the one that has ns for its rows, and
-// each measured for its link.
+// The one other machine that is asked anything is that of ns, when it is
+// connected: for its rows, and for its link when that is to be measured. The
+// links of all of them are what was last measured (see remote.measure).
 func (s *Server) status(ns string, links proto.Links, scope string) (proto.Status, error) {
 	st, err := s.core.Status(ns, links)
 	if err != nil {
@@ -70,7 +70,7 @@ func (s *Server) status(ns string, links proto.Links, scope string) (proto.Statu
 
 	for i := range remotes {
 		if links == proto.LinksAll || links == proto.LinksOwn && remotes[i].ID == ns {
-			wg.Go(func() { s.measure(&remotes[i]) })
+			wg.Go(func() { s.tellLink(&remotes[i], links) })
 		}
 	}
 
@@ -83,10 +83,26 @@ func (s *Server) status(ns string, links proto.Links, scope string) (proto.Statu
 	return st, nil
 }
 
+// tellLink fills in how a remote namespace's machine is reached: measured now,
+// when it is the one asked about, and as last measured among all of them.
+func (s *Server) tellLink(row *proto.StatusNamespace, links proto.Links) {
+	if links == proto.LinksAll {
+		s.recall(row)
+
+		return
+	}
+
+	if r := s.following(row.ID); r != nil {
+		// What it couldn't measure in time it leaves out.
+		row.Link, row.Relay, _ = r.measure()
+	}
+}
+
 // remoteRows is the rows of namespace ns, when it is one of another machine,
-// from its server. One that can't say has none.
+// from its server. One that can't say has none, and one that isn't connected,
+// which it isn't brought up for.
 func (s *Server) remoteRows(ns string) []proto.StatusRow {
-	r := s.remote(ns)
+	r := s.following(ns)
 	if r == nil {
 		return nil
 	}
@@ -101,38 +117,4 @@ func (s *Server) remoteRows(ns string) []proto.StatusRow {
 	st, _ := timed(func() (proto.Status, error) { return c.Status(ns, proto.LinksNone) })
 
 	return st.Rows
-}
-
-// measure fills in how a remote namespace whose tunnel is up is reached; one
-// that isn't is left as it is rather than brought up for this.
-func (s *Server) measure(row *proto.StatusNamespace) {
-	s.mu.Lock()
-	r := s.remotes[row.ID]
-	s.mu.Unlock()
-
-	if r == nil {
-		return
-	}
-
-	r.mu.Lock()
-
-	tun := r.tun
-	if tun == nil || r.c == nil {
-		r.mu.Unlock()
-
-		return
-	}
-
-	row.Relay = r.relayName()
-	r.mu.Unlock()
-
-	ctx, cancel := context.WithTimeout(context.Background(), statusTimeout)
-	defer cancel()
-
-	// What it couldn't measure in time it leaves out.
-	row.Link, _ = tun.Link(ctx)
-
-	if row.Path == proto.PathRelayed {
-		row.Via = row.Relay
-	}
 }

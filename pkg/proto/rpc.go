@@ -181,16 +181,16 @@ type Args struct {
 	Value string `json:"value,omitempty"`
 }
 
-// Links says which connected namespaces' links a Status measures. That takes a
-// round trip to each of their machines, and the slowest is waited for, so what
-// asks about one namespace leaves the others out. A server that doesn't know it
-// measures them all.
+// Links says which of the connected namespaces' links a Status tells, and
+// whether they are measured for it: that takes a round trip to the machine,
+// which is waited for.
 type Links string
 
 const (
-	// LinksAll is every one, for /status, which lists them.
+	// LinksAll is every one, as last measured, for /status, which lists them:
+	// nothing is asked of their machines, and none is connected for it.
 	LinksAll Links = ""
-	// LinksOwn is that of the namespace asked about alone.
+	// LinksOwn is that of the namespace asked about alone, measured now.
 	LinksOwn Links = "own"
 	// LinksNone is none.
 	LinksNone Links = "none"

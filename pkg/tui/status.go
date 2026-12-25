@@ -65,7 +65,9 @@ const noDiskAccessHint = "not full: macOS may hang a session's program until it 
 func (m Model) showStatus() (tea.Model, tea.Cmd) {
 	api, ns := m.api, m.ns
 
-	return m.look(len(m.remotes()) > 0, "asking the connected machines", func() answer {
+	// The sessions of a namespace of another machine are asked of that; the rest
+	// is known here.
+	return m.look(m.remoteNS(ns) != "", "asking about "+m.nsLabel(ns), func() answer {
 		st, err := api.Status(ns, proto.LinksAll)
 
 		return func(m Model) (tea.Model, tea.Cmd) {
@@ -147,6 +149,18 @@ func StatusPage(api client.API, ns, current string, width int) (string, error) {
 	return m.statusText(st), nil
 }
 
+// unknown is why the sessions of the namespace shown aren't known, or "" when they
+// are: it is one of another machine that isn't connected, which its state says.
+func (s stats) unknown() string {
+	for _, n := range s.remotes {
+		if n.ID == s.ns {
+			return n.State
+		}
+	}
+
+	return ""
+}
+
 // running is how many of the listed sessions run.
 func (s stats) running() int {
 	n := 0
@@ -168,7 +182,7 @@ func (m Model) viewStatus(now time.Time) string {
 	var b strings.Builder
 
 	running := strconv.Itoa(s.total) + " running"
-	if s.ns != proto.AllNamespaces {
+	if s.ns != proto.AllNamespaces && s.unknown() == "" {
 		running += ", " + strconv.Itoa(s.running()) + " in " + s.nsLabel
 	}
 
@@ -205,11 +219,15 @@ func (m Model) viewStatus(now time.Time) string {
 }
 
 // writeSessions writes the table of the sessions under title, or that there
-// are none.
+// are none, or that they aren't known.
 func (m Model) writeSessions(b *strings.Builder, title string, now time.Time) {
 	if len(m.stats.rows) == 0 {
-		th := styles()
-		b.WriteString(th.session.Render(title) + "\n  " + th.dim.Render("none"))
+		th, said := styles(), "none"
+		if state := m.stats.unknown(); state != "" {
+			said = "not known: " + state
+		}
+
+		b.WriteString(th.session.Render(title) + "\n  " + th.dim.Render(said))
 
 		return
 	}

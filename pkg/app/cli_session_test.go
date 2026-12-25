@@ -19,6 +19,7 @@ import (
 const (
 	cliSession = "session"
 	cliList    = "list"
+	cliStatus  = "status"
 	cliNew     = "new"
 	cliJSON    = "--json"
 	cliNS      = "-n"

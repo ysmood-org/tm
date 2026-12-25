@@ -25,12 +25,19 @@ import (
 // sessions of the namespace nsVal names, every one for "*", and with none
 // named the one the menu would open in. On a terminal it is drawn as the
 // menu draws it; anywhere else it is plain text, or with asJSON what the
-// server said, for a script.
+// server said, for a script. A namespace of another machine that isn't connected
+// isn't for this, and its sessions are said not to be known.
 func StatusCommand(nsVal string, asJSON bool) error {
 	return command(func(c *client.Client) error {
-		scope, err := listScope(c, nsVal)
-		if err != nil {
-			return err
+		scope := nsVal
+
+		if scope != proto.AllNamespaces {
+			ns, err := namespaceOr(c, nsVal)
+			if err != nil {
+				return err
+			}
+
+			scope = ns.ID // as it is: looking at tm connects nothing
 		}
 
 		if asJSON {

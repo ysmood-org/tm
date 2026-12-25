@@ -94,6 +94,11 @@ type remote struct {
 	// nudge has the watch loop try to connect at once, rather than once it has
 	// waited since it last failed to (see Ping).
 	nudge chan struct{}
+	// link is how its machine is reached, and relay the relay to it, as last
+	// measured (see measure); gauging is set while that is done in the background.
+	link    proto.Link
+	relay   string
+	gauging bool
 }
 
 // remote returns the remote namespace id, starting its tunnel when it isn't up,
@@ -116,6 +121,15 @@ func (s *Server) remote(id string) *remote {
 	s.use(r)
 
 	return r
+}
+
+// following is remote namespace id when it is followed already, whether or not it
+// is connected, or nil: for what isn't worth connecting it.
+func (s *Server) following(id string) *remote {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.remotes[id]
 }
 
 // register starts following remote namespace id, returning nil when id is no
@@ -562,6 +576,7 @@ func (s *Server) followRemote(r *remote, c *client.Client) (stop bool) {
 	var told []proto.Session
 
 	s.announce(r, c, &told)
+	r.gauge()
 
 	tick := time.NewTicker(s.checkEvery)
 	defer tick.Stop()
@@ -632,6 +647,7 @@ func (s *Server) checkRemote(r *remote, c *client.Client, told *[]proto.Session)
 	}
 
 	s.seekBetter(r)
+	r.gauge()
 
 	return false, false
 }

@@ -429,7 +429,12 @@ func (a askedAPI) Session(ns, id string) (proto.Session, error) {
 }
 
 func (a askedAPI) Status(ns string, links proto.Links) (proto.Status, error) {
-	a.note("Status", "") // it looks at every machine connected
+	switch {
+	case links == proto.LinksOwn:
+		a.note("Status", "") // it measures the one asked about
+	case ns != proto.AllNamespaces:
+		a.note("Status", ns)
+	}
 
 	return a.fakeAPI.Status(ns, links)
 }

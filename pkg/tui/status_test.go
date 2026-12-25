@@ -224,6 +224,23 @@ func TestStatusNamespaces(t *testing.T) {
 	}, "\n"))
 }
 
+// The sessions of a namespace of another machine that isn't connected aren't
+// known, which isn't that there are none.
+func TestStatusUnknownSessions(t *testing.T) {
+	g := got.T(t)
+
+	m := send(New(newAPI(statusStore(g, t))), wide)
+	m.stats.ns, m.stats.nsLabel = nsFar, nsFar
+	m.stats.remotes = []proto.StatusNamespace{{ID: nsFar, Host: devbox, State: proto.StateIdle}}
+
+	v := ansi.Strip(m.viewStatus(time.Now()))
+	g.Has(v, "Sessions in far\n  not known: idle")
+	g.False(strings.Contains(v, " in far\n  namespaces"))
+
+	m.stats.remotes[0].State = ""
+	g.Has(ansi.Strip(m.viewStatus(time.Now())), "Sessions in far\n  none")
+}
+
 // On a narrow terminal a /help description wraps, its lines lined up under its
 // first, rather than being cut at the terminal's edge.
 func TestHelpWraps(t *testing.T) {

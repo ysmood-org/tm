@@ -233,6 +233,21 @@ func TestNamespacePing(t *testing.T) {
 	w.Eq(code, 2)
 	w.Has(said, "is this machine's: there is no other to ping")
 
+	// `tm status` connects none of them, whichever it is asked about: with the
+	// server started anew they stay as they are until something needs them.
+	w.stopTestServer()
+
+	for _, args := range [][]string{{cliStatus}, {cliStatus, cliNS, xbox}, {cliStatus, cliNS, "*"}, {cliStatus}} {
+		out := w.tmRun(args...)
+		w.Desc("%q: %s", args, out).Eq(strings.Count(out, " idle "), 2)
+	}
+
+	w.Has(w.tmRun(cliStatus, cliNS, xbox), "not known: idle")
+
+	// Once pinged, it says what that came to.
+	w.tmRun(cliNamespace, ping)
+	w.Eq(strings.Count(w.tmRun(cliStatus), " via "), 2)
+
 	y.stopTestServer()
 
 	said, code = w.tmFails(cliNamespace, ping)

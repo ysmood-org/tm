@@ -115,21 +115,19 @@ func TestStatusCommand(t *testing.T) {
 	_, err := e.client().CreateSession(proto.CreateSession{ID: "ccc", NS: work, Name: "ccc", Shell: testShell})
 	e.E(err)
 
-	const status = "status"
-
-	out := e.tmRun(status)
+	out := e.tmRun(cliStatus)
 	e.Has(out, "tm - status")
 	e.Has(out, "3 running, 2 in ")
 	e.Has(out, sessA)
 	e.False(strings.Contains(out, "ccc"))
 	e.False(strings.Contains(out, "\x1b"))
 
-	e.Has(e.tmRun(status, cliNS, nsWork), "3 running, 1 in "+nsWork)
-	e.Has(e.tmRun(status, cliNS, "*"), "Sessions in all namespaces")
+	e.Has(e.tmRun(cliStatus, cliNS, nsWork), "3 running, 1 in "+nsWork)
+	e.Has(e.tmRun(cliStatus, cliNS, "*"), "Sessions in all namespaces")
 
 	var st proto.Status
 
-	e.E(json.Unmarshal([]byte(e.tmRun(status, cliJSON)), &st))
+	e.E(json.Unmarshal([]byte(e.tmRun(cliStatus, cliJSON)), &st))
 	e.Eq(st.Sessions, 3)
 	e.Eq(st.Namespaces, 2)
 	e.Len(st.Rows, 2)
@@ -138,7 +136,7 @@ func TestStatusCommand(t *testing.T) {
 	// On a short terminal it is drawn, and all of it is there to scroll back to.
 	e.rows = 8
 
-	tm := e.startCmd(e.bin, status)
+	tm := e.startCmd(e.bin, cliStatus)
 	tm.must("tm - status")
 	tm.must(sessB)
 	tm.waitExit()
