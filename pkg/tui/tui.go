@@ -181,7 +181,8 @@ type paletteCmd struct {
 	key  string
 	hint string
 	// brief is what the command does, in a few words, shown dimmed after its
-	// label; /help says more.
+	// label; /help says more. It is short enough for the row not to wrap on a
+	// phone (see TestModelCommandBriefsFitPhone).
 	brief string
 }
 
@@ -190,33 +191,33 @@ type paletteCmd struct {
 // surfaces it — "ds" finds /detach-session, "un" finds /use-namespace. Some
 // also carry a direct shortcut (see cmdForKey), shown dimmed beside the label.
 var palette = []paletteCmd{
-	{cmdNewSession, "/new-session", "ctrl+t", "Ctrl-T", "start a new session"},
+	{cmdNewSession, "/new-session", "ctrl+t", "Ctrl-T", "start a session"},
 	{cmdRenameSession, "/rename-session", "", "", "rename a session"},
-	{cmdKillSession, "/kill-session", "", "", "end a session and delete it"},
-	{cmdHistory, "/history", "", "", "page a session's scrollback"},
-	{cmdExportHistory, "/export-history", "", "", "save a session's scrollback to a file"},
-	{cmdClearHistory, "/clear-history", "", "", "wipe a session's scrollback"},
-	{cmdDetachSession, "/detach-session", "ctrl+\\", "Ctrl-\\", "back to the menu; the session keeps running"},
-	{cmdExit, "/exit", "", "", "leave tm; sessions keep running"},
-	{cmdUseNamespace, "/use-namespace", "ctrl+g", "Ctrl-G", "switch to a namespace, or create one"},
+	{cmdKillSession, "/kill-session", "", "", "end and delete a session"},
+	{cmdHistory, "/history", "", "", "page session scrollback"},
+	{cmdExportHistory, "/export-history", "", "", "save session scrollback"},
+	{cmdClearHistory, "/clear-history", "", "", "wipe session scrollback"},
+	{cmdDetachSession, "/detach-session", "ctrl+\\", "Ctrl-\\", "back to the menu"},
+	{cmdExit, "/exit", "", "", "leave tm"},
+	{cmdUseNamespace, "/use-namespace", "ctrl+g", "Ctrl-G", "switch or create"},
 	{cmdDropNamespace, "/drop-namespace", "", "", "delete a namespace"},
 	{cmdRenameNamespace, "/rename-namespace", "", "", "rename a namespace"},
 	{cmdInspectNamespace, "/inspect-namespace", "", "", "how a namespace is doing"},
 	{cmdInspectSession, "/inspect-session", "", "", "how a session is doing"},
-	{cmdShareNamespace, "/share-namespace", "", "", "share this namespace with another machine"},
-	{cmdConnect, "/connect", "", "", "add a namespace another machine shared"},
-	{cmdPassNamespaces, "/pass-namespaces", "", "", "have a machine connect namespaces another has"},
-	{cmdPing, "/ping", "", "", "see if other machines answer, and how fast"},
-	{cmdCopy, "/copy", "", "", "copy a file or folder to or from another machine"},
-	{cmdForwardPort, "/forward-port", "", "", "forward a port between machines"},
-	{cmdStatus, "/status", "", "", "sessions, disk use and the server"},
+	{cmdShareNamespace, "/share-namespace", "", "", "share with other machines"},
+	{cmdConnect, "/connect", "", "", "add a shared namespace"},
+	{cmdPassNamespaces, "/pass-namespaces", "", "", "from a machine to another"},
+	{cmdPing, "/ping", "", "", "see if machines answer"},
+	{cmdCopy, "/copy", "", "", "files between machines"},
+	{cmdForwardPort, "/forward-port", "", "", "a port between machines"},
+	{cmdStatus, "/status", "", "", "sessions, disk, server"},
 	{cmdService, "/service", "", "", "start the server at login"},
-	{cmdStopServer, "/stop-server", "", "", "stop tm's server; sessions keep running"},
-	{cmdUpgrade, "/self-upgrade", "", "", "upgrade tm to its latest release"},
-	{cmdRemoteUpgrade, "/remote-upgrade", "", "", "upgrade tm on connected namespaces"},
+	{cmdStopServer, "/stop-server", "", "", "sessions keep running"},
+	{cmdUpgrade, "/self-upgrade", "", "", "install the latest tm"},
+	{cmdRemoteUpgrade, "/remote-upgrade", "", "", "other machines' tm"},
 	{cmdConfig, "/configure", "", "", "change tm's settings"},
-	{cmdRemoteConfig, "/remote-configure", "", "", "change tm's settings on connected namespaces"},
-	{cmdCopySettings, "/copy-settings", "", "", "copy a machine's tm settings to others"},
+	{cmdRemoteConfig, "/remote-configure", "", "", "other machines' settings"},
+	{cmdCopySettings, "/copy-settings", "", "", "from a machine to others"},
 	{cmdHelp, "/help", "", "", "keys and commands"},
 }
 

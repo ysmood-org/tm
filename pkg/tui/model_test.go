@@ -1253,7 +1253,7 @@ func TestModelCommandBriefs(t *testing.T) {
 
 	v := m.View().Content
 
-	g.Has(v, styles().desc.Bold(true).Render("start a new session")) // the cursor is on it
+	g.Has(v, styles().desc.Bold(true).Render("start a session")) // the cursor is on it
 	g.Has(v, styles().dim.Render("rename a namespace"))
 
 	plain := ansi.Strip(v)
@@ -1263,11 +1263,42 @@ func TestModelCommandBriefs(t *testing.T) {
 		return strings.Index(row, brief) - strings.Index(row, label)
 	}
 
-	g.Eq(col("/new-session", "start a new session"), col("/rename-namespace", "rename a namespace"))
+	g.Eq(col("/new-session", "start a session"), col("/rename-namespace", "rename a namespace"))
 
 	// The description isn't matched: typing words of it surfaces nothing.
 	m = typeStr(m, "scrollback")
 	g.Len(m.pick.list.Items(), 0)
+}
+
+// No command's row wraps on a phone. Termux, as it comes, has 49 columns or more on
+// a screen 360dp wide, which few are narrower than: its text is 12dp high.
+func TestModelCommandBriefsFitPhone(t *testing.T) {
+	g := got.T(t)
+
+	const width = 48
+
+	st := newStore(g, t)
+	g.E(st.SaveNamespace(store.Namespace{ID: nsFar, Name: nsFar, Remote: &store.Remote{Host: devbox}}))
+
+	top := send(New(newAPI(st)), tea.WindowSizeMsg{Width: width, Height: 24})
+	in := send(New(newAPI(st)).WithCurrentSession("", curID, curName), tea.WindowSizeMsg{Width: width, Height: 24})
+
+	seen := map[string]bool{}
+
+	for _, m := range []Model{top, in} {
+		for _, li := range m.pick.list.Items() {
+			it := li.(listAdapter).pickerItem
+			if !it.isCmd {
+				continue
+			}
+
+			seen[it.label] = true
+
+			g.Desc("%s", it.label).Len(it.rowView(false, m.pick.width-rowMargin), 1)
+		}
+	}
+
+	g.Len(seen, len(palette)) // each is offered in one or the other
 }
 
 // The focused row's shortcut highlights with the row: its hint renders in the
