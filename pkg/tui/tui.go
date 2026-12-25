@@ -1119,6 +1119,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	// What was on screen when the message came, and what it leaves there.
 	if after, ok := next.(Model); ok {
+		after.still(msg)
 		after.below = max(m.below, m.rows(), after.rows())
 		next = after
 	}
@@ -1139,8 +1140,6 @@ func (m Model) rows() int {
 }
 
 func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	m.still(msg)
-
 	switch msg := msg.(type) {
 	case tickMsg:
 		m.pick.dots.tick(msg.at)

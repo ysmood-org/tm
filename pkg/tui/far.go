@@ -91,6 +91,17 @@ func (f *farDirs) get(ask farAsk) farAnswer {
 	return *a
 }
 
+// waiting reports whether an answer is yet to come.
+func (f *farDirs) waiting() bool {
+	for _, a := range f.answers {
+		if a.asked && !a.done {
+			return true
+		}
+	}
+
+	return false
+}
+
 // peek is get without asking.
 func (f *farDirs) peek(ask farAsk) farAnswer {
 	if a := f.answers[ask]; a != nil {

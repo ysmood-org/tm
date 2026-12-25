@@ -3,6 +3,7 @@ package tui
 import (
 	"errors"
 	"io"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -105,6 +106,55 @@ func TestMovingDots(t *testing.T) {
 
 		at = at.Add(tickEvery)
 	}
+}
+
+// While the machines of a fleet answer, each in its own time and with ticks of its
+// own, the dots move once in tickEvery and no sooner: an answer, which moves the
+// bar beside them, neither starts them over nor has the next tick move them. Once
+// all have answered they stand still.
+func TestDotsKeepTheirPace(t *testing.T) {
+	g := got.T(t)
+
+	m, cmd := step(typeStr(upgradeMenu(g, t, yards()), "/remote-upgrade"), keyEnterMsg)
+	asks, ok := cmd().(tea.BatchMsg)
+	g.True(ok)
+
+	said := func(dots string, answered int) {
+		g.Helper()
+		g.Has(ansi.Strip(m.View().Content), "which machines they are on"+dots)
+		g.Has(ansi.Strip(m.View().Content), strconv.Itoa(answered)+" of 4")
+	}
+	at := time.Now()
+	tick := func(after time.Duration) { m = send(m, tickMsg{at: at.Add(after)}) }
+
+	said(ellipsis, 0)
+	tick(0)
+	said(" ..", 0)
+
+	for i, ask := range asks[:3] {
+		m = send(m, ask())
+
+		said(" ..", i+1)
+		tick(time.Duration(i+1) * tickEvery / 5) // of another that is waited for
+		said(" ..", i+1)
+	}
+
+	tick(tickEvery)
+	said("  .", 3)
+	tick(tickEvery + tickEvery/2)
+	said("  .", 3)
+
+	// The machines are asked to upgrade next: the dots go on.
+	m, cmd = step(m, asks[3]())
+	g.Has(ansi.Strip(m.View().Content), "Upgrading tm on 2 machines  .")
+
+	m = settle(m, cmd)
+	g.Eq(m.pickFor, pickMenu)
+	g.Eq(m.dots(), ellipsis)
+
+	// What is waited for next moves them no sooner than they would have.
+	tick(tickEvery + tickEvery*3/4)
+	g.Eq(m.dots(), ellipsis)
 }
 
 // The dots take the same room whichever frame they are at, and none is blank.

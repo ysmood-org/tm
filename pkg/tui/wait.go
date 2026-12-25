@@ -41,6 +41,10 @@ func (d *movingDots) tick(at time.Time) {
 	}
 }
 
+// rest puts the dots back where they stand still. When they moved last is kept:
+// what is waited for next moves them no sooner after that than they move.
+func (d *movingDots) rest() { d.frame = 0 }
+
 func (d movingDots) String() string { return dotFrames[d.frame] }
 
 // tickMsg says that something is still being waited for at the time at. rest
@@ -91,14 +95,28 @@ func (m Model) moving(text string) string {
 	return text
 }
 
-// still has the dots stand still once msg brings what was waited for, or some of
-// it. What the user does meanwhile, or another tm, leaves them where they are.
+// still has the dots stand still once msg brought the last of what was waited
+// for. While there is more of it they go on as they were: the answers of many
+// machines, each of which draws the menu anew, come at any time between two moves,
+// and must neither have the dots start over nor move them sooner. What the user
+// does meanwhile, or another tm, leaves them where they are.
 func (m *Model) still(msg tea.Msg) {
 	switch msg.(type) {
 	case tickMsg, tea.KeyPressMsg, tea.PasteMsg, tea.WindowSizeMsg, eventMsg:
 	default:
-		m.pick.dots = movingDots{}
+		if !m.waiting() {
+			m.pick.dots.rest()
+		}
 	}
+}
+
+// waiting reports whether something is being waited for in the background (see
+// patient).
+func (m *Model) waiting() bool {
+	looking := m.pass != nil && m.mode == modeProgress
+
+	return m.asked != nil || m.fleet != nil || looking || m.connecting || m.renaming || m.inspecting != "" ||
+		m.serviceBusy || m.upgradeBusy || m.far.waiting()
 }
 
 // askingRow stands in a list for the rows another machine is asked for, desc

@@ -268,7 +268,7 @@ func (p *pager) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		return p, msg.rest
 	case pagerLoadedMsg:
-		p.slow, p.dots, p.load = false, movingDots{}, nil
+		p.slow, p.load = false, nil
 
 		if p.failed = msg.err; msg.err != nil {
 			return p, tea.Quit
@@ -276,7 +276,7 @@ func (p *pager) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		p.texts = pagerTexts(msg.texts)
 	case pagerReadMsg:
-		p.slow, p.dots = false, movingDots{}
+		p.slow = false
 		p.texts[msg.at].add(msg.data, msg.err)
 	case pagerSeekMsg:
 		p.onSeek(msg)
