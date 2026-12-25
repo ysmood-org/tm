@@ -792,11 +792,13 @@ directory `tm` is in, install the new version the way you installed it, then run
 
 ## Settings
 
-`/configure` lists tm's settings, each with what it is set to, and changes the one picked.
-`/remote-configure` changes one on the machine of every connected namespace, as `/remote-upgrade`
-upgrades them: each machine once, all at the same time, and a line in the scrollback for each that
-says how it went. It is listed once a namespace of another machine is connected, and leaves this
-machine's settings to `/configure`.
+`/configure` lists tm's settings, and asks for a new value for the one picked, saying what it is set to
+now, which is filled in. `/remote-configure` changes one on the machine of every connected namespace,
+as `/remote-upgrade` upgrades them: each machine once, all at the same time, and a line in the
+scrollback for each that says how it went, and what it was set to before. When a setting is picked it
+asks the machines how they are set, and says that: `now: 2h on web @ devbox, 5m (default) on 3
+machines`. The value is filled in when it is the same on all of them. The command is listed once a
+namespace of another machine is connected, and leaves this machine's settings to `/configure`.
 
 `/copy-settings` copies how one machine is set to others, any of them in reach. It looks for the
 machines as [`/pass-namespaces`](#passing-namespaces) does, up to five machines away, and then asks, a
@@ -859,8 +861,8 @@ the menu without.
 | `/forward-port`                        | `tm port list`, `forward`                            |
 | `/status`                              | `tm status`                                          |
 | `/self-upgrade`, `/remote-upgrade`     | `tm upgrade`, `tm upgrade --remote`                  |
-| `/configure`                           | `tm config list`, `set`                              |
-| `/remote-configure`                    | `tm config list --remote`, `set --remote`            |
+| `/configure`                           | `tm config list`, `get`, `set`                       |
+| `/remote-configure`                    | `tm config list`, `get`, `set`, with `--remote`      |
 | `/copy-settings`                       | `tm config copy`                                     |
 | `/service`, `/stop-server`, `/help`    | `tm service`, `tm server stop`, `--help`             |
 

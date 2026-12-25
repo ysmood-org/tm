@@ -15,9 +15,13 @@ import (
 const (
 	cliConfig = "config"
 	cliSet    = "set"
+	cliGet    = "get"
 	cliRemote = "--remote"
 	relaySet  = settings.Relay
 	idleSet   = settings.IdleTimeout
+	// noSetting is no setting's name, and noSuchSetting what is said of it.
+	noSetting     = "colour"
+	noSuchSetting = `no setting "colour": there is history-limit, `
 	// namedRemote is what a command says of namespaces named without --remote.
 	namedRemote = "namespaces are named with --remote"
 )
@@ -32,8 +36,11 @@ func TestConfigCommand(t *testing.T) {
 	e.Has(out, "5m (default)")
 	e.Eq(e.tmRun(cliConfig, cliList), out)
 
-	e.Eq(e.tmRun(cliConfig, cliSet, idleSet, "120m"), "set idle-timeout to 2h\n")
+	e.Eq(e.tmRun(cliConfig, cliGet, idleSet), "default\n")
+	e.Eq(e.tmRun(cliConfig, cliSet, idleSet, "120m"), "set idle-timeout to 2h (was default)\n")
 	e.Eq(e.tmRun(cliConfig, cliSet, idleSet, "2h"), "idle-timeout was 2h already\n")
+
+	e.Eq(e.tmRun(cliConfig, cliGet, idleSet), "2h\n")
 
 	var list []proto.Setting
 
@@ -42,18 +49,20 @@ func TestConfigCommand(t *testing.T) {
 	e.Eq(list[1].Value, "2h")
 	e.Eq(list[1].Default, "5m")
 
-	e.Eq(e.tmRun(cliConfig, cliSet, idleSet, "default"), "set idle-timeout to default\n")
+	e.Eq(e.tmRun(cliConfig, cliSet, idleSet, "default"), "set idle-timeout to default (was 2h)\n")
 
 	for _, c := range []struct {
 		args []string
 		code int
 		says string
 	}{
-		{[]string{cliConfig, cliSet, "colour", "red"}, 2, `no setting "colour": there is history-limit, `},
+		{[]string{cliConfig, cliSet, noSetting, "red"}, 2, noSuchSetting},
 		{[]string{cliConfig, cliSet, "history-limit", "9"}, 2, "history-limit takes a size"},
 		{[]string{cliConfig, cliSet, relaySet}, 2, "takes <setting> <value>"},
 		{[]string{cliConfig, cliSet, relaySet, "default", xbox}, 2, namedRemote},
 		{[]string{cliConfig, cliList, xbox}, 2, namedRemote},
+		{[]string{cliConfig, cliGet, relaySet, xbox}, 2, namedRemote},
+		{[]string{cliConfig, cliGet, noSetting}, 2, noSuchSetting},
 		{[]string{cliConfig, cliSet, relaySet, "http://127.0.0.1:1/none"}, 1, "the relay list can't be used there"},
 		{[]string{cliConfig, cliSet, cliRemote, relaySet, "default"}, 1, "no namespace of another machine is connected"},
 	} {
@@ -83,8 +92,15 @@ func TestRemoteConfig(t *testing.T) {
 
 	out := w.tmRun(cliConfig, cliSet, cliRemote, relaySet, own)
 	w.Has(out, xbox+" @ ")
-	w.Has(out, ": set relay to "+own)
+	w.Has(out, ": set relay to "+own+" (was default)")
 	w.Has(w.tmRun(cliConfig, cliSet, cliRemote, relaySet, own, xbox), ": relay was "+own+" already")
+
+	w.Has(w.tmRun(cliConfig, cliGet, cliRemote, relaySet), ": "+own+"\n")
+	w.Eq(w.tmRun(cliConfig, cliGet, relaySet), "default\n")
+
+	said, code := w.tmFails(cliConfig, cliGet, cliRemote, noSetting, xbox)
+	w.Eq(code, 1)
+	w.Has(said, "not known: "+noSuchSetting)
 
 	// x's own say so, and w's are as they were.
 	w.Has(x.tmRun(cliConfig), own)
@@ -105,7 +121,7 @@ func TestRemoteConfig(t *testing.T) {
 	w.Has(x.tmRun(cliNamespace, "inspect", xbox), ", or else ")
 	w.Has(w.tmRun(cliSession, cliList, cliNS, xbox), "xxx")
 
-	said, code := w.tmFails(cliConfig, cliSet, cliRemote, relaySet, "http://127.0.0.1:1/none")
+	said, code = w.tmFails(cliConfig, cliSet, cliRemote, relaySet, "http://127.0.0.1:1/none")
 	w.Eq(code, 1)
 	w.Has(said, "not set: the relay list can't be used there")
 	w.Has(said, "tm config set: 1 not set")
@@ -123,6 +139,7 @@ func TestRemoteConfig(t *testing.T) {
 	tm.mustFrom(mark, "Set on the connected machines:")
 	tm.write("relay" + keyEnter)
 	tm.mustFrom(mark, "relay on the connected machines to:")
+	tm.mustScreen("now: " + own) // what it is set to there
 	tm.write("default" + keyEnter)
 	tm.mustFromRemote(mark, "[tm set relay on ")
 	tm.mustScreen("set relay on 1 machine")
@@ -212,7 +229,7 @@ func TestConfigCopy(t *testing.T) {
 		{[]string{cliConfig, cp}, `Required flag "to" not set`},
 		{[]string{cliConfig, cp, to, "."}, "the settings are copied from .: name another machine"},
 		{[]string{cliConfig, cp, to, "faraway"}, `no machine "faraway" in reach`},
-		{[]string{cliConfig, cp, "colour", to, xbox}, `no setting "colour": there is history-limit, `},
+		{[]string{cliConfig, cp, noSetting, to, xbox}, noSuchSetting},
 	} {
 		said, code := w.tmFails(c.args...)
 		w.Desc("%q: %s", c.args, said).Eq(code, 2)

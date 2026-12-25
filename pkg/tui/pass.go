@@ -471,7 +471,7 @@ func (m Model) viewProgress() string {
 	}
 
 	what, done, total := "Asking the machines in reach what they have connected", w.answered, w.asked
-	footer := "a machine that is off is waited for; esc gives up"
+	footer := giveUpFooter
 
 	if w.jobs != nil {
 		what, done, total = "Passing "+count(len(w.jobs), "namespace")+" to "+w.dest.Label, 0, len(w.jobs)

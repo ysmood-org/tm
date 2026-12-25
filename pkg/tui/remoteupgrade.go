@@ -16,10 +16,10 @@ func (m Model) showRemoteUpgrade() (tea.Model, tea.Cmd) {
 		title:  "tm - remote upgrade",
 		doing:  "Upgrading tm on",
 		footer: "each installs the latest release and restarts its server; its sessions keep running",
-		do: func(via []string) (string, bool, error) {
+		do: func(via []string) (fleetAnswer, error) {
 			up, err := api.UpgradeMachine(via)
 
-			return up.To, up.To != up.From, err
+			return fleetAnswer{now: up.To, changed: up.To != up.From}, err
 		},
 		done:   attach.UpgradedMachineNotice,
 		failed: attach.NotUpgradedNotice,

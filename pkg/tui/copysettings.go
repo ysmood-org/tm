@@ -54,12 +54,9 @@ func (m *Model) showCopyWhich() {
 	items := make([]pickerItem, 0, len(c.all))
 
 	for i, s := range c.all {
-		it := pickerItem{label: s.Name, desc: s.Value, brief: true, payload: i, checked: s.Value != ""}
-		if s.Value == "" {
-			it.desc = s.Default + " (default)"
-		}
-
-		items = append(items, it)
+		items = append(items, pickerItem{
+			label: s.Name, desc: settingNow(s), brief: true, payload: i, checked: s.Value != "",
+		})
 	}
 
 	alignDescs(items)
@@ -219,15 +216,15 @@ func (m Model) copySelected() (tea.Model, tea.Cmd) {
 		title:  copyTitle,
 		doing:  "Copying " + count(len(list), "setting") + " to",
 		footer: configFooter,
-		do: func(via []string) (string, bool, error) {
+		do: func(via []string) (fleetAnswer, error) {
 			changed, err := client.CopySettings(api, via, list)
 
-			return client.DescribeSettings(changed), len(changed) > 0, err
+			return fleetAnswer{now: client.DescribeSettings(changed), changed: len(changed) > 0}, err
 		},
 		done:   attach.CopiedSettingsNotice,
 		failed: attach.NotCopiedSettingsNotice,
 		status: func(done, failed, same int) string {
 			return fleetStatus("copied settings to", done, failed, same, "not all copied", "had them already")
 		},
-	}, jobs)
+	}, nil, jobs)
 }

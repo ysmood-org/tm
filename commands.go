@@ -524,6 +524,31 @@ func namedAlone(alone string) error {
 // argOthers is how a command's usage names the namespaces of other machines it may take.
 const argOthers = "[" + argNamespace + "...]"
 
+// configGet is `tm config get`.
+func configGet() *cli.Command {
+	return &cli.Command{
+		Name:  "get",
+		Usage: "print what a setting is set to",
+		Description: "It is the value alone, as `tm config set` takes it: \"default\" for one that isn't\n" +
+			"changed. With --remote it is a line for each machine, after what that is called.",
+		ArgsUsage: "<setting> " + argOthers,
+		Flags: []cli.Flag{
+			&cli.BoolFlag{Name: flagRemote, Usage: "say it of the machines of connected namespaces instead"},
+		},
+		Action: takes(func(cmd *cli.Command, args []string) error {
+			if cmd.Bool(flagRemote) {
+				return app.RemoteConfigGet(args[0], args[1:])
+			}
+
+			if len(args) > 1 {
+				return namedAlone("this machine's setting is printed")
+			}
+
+			return app.ConfigGet(args[0])
+		}),
+	}
+}
+
 // configCopy is `tm config copy`.
 func configCopy() *cli.Command {
 	const from, to = "from", "to"
@@ -607,6 +632,7 @@ func configCommands() *cli.Command {
 					return app.ConfigSet(args[0], args[1])
 				}),
 			},
+			configGet(),
 			configCopy(),
 		},
 	}

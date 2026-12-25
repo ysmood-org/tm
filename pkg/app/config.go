@@ -112,6 +112,51 @@ func settingValue(s proto.Setting) string {
 	return s.Value
 }
 
+// ConfigGet is `tm config get`: what this machine's setting name is set to,
+// alone, as `tm config set` takes it.
+func ConfigGet(name string) error {
+	return command(func(c *client.Client) error {
+		value, err := settingOn(c, nil, name)
+		if err != nil {
+			return err
+		}
+
+		_, err = fmt.Fprintln(stdout, value)
+
+		return err
+	})
+}
+
+// RemoteConfigGet is `tm config get --remote`: what setting name is set to on the
+// machine of each namespace connected from another one, or of each that nsVals
+// names, a line each (see onMachines).
+func RemoteConfigGet(name string, nsVals []string) error {
+	return command(func(c *client.Client) error {
+		machines, err := connectedMachines(c, nsVals, "plain tm config get says this one's")
+		if err != nil {
+			return err
+		}
+
+		return onMachines(machines, "not known", func(via []string) (string, error) { return settingOn(c, via, name) })
+	})
+}
+
+// settingOn is what setting name is set to on the machine at the end of path via,
+// "default" for its default.
+func settingOn(c *client.Client, via []string, name string) (string, error) {
+	all, err := c.Config(via)
+	if err != nil {
+		return "", err
+	}
+
+	list, err := pickSettings(all, []string{name})
+	if err != nil {
+		return "", err
+	}
+
+	return cmp.Or(list[0].Value, settings.Unset), nil
+}
+
 // ConfigSet is `tm config set`: it sets this machine's setting name to value,
 // as /configure does.
 func ConfigSet(name, value string) error {
@@ -304,5 +349,5 @@ func configured(name string, done proto.Configured) string {
 		return name + " was " + now + " already"
 	}
 
-	return "set " + name + " to " + now
+	return "set " + name + " to " + now + " (was " + cmp.Or(done.From, settings.Unset) + ")"
 }

@@ -1680,7 +1680,7 @@ func (m Model) selectPicked(it pickerItem) (tea.Model, tea.Cmd) {
 		}
 	case pickSetting:
 		if s, ok := it.payload.(proto.Setting); ok {
-			m.askSetting(s)
+			return m.selectSetting(s)
 		}
 	case pickNewSessionDir, pickCopyWay, pickCopySource, pickCopyDest, pickCopyOverwrite,
 		pickPassTo, pickPassNamespaces, pickCopyFrom, pickCopyWhich, pickCopyTo, pickForwardWay, pickForwardTarget,
@@ -2098,7 +2098,11 @@ func (m Model) back() (tea.Model, tea.Cmd) {
 func (m *Model) progressBack() {
 	// The one shown (see viewProgress).
 	if w := m.fleet; w != nil {
-		if w.jobs == nil {
+		switch {
+		case w.giveUp != nil:
+			m.fleet = nil
+			w.giveUp(m)
+		case w.jobs == nil:
 			m.fleet = nil
 			m.showMenu()
 		}
@@ -2176,7 +2180,7 @@ func (m *Model) inputBack() {
 	case inputExportName:
 		m.showExportDest()
 	case inputSetting:
-		m.showConfig(m.conf.remote)
+		m.listSettings()
 	case inputConnect:
 		m.showMenu()
 	case inputNameConnected:

@@ -22,9 +22,14 @@ func configMenu(g got.G, t *testing.T, p *park, asked *[]configured) Model {
 	m := upgradeMenu(g, t, p)
 	api := m.api.(fakeAPI)
 
-	api.config = func([]string) ([]proto.Setting, error) {
+	api.config = func(via []string) ([]proto.Setting, error) {
+		idle := "2h"
+		if len(via) > 0 && via[0] == nsQuay {
+			idle = ""
+		}
+
 		return []proto.Setting{
-			{Name: settings.IdleTimeout, Value: "2h", Default: "5m", Usage: "how long it stays"},
+			{Name: settings.IdleTimeout, Value: idle, Default: "5m", Usage: "how long it stays"},
 			{Name: settings.Relay, Default: "none", Usage: "relays of your own"},
 		}, nil
 	}
@@ -71,8 +76,8 @@ func TestConfig(t *testing.T) {
 	g.Eq(m.pickFor, pickSetting)
 
 	view := ansi.Strip(m.View().Content)
-	g.Has(view, "how long it stays: 2h")
-	g.Has(view, "relays of your own: none")
+	g.Has(view, "how long it stays")
+	g.False(strings.Contains(view, "2h")) // what it is set to is said once it is picked
 
 	m = enter(typeStr(m, "idle"))
 	g.Eq(m.mode, modeInput)
@@ -82,6 +87,7 @@ func TestConfig(t *testing.T) {
 	view = ansi.Strip(m.View().Content)
 	g.Has(view, "Set idle-timeout to: 2h")
 	g.Has(view, "takes a duration, such as 30m or 2h, or default: 5m")
+	g.Has(view, "now: 2h")
 
 	bad := enter(typeStr(m, "soon"))
 	g.Eq(bad.mode, modeInput)
@@ -90,7 +96,7 @@ func TestConfig(t *testing.T) {
 
 	m = enter(typeStr(m, "30m"))
 	g.Eq(m.pickFor, pickMenu)
-	g.Eq(m.status, "set idle-timeout to 30m")
+	g.Eq(m.status, "set idle-timeout to 30m (was default)")
 	g.Eq(asked, []configured{{"", settings.IdleTimeout, "30m"}})
 
 	// What this machine finds wrong with it is said over the prompt, too.
@@ -106,8 +112,8 @@ func TestConfig(t *testing.T) {
 	g.Eq(m.pickFor, pickMenu)
 }
 
-// /remote-configure sets a setting on the machine of every connected namespace,
-// each once, and says how that went for each.
+// /remote-configure says how the machine of every connected namespace is set, and
+// sets a setting on each, once, saying how that went.
 func TestRemoteConfig(t *testing.T) {
 	g := got.T(t)
 
@@ -122,18 +128,40 @@ func TestRemoteConfig(t *testing.T) {
 
 	m = enter(typeStr(m, "/remote-configure"))
 	g.Eq(rows(m), []string{settings.IdleTimeout, settings.Relay})
+	g.Len(p.asked, 0) // nobody is waited for yet
 
-	m = enter(typeStr(m, "relay"))
-	g.Eq(m.input.Value(), "") // each may have another
-	g.Has(ansi.Strip(m.View().Content), "Set relay on the connected machines to:")
+	// Once a setting is picked they are asked how they are set, each once. What
+	// they differ in isn't filled in, but said; vault is off.
+	next, cmd := typeStr(m, "idle").Update(keyEnterMsg)
+	m = next.(Model)
+	g.Eq(m.mode, modeProgress)
+
+	m = settle(m, cmd)
+	g.Eq(m.mode, modeInput)
+	g.Eq(m.input.Value(), "")
+
+	view := ansi.Strip(m.View().Content)
+	g.Has(view, "Set idle-timeout on the connected machines to:")
+	g.Has(view, "now: 2h on far @ devbox, 5m (default) on quay @ qbox, not known on vault @ vbox")
+	g.Len(p.asked, 4)
+
+	// Another one picked, they are known.
+	m = send(m, keyEscMsg)
+	g.Eq(m.pickFor, pickSetting)
+
+	m = send(typeStr(m, "relay"), keyEnterMsg)
+	g.Eq(m.input.Value(), settings.Unset)
+	g.True(m.input.selected)
+	g.Has(ansi.Strip(m.View().Content), "now: none (default) on 2 machines, not known on vault @ vbox")
+	g.Len(p.asked, 4)
 
 	// Nothing typed sets nothing, on any of them.
-	m = enter(m)
+	m = enter(send(m, keyBackspaceMsg))
 	g.Eq(m.mode, modeInput)
 	g.Has(m.status, `relay takes the URL of a relay list (a DERP map), or "default"`)
 	g.Len(asked, 0)
 
-	next, cmd := typeStr(m, "https://relay.example/derp.json").Update(keyEnterMsg)
+	next, cmd = typeStr(m, "https://relay.example/derp.json").Update(keyEnterMsg)
 	m = next.(Model)
 	g.Eq(m.mode, modeProgress)
 	g.Has(ansi.Strip(m.View().Content), "tm - remote config")
@@ -147,7 +175,7 @@ func TestRemoteConfig(t *testing.T) {
 	g.Eq(m.status, "set relay on 1 machine, 1 not set, 1 had it so already")
 	g.Eq(ansi.Strip(strings.Join(m.notices, "\n")),
 		"[tm did not set relay on vault @ vbox: namespace vault is offline]\n"+
-			"[tm set relay on far @ devbox to https://relay.example/derp.json]")
+			"[tm set relay on far @ devbox to https://relay.example/derp.json (was default)]")
 
 	// Back to the default, which one of them refuses.
 	p.fail["mx"] = "tm there is too old for this"
@@ -155,6 +183,41 @@ func TestRemoteConfig(t *testing.T) {
 	g.Eq(m.status, "set relay on no machine, 2 not set, 1 had it so already")
 	g.Has(ansi.Strip(strings.Join(m.notices, "\n")),
 		"[tm did not set relay on far @ devbox: tm there is too old for this]")
+}
+
+// Many machines that are each set another way are told in a few values, for the
+// menu to stay short, and none is left out of the count.
+func TestConfigValuesBounded(t *testing.T) {
+	g := got.T(t)
+
+	c := configPlan{remote: true}
+	for _, v := range []string{"1h", "2h", "", "3h", "4h", "2h"} {
+		c.jobs = append(c.jobs, fleetJob{
+			label: "m" + v, set: []proto.Setting{{Name: "a", Value: v, Default: "5m"}},
+		})
+	}
+
+	g.Eq(c.now(proto.Setting{Name: "a"}), "1h on m1h, 2h on 2 machines, 5m (default) on m, others on 2 machines")
+
+	_, same := c.shared(proto.Setting{Name: "a"})
+	g.False(same)
+}
+
+// Esc gives up asking the machines how they are set, for the list again.
+func TestRemoteConfigGivenUp(t *testing.T) {
+	g := got.T(t)
+
+	var asked []configured
+
+	m := enter(typeStr(configMenu(g, t, yards(), &asked), "/remote-config"))
+
+	next, cmd := typeStr(m, "relay").Update(keyEnterMsg)
+	m = next.(Model)
+	g.Has(ansi.Strip(m.View().Content), "tm - remote config")
+
+	m = settle(send(m, keyEscMsg), cmd)
+	g.Eq(m.mode, modePick)
+	g.Eq(m.pickFor, pickSetting)
 }
 
 // The prompt and the list fit a short, narrow terminal.

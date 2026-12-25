@@ -31,16 +31,29 @@ type fleetTask struct {
 	title  string
 	doing  string
 	footer string
-	// do asks the machine at the end of path via, and says what that changed
-	// there — its new release, a setting's value — and whether it did. It runs
-	// off to the side, so it uses nothing of the Model.
-	do func(via []string) (now string, changed bool, err error)
+	// do asks the machine at the end of path via. It runs off to the side, so it
+	// uses nothing of the Model.
+	do func(via []string) (fleetAnswer, error)
+	// then, when set, goes on with what the machines of w answered, in place of
+	// saying how it went: the task only asked something, and can be given up.
+	// giveUp then opens the step before.
+	then   func(m Model, w *fleetWalk) (tea.Model, tea.Cmd)
+	giveUp func(m *Model)
 	// done and failed are the lines left in the scrollback for a machine called
 	// name that did it, or didn't, and status what the header says after: how
 	// many did it, didn't, and had nothing to do.
 	done   func(name, now string) string
 	failed func(name, reason string) string
 	status func(done, failed, same int) string
+}
+
+// fleetAnswer is what a machine answered: whether what it was asked changed
+// something there, and what that is now — its release, a setting's value — or,
+// when it was asked that, how its tm is set.
+type fleetAnswer struct {
+	now     string
+	changed bool
+	set     []proto.Setting
 }
 
 // fleetAsk is a connected namespace whose machine is asked which it is, and
@@ -53,14 +66,14 @@ type fleetAsk struct {
 
 // fleetJob is one machine that was asked, and how that went.
 type fleetJob struct {
+	fleetAnswer
+
 	// label is what the machine is called — the first of its namespaces, and
 	// its host — and via the path to it: that namespace.
 	label string
 	via   []string
 
 	answered bool
-	now      string
-	changed  bool
 	err      error
 }
 
@@ -87,9 +100,9 @@ type fleetMachineMsg struct {
 // fleetDoneMsg carries how asking a machine went back from the background: job
 // at of walk number gen.
 type fleetDoneMsg struct {
+	fleetAnswer
+
 	gen, at int
-	now     string
-	changed bool
 	err     error
 }
 
@@ -168,10 +181,11 @@ func (m Model) askFleet() (tea.Model, tea.Cmd) {
 }
 
 // startJobs has each of the machines jobs are for do task, for a command that
-// knows which they are.
-func (m Model) startJobs(task fleetTask, jobs []fleetJob) (tea.Model, tea.Cmd) {
+// knows which they are: asks is how finding that out went, if it is to be said
+// for those that didn't answer.
+func (m Model) startJobs(task fleetTask, asks []fleetAsk, jobs []fleetJob) (tea.Model, tea.Cmd) {
 	m.fleetGen++
-	m.fleet = &fleetWalk{fleetTask: task, gen: m.fleetGen, jobs: jobs}
+	m.fleet = &fleetWalk{fleetTask: task, gen: m.fleetGen, asks: asks, jobs: jobs}
 	m.mode = modeProgress
 	m.status = ""
 
@@ -190,9 +204,9 @@ func (m Model) runFleet() (tea.Model, tea.Cmd) {
 
 	for at, job := range w.jobs {
 		cmds = append(cmds, patient(func() tea.Msg {
-			now, changed, err := w.do(job.via)
+			res, err := w.do(job.via)
 
-			return fleetDoneMsg{gen: w.gen, at: at, now: now, changed: changed, err: err}
+			return fleetDoneMsg{fleetAnswer: res, gen: w.gen, at: at, err: err}
 		}))
 	}
 
@@ -208,7 +222,7 @@ func (m Model) onFleetDone(msg fleetDoneMsg) (tea.Model, tea.Cmd) {
 	}
 
 	job := &w.jobs[msg.at]
-	job.answered, job.now, job.changed, job.err = true, msg.now, msg.changed, msg.err
+	job.answered, job.fleetAnswer, job.err = true, msg.fleetAnswer, msg.err
 
 	if slices.ContainsFunc(w.jobs, func(j fleetJob) bool { return !j.answered }) {
 		return m, nil
@@ -220,9 +234,15 @@ func (m Model) onFleetDone(msg fleetDoneMsg) (tea.Model, tea.Cmd) {
 // fleetDone ends a walk: a line in the scrollback for each machine that did
 // what it was asked, and for each that didn't — one that couldn't be asked
 // which it is among them, by each of its namespaces — and the count of them in
-// the header, over the main menu.
+// the header, over the main menu. A task that asked something goes on with that.
 func (m Model) fleetDone() (tea.Model, tea.Cmd) {
 	w := m.fleet
+
+	if w.then != nil {
+		m.fleet = nil
+
+		return w.then(m, w)
+	}
 
 	var (
 		cmds               []tea.Cmd
@@ -283,13 +303,17 @@ func fleetStatus(did string, done, failed, same int, failedAs, sameAs string) st
 	return strings.Join(parts, ", ")
 }
 
+// giveUpFooter is under the line that says how far asking the machines something
+// is, which changes nothing there.
+const giveUpFooter = "a machine that is off is waited for; esc gives up"
+
 // viewFleet shows how far a walk is: with asking which machines the connected
 // namespaces are on, or with asking those.
 func (m Model) viewFleet() string {
 	w := m.fleet
 
 	what, done, total := "Asking the connected namespaces which machines they are on", 0, len(w.asks)
-	footer := "a machine that is off is waited for; esc gives up"
+	footer := giveUpFooter
 
 	for _, a := range w.asks {
 		if a.done {
