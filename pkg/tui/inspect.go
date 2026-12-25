@@ -23,6 +23,7 @@ import (
 // The rows the pages about a namespace, a session and tm as a whole share.
 const (
 	rowName    = "name"
+	rowState   = "state"
 	rowMachine = "machine"
 	rowDisk    = "disk usage"
 )
@@ -189,7 +190,6 @@ func writePeers(b *strings.Builder, peers []proto.Link, now time.Time) {
 		return
 	}
 
-	th := styles()
 	cells := [][]string{{"reached", "for", "sent", "received"}}
 
 	for _, p := range peers {
@@ -198,10 +198,7 @@ func writePeers(b *strings.Builder, peers []proto.Link, now time.Time) {
 		})
 	}
 
-	lines := columns(cells, func(col int) bool { return col > 0 })
-	lines[0] = th.dim.Render(lines[0])
-
-	b.WriteString(th.session.Render("Connected machines") + "\n  " + strings.Join(lines, "\n  ") + "\n\n")
+	b.WriteString(table("Connected machines", cells, "for", "sent", "received") + "\n\n")
 }
 
 // ago is how long ago t was (see uptime).
@@ -258,7 +255,7 @@ func (m Model) viewSessionInspection(s client.SessionInspection, now time.Time) 
 	}
 
 	rows := [][2]string{
-		{rowName, s.Name}, {"id", s.ID}, {"state", m.sessionState(s.Session)},
+		{rowName, s.Name}, {"id", s.ID}, {rowState, m.sessionState(s.Session)},
 		{"namespace", m.nsLabel(s.Namespace)}, {rowMachine, machine},
 	}
 

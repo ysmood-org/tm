@@ -100,10 +100,17 @@ func TestWholeAddressNeedsNoRelayList(t *testing.T) {
 	g.Cleanup(func() { _ = tun.Close() })
 	g.False(tun.Used())
 
+	g.Eq(tun.Relay(), "")
+
 	c, err := tun.Dial(ctx)
 	g.E(err)
 	g.True(tun.Used())
 	g.E(c.Close())
+
+	// The address doesn't say what the relay is called: it goes by its host, not
+	// by the number tailcat makes up for it.
+	g.Eq(tun.Relay(), ci.Region[0].Nodes[0].HostName)
+	g.Neq(share.Relay(), tun.Relay())
 }
 
 // A relay list is good when it can be fetched and names a relay.

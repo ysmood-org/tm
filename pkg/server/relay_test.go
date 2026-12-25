@@ -3,6 +3,8 @@
 package server
 
 import (
+	"encoding/json"
+	"net/http"
 	"testing"
 	"time"
 
@@ -10,6 +12,7 @@ import (
 	"github.com/ysmood-org/tm/pkg/settings"
 	"github.com/ysmood-org/tm/pkg/transport"
 	"github.com/ysmood-org/tm/pkg/transport/transporttest"
+	"tailscale.com/tailcfg"
 )
 
 // ways is the address e's connection to namespace ns goes to, while it is up,
@@ -91,6 +94,30 @@ func secondHand(t *testing.T) (url string, stop func()) {
 	return <-up, func() { close(down); <-done }
 }
 
+// namedRelay is a relay of its own whose list calls it name and code: the lists
+// of transporttest all call theirs the same.
+func (e *shareEnv) namedRelay(t *testing.T, name, code string) (url string) {
+	t.Helper()
+
+	res, err := http.Get(transporttest.Relay(t)) //nolint:noctx // a local test server
+	e.E(err)
+
+	defer func() { _ = res.Body.Close() }()
+
+	var dm tailcfg.DERPMap
+
+	e.E(json.NewDecoder(res.Body).Decode(&dm))
+
+	for _, r := range dm.Regions {
+		r.RegionName, r.RegionCode = name, code
+	}
+
+	s := e.Serve()
+	s.Route("/", ".json", dm)
+
+	return s.URL()
+}
+
 // Relays set on a machine by another that connected its namespace are used by
 // it from then on, with nothing set there, while the address the namespace had
 // works as ever; and unset, the default ones are, again.
@@ -106,7 +133,7 @@ func TestRelaySetFromAnotherMachine(t *testing.T) {
 	_, before := w.ways(hub.ID)
 	w.Eq(before.RelayAddr, "")
 
-	own := transporttest.Relay(t)
+	own := x.namedRelay(t, "My Own", "own")
 
 	done, err := w.c.Configure([]string{hub.ID}, settings.Relay, own)
 	w.E(err)
@@ -123,6 +150,25 @@ func TestRelaySetFromAnotherMachine(t *testing.T) {
 	x.E(err)
 	x.Has(st.Shared[0].Relay, ", or else ")
 	x.Len(st.Shared[0].Peers, 1)
+
+	// w says the relay's name, which only x's list has, where it says how x is
+	// reached; of a tm that doesn't tell it, its host.
+	const name = "My Own (own)"
+
+	far := func() proto.StatusNamespace {
+		st, err := w.c.Status(hub.ID, proto.LinksOwn)
+		w.E(err)
+
+		return st.Remotes[0]
+	}
+	w.Eq(far().Relay, name)
+
+	if l := far(); l.Path == proto.PathRelayed {
+		w.Eq(l.Via, name)
+	}
+
+	w.srv.syncRemote(w.srv.remote(hub.ID), hub.Name, "", &proto.Reach{Addr: at.Addr, RelayAddr: at.RelayAddr})
+	w.Eq(far().Relay, "127.0.0.1")
 
 	// The address given out is still the one every tm can use, and it works.
 	addr, err := x.c.ShareNamespace(hub.ID)
@@ -239,7 +285,7 @@ func TestRelayAlone(t *testing.T) {
 	x.E(x.visitAs(addr, one))
 
 	at := x.srv.reach(work.ID)
-	x.Eq(*at, proto.Reach{RelayAddr: addr})
+	x.Eq(*at, proto.Reach{RelayAddr: addr, Relay: "test"})
 
 	// Rotated meanwhile, nobody let in before gets in by the old address, though
 	// the share is waiting for the default relays still.

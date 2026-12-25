@@ -115,18 +115,24 @@ func (s *Server) measure(row *proto.StatusNamespace) {
 	}
 
 	r.mu.Lock()
-	tun, up := r.tun, r.c != nil
-	r.mu.Unlock()
 
-	if tun == nil || !up {
+	tun := r.tun
+	if tun == nil || r.c == nil {
+		r.mu.Unlock()
+
 		return
 	}
 
-	row.Relay = tun.Relay()
+	row.Relay = r.relayName()
+	r.mu.Unlock()
 
 	ctx, cancel := context.WithTimeout(context.Background(), statusTimeout)
 	defer cancel()
 
 	// What it couldn't measure in time it leaves out.
 	row.Link, _ = tun.Link(ctx)
+
+	if row.Path == proto.PathRelayed {
+		row.Via = row.Relay
+	}
 }

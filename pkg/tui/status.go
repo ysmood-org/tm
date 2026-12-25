@@ -3,6 +3,7 @@ package tui
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -206,29 +207,23 @@ func (m Model) viewStatus(now time.Time) string {
 // writeSessions writes the table of the sessions under title, or that there
 // are none.
 func (m Model) writeSessions(b *strings.Builder, title string, now time.Time) {
-	th := styles()
-
-	b.WriteString(th.session.Render(title))
-	b.WriteString("\n")
-
 	if len(m.stats.rows) == 0 {
-		b.WriteString("  ")
-		b.WriteString(th.dim.Render("none"))
+		th := styles()
+		b.WriteString(th.session.Render(title) + "\n  " + th.dim.Render("none"))
 
 		return
 	}
 
-	b.WriteString(m.statusTable(now))
+	b.WriteString(m.statusTable(title, now))
 }
 
-// statusTable lays the session rows out in aligned columns under a dim header:
+// statusTable lays the session rows out as a table under title (see table):
 // name (and namespace, in the "*" view where names from different namespaces
 // sit side by side), the worker's pid, how long the session has been up, and
 // what its directory holds on disk. The session this menu is framed inside is
 // marked "current", and one that doesn't run "stopped", as in the session
 // choosers.
-func (m Model) statusTable(now time.Time) string {
-	th := styles()
+func (m Model) statusTable(title string, now time.Time) string {
 	s := m.stats
 	allNS := s.ns == proto.AllNamespaces
 
@@ -261,13 +256,7 @@ func (m Model) statusTable(now time.Time) string {
 		cells = append(cells, row)
 	}
 
-	// The numbers read best right-aligned, so their units line up.
-	right := map[string]bool{"pid": true, "up": true, "disk": true}
-
-	lines := columns(cells, func(col int) bool { return right[head[col]] })
-	lines[0] = th.dim.Render(lines[0])
-
-	return "  " + strings.Join(lines, "\n  ")
+	return table(title, cells, "pid", "up", "disk")
 }
 
 // columns pads a table's cells into aligned lines, two spaces between columns;
@@ -397,46 +386,49 @@ func (m Model) writeNamespaces(b *strings.Builder) {
 	s := m.stats
 
 	if len(s.shared) > 0 {
-		rows := make([][2]string, 0, len(s.shared))
+		cells := make([][]string, 0, 1+len(s.shared))
+		cells = append(cells, []string{rowName, rowState})
 
 		for _, n := range s.shared {
-			state := cmp.Or(n.State, "shared")
-
-			rows = append(rows, [2]string{m.nsLabel(n.ID), state})
+			cells = append(cells, []string{m.nsLabel(n.ID), cmp.Or(n.State, "shared")})
 		}
 
-		m.writeSection(b, "Shared namespaces", rows)
+		b.WriteString(table("Shared namespaces", cells) + "\n\n")
 	}
 
 	if len(s.remotes) > 0 {
-		rows := make([][2]string, 0, len(s.remotes))
+		cells := make([][]string, 0, 1+len(s.remotes))
+		cells = append(cells, []string{rowName, "host", rowState, colRTT, "reached"})
 
+		// How it is reached, or why it can't be; /inspect-namespace says more.
 		for _, n := range s.remotes {
-			rows = append(rows, [2]string{m.nsLabel(n.ID), remoteSummary(n)})
+			rtt := "-"
+			if n.RTT > 0 {
+				rtt = roundTrip(n.RTT)
+			}
+
+			cells = append(cells, []string{
+				m.nsLabel(n.ID), n.Host, cmp.Or(n.State, "connected"), rtt, cmp.Or(linkPath(n.Link), "-"),
+			})
 		}
 
-		m.writeSection(b, "Remote namespaces", rows)
+		b.WriteString(table("Remote namespaces", cells, colRTT) + "\n\n")
 	}
 }
 
-// remoteSummary is a remote namespace's /status line: where it lives, and how
-// it is reached or why it can't be. /inspect-namespace says more.
-func remoteSummary(n proto.StatusNamespace) string {
-	parts := []string{"on " + n.Host}
+// colRTT is the column of the round trips.
+const colRTT = "round trip"
 
-	if n.State != "" {
-		parts = append(parts, n.State)
-	}
+// table is a titled table: its cells in aligned columns (see columns), the first
+// row, which names them, dim. The columns named by right are aligned there: the
+// numbers read best so, their units lined up.
+func table(title string, cells [][]string, right ...string) string {
+	th := styles()
 
-	if n.RTT > 0 {
-		parts = append(parts, roundTrip(n.RTT)+" round trip")
-	}
+	lines := columns(cells, func(col int) bool { return slices.Contains(right, cells[0][col]) })
+	lines[0] = th.dim.Render(lines[0])
 
-	if n.Path != "" {
-		parts = append(parts, linkPath(n.Link))
-	}
-
-	return strings.Join(parts, ", ")
+	return th.session.Render(title) + "\n  " + strings.Join(lines, "\n  ")
 }
 
 // linkPath is the path a machine is reached by, and via what: "direct via

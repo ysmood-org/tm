@@ -491,7 +491,9 @@ The default relays stay the fallback, whatever the setting names:
   the relay's details. `/share-namespace` goes on showing the first, which every `tm` can use; it
   shows the second only while the default relays can't be reached.
 - The machines let in are told the second address each time they ask how the namespace is, and keep
-  it beside the first. They connect by it first, and by the first when it doesn't answer within 5
+  it beside the first, with what its relay is called: the address holds the relay's host and not its
+  name, and the machines that connect haven't the list. One whose `tm` is from before it said so has
+  its relay go by the host. They connect by it first, and by the first when it doesn't answer within 5
   seconds; then they leave the relays set alone for 10 minutes, unless the default ones fail too.
 - A machine that is connected moves to the relays set once a connection through them is up, and only
   while no terminal, copy or forwarded port of its own goes through the other: those stay where
@@ -729,9 +731,10 @@ is the sharing machine's, with all of its namespaces — the ones it connected f
 
 `/status` shows tm as a whole: how many sessions run (in total and in the current namespace), how
 many namespaces there are, how much disk tm's home takes, where it keeps its files and sockets, and
-the server's process id and uptime. It lists the namespaces you share, and the ones you connected,
-with their round-trip time and whether the connection is direct, and at which address the other
-machine answers, or relayed, and through which of the relay's regions. That address is the one this
+the server's process id and uptime. A table lists the namespaces you share, and another the ones you
+connected, with the machine each is on, how it is doing, its round-trip time and whether the connection
+is direct, and at which address the other machine answers, or relayed, and through which of the relay's
+regions, by its name and code: `relayed via Tokyo (tok)`. That address is the one this
 machine sees: on the same network the other machine's own, across the internet usually its
 router's. Below that, each session in the current namespace (every session of this machine, in `*`)
 with its worker's process id, uptime and disk use — mostly its history log, so this is where to look

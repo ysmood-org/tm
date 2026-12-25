@@ -18,6 +18,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"github.com/tailscale/tailcat"
 	"github.com/ysmood-org/tm/pkg/proto"
@@ -296,7 +297,7 @@ func (s *Share) Links(streams []net.Conn) []proto.Link {
 		}
 
 		if p := st.Peer[node]; p != nil {
-			out[i] = link(p.CurAddr, p.Relay)
+			out[i] = link(p.CurAddr, s.relay)
 			out[i].Sent, out[i].Received = p.TxBytes, p.RxBytes
 		}
 	}
@@ -359,8 +360,10 @@ func (s *Share) Close() error {
 type Tunnel struct {
 	c     *tailcat.Client
 	proof []byte
-	// relayURL is where its relay list is from (see Options.DERPMapURL).
+	// relayURL is where its relay list is from (see Options.DERPMapURL), and
+	// whole is set when its address needs none: it carries its relay.
 	relayURL string
+	whole    bool
 
 	// since is when its first stream opened, in UnixNano, and sent and received
 	// the bytes its streams carried (see Link).
@@ -400,7 +403,10 @@ func NewTunnel(addr string, opt Options) *Tunnel {
 	c.DERPMapCache = relays
 	c.Logf = opt.logf(addr)
 
-	return &Tunnel{c: c, proof: id.proof(node.Public()), relayURL: opt.DERPMapURL}
+	ci, err := tailcat.ParseAddr(tailcat.Addr(addr))
+	whole := err == nil && len(ci.Region) > 0
+
+	return &Tunnel{c: c, proof: id.proof(node.Public()), relayURL: opt.DERPMapURL, whole: whole}
 }
 
 // Dial opens a stream to the remote namespace's server, opening it with the
@@ -455,7 +461,7 @@ func (t *Tunnel) Link(ctx context.Context) (proto.Link, error) {
 
 	r, err := repeat(ctx, pingAgain, t.c.DiscoPing)
 	if err == nil {
-		l = link(r.Endpoint, r.DERPRegionCode)
+		l = link(r.Endpoint, t.Relay())
 		l.RTT = time.Duration(r.LatencySeconds * float64(time.Second))
 	}
 
@@ -513,32 +519,74 @@ func repeat[T any](ctx context.Context, every time.Duration, ask func(context.Co
 }
 
 // Relay is the relay region the tunnel goes through until it is direct (see
-// regionName); empty until the tunnel is up.
-func (t *Tunnel) Relay() string { return regionName(t.c.DERPRegion()) }
-
-// link is a path to a machine: direct, to endpoint, when there is one, else
-// through the relay region with the given code.
-func link(endpoint, region string) proto.Link {
-	if endpoint != "" {
-		return proto.Link{Path: "direct", Via: endpoint}
+// regionName); empty until the tunnel is up. An address that carries its relay
+// (see Options.WholeAddr) doesn't say what that is called, so it goes by its host
+// here: only the machine that shares the namespace knows its name.
+func (t *Tunnel) Relay() string {
+	r := t.c.DERPRegion()
+	if t.whole {
+		return relayHost(r)
 	}
 
-	return proto.Link{Path: "relayed", Via: region}
+	return regionName(r)
+}
+
+// link is a path to a machine: direct, to endpoint, when there is one, else
+// through the relay region called region.
+func link(endpoint, region string) proto.Link {
+	if endpoint != "" {
+		return proto.Link{Path: proto.PathDirect, Via: endpoint}
+	}
+
+	return proto.Link{Path: proto.PathRelayed, Via: region}
 }
 
 // regionName is what a relay region is called: its name and code, "Tokyo
-// (tok)", or the one of them the relay list has.
+// (tok)", or the one of them the relay list has, or, with neither, its host.
 func regionName(r *tailcfg.DERPRegion) string {
-	switch {
-	case r == nil:
+	if r == nil {
 		return ""
-	case r.RegionName == "" || r.RegionName == r.RegionCode:
-		return r.RegionCode
-	case r.RegionCode == "":
-		return r.RegionName
 	}
 
-	return r.RegionName + " (" + r.RegionCode + ")"
+	name, code := Printable(r.RegionName), Printable(r.RegionCode)
+
+	switch {
+	case name == "" && code == "":
+		return relayHost(r)
+	case name == "" || name == code:
+		return code
+	case code == "":
+		return name
+	}
+
+	return name + " (" + code + ")"
+}
+
+// relayHost is the host of relay region r's first relay.
+func relayHost(r *tailcfg.DERPRegion) string {
+	if r == nil {
+		return ""
+	}
+
+	for _, n := range r.Nodes {
+		if n != nil && !n.STUNOnly {
+			return Printable(n.HostName)
+		}
+	}
+
+	return ""
+}
+
+// Printable is s, which a relay list or another machine says, without what would
+// do something to the terminal it is shown on.
+func Printable(s string) string {
+	return strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsPrint(r) {
+			return r
+		}
+
+		return -1
+	}, s))
 }
 
 // counted is a tunnel's stream, whose bytes the tunnel counts.

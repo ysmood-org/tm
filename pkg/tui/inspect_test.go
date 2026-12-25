@@ -88,7 +88,7 @@ func TestInspectFarNamespace(t *testing.T) {
 
 	n.Path, n.Via = pathRelayed, regionTok
 	v = ansi.Strip(m.viewInspection(n, now))
-	g.Has(rowOf(g, v, "  connection"), "relayed via tok")
+	g.Has(rowOf(g, v, "  connection"), "relayed via "+regionTok)
 
 	// What couldn't be measured is left out.
 	v = ansi.Strip(m.viewInspection(client.Inspection{ID: nsFar, Host: devbox}, now))
@@ -130,7 +130,7 @@ func TestInspectSharedNamespace(t *testing.T) {
 	g.Has(rowOf(g, v, "  let in"), "3 machines, 2 connected")
 	g.Has(v, "Connected machines")
 	g.Eq(strings.Fields(rowOf(g, v, farAddr)), []string{"direct", "via", farAddr, "1h", "0m", "7.0", "MiB", "1.0", "KiB"})
-	g.Has(rowOf(g, v, "relayed via tok"), "0s")
+	g.Has(rowOf(g, v, "relayed via "+regionTok), "0s")
 }
 
 // Leaving the list, or picking another namespace in it, drops the answer

@@ -853,6 +853,7 @@ func (s *Server) syncRemote(r *remote, name, host string, reach *proto.Reach) {
 
 	if reach != nil {
 		at.Addr, at.RelayAddr = cmp.Or(reach.Addr, at.Addr), reach.RelayAddr
+		at.Relay = transport.Printable(reach.Relay)
 	}
 
 	if at.RelayAddr != r.ns.Remote.RelayAddr {

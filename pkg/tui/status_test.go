@@ -22,7 +22,7 @@ const farAddr = "203.0.113.7:41641"
 const (
 	pathDirect  = "direct"
 	pathRelayed = "relayed"
-	regionTok   = "tok"
+	regionTok   = "Tokyo (tok)"
 )
 
 // statusStore holds three sessions: the current one and sessWeb in the default
@@ -181,29 +181,47 @@ func TestColumns(t *testing.T) {
 	})
 }
 
-// The status screen says how the server and the shared and remote namespaces
-// are doing.
+// The status screen says how the server is doing, and the shared and the remote
+// namespaces in tables, whose columns are named and as wide as what they hold: a
+// long name keeps to its row.
 func TestStatusNamespaces(t *testing.T) {
 	g := got.T(t)
 
-	g.Eq(remoteSummary(proto.StatusNamespace{Host: devbox, RTT: 12 * time.Millisecond, Path: pathDirect}),
-		"on devbox, 12ms round trip, direct")
-	g.Eq(remoteSummary(proto.StatusNamespace{Host: devbox, State: "offline"}), "on devbox, offline")
-	g.Eq(remoteSummary(proto.StatusNamespace{Host: devbox, Path: pathDirect, Via: farAddr}),
-		"on devbox, direct via "+farAddr)
-	g.Eq(remoteSummary(proto.StatusNamespace{Host: devbox, Path: pathRelayed, Via: regionTok}),
-		"on devbox, relayed via tok")
+	const long = "account-creator-development"
 
 	m := send(New(newAPI(statusStore(g, t))), wide)
-	m.stats.shared = []proto.StatusNamespace{{ID: nsWork, State: proto.StateStarting}}
-	m.stats.remotes = []proto.StatusNamespace{{ID: nsFar, Host: devbox, Path: pathRelayed}}
+	m.stats.shared = []proto.StatusNamespace{{ID: nsWork, State: proto.StateStarting}, {ID: nsDefault}}
+	m.stats.remotes = []proto.StatusNamespace{
+		{ID: long, Host: devbox, State: proto.StateIdle},
+		{ID: nsFar, Host: "qbox-with-a-name", RTT: 12 * time.Millisecond, Path: pathDirect, Via: farAddr},
+		{ID: nsYard, Host: hostY, Path: pathRelayed, Via: regionTok},
+		{ID: nsVault, Host: hostV, State: "offline: its server stopped"},
+	}
 	m.stats.serverPID = 4242
 	m.stats.serverStarted = time.Now().Add(-time.Hour)
 
-	v := m.viewStatus(time.Now())
+	v := ansi.Strip(m.viewStatus(time.Now()))
 	g.Has(v, "pid 4242, up 1h")
-	g.Has(v, "starting")
-	g.Has(v, "on devbox, relayed")
+
+	section := func(title string) string {
+		_, after, _ := strings.Cut(v, title+"\n")
+		table, _, _ := strings.Cut(after, "\n\n")
+
+		return table
+	}
+
+	g.Eq(section("Shared namespaces"), strings.Join([]string{
+		"  name     state",
+		"  work     starting",
+		"  default  shared",
+	}, "\n"))
+	g.Eq(section("Remote namespaces"), strings.Join([]string{
+		"  name                         host              state                        round trip  reached",
+		"  account-creator-development  devbox            idle                                  -  -",
+		"  far                          qbox-with-a-name  connected                          12ms  direct via " + farAddr,
+		"  yard                         ybox              connected                             -  relayed via " + regionTok,
+		"  vault                        vbox              offline: its server stopped           -  -",
+	}, "\n"))
 }
 
 // On a narrow terminal a /help description wraps, its lines lined up under its

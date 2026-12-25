@@ -191,6 +191,10 @@ type Remote struct {
 	// Addr, which stays the fallback. The namespace's server says it once the
 	// namespace is connected (see Reach), and it is as secret as Addr.
 	RelayAddr string `json:"relayAddr,omitempty"`
+	// Relay is what the relay region of RelayAddr is called, as in "Tokyo (tok)",
+	// which the address doesn't say. Empty when its machine's tm is from before it
+	// said so.
+	Relay string `json:"relay,omitempty"`
 	// Host is the remote server's hostname, from its hello reply.
 	Host string `json:"host"`
 }
@@ -200,6 +204,7 @@ type Remote struct {
 type Reach struct {
 	Addr      string `json:"addr,omitempty"`
 	RelayAddr string `json:"relayAddr,omitempty"`
+	Relay     string `json:"relay,omitempty"`
 }
 
 // IsRemote reports whether the namespace lives on another server.
@@ -262,11 +267,18 @@ type Access struct {
 	Exe string `json:"exe,omitempty"`
 }
 
+// The paths a machine is reached by (see Link.Path).
+const (
+	PathDirect  = "direct"
+	PathRelayed = "relayed"
+)
+
 // Link is how a machine is reached over tailcat: the one a connected namespace
 // lives on, or one connected to a namespace shared here.
 type Link struct {
 	// Path is "direct" or "relayed", and Via the ip:port the machine is reached
-	// at directly, as this one sees it, or the code of the relay's region.
+	// at directly, as this one sees it, or the relay's region (see
+	// StatusNamespace.Relay).
 	Path string `json:"path,omitempty"`
 	Via  string `json:"via,omitempty"`
 	// RTT is the round trip over that path; 0 when it wasn't measured.

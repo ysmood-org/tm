@@ -246,7 +246,7 @@ func (s *Server) reach(id string) *proto.Reach {
 	}
 
 	if sh.via != nil {
-		at.RelayAddr = sh.via.t.Addr()
+		at.RelayAddr, at.Relay = sh.via.t.Addr(), sh.via.t.Relay()
 	}
 
 	return at
@@ -270,6 +270,17 @@ func (sh *share) relays() string {
 	}
 
 	return def
+}
+
+// relayName is what the relay r's tunnel goes through until it is direct is
+// called: as the namespace's machine says, for one it has set, else as the tunnel
+// knows it. The caller holds r.mu.
+func (r *remote) relayName() string {
+	if at := r.ns.Remote; at.Relay != "" && r.over == at.RelayAddr {
+		return at.Relay
+	}
+
+	return r.tun.Relay()
 }
 
 // aim is the address of r to connect by: the one on the relays its machine has
