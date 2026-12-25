@@ -57,6 +57,9 @@ type passWalk struct {
 	dest    client.ReachMachine
 	already int
 	jobs    []passJob
+	// copying is set when it is a /copy-settings that looks for the machines
+	// (see copysettings.go).
+	copying *settingsCopy
 }
 
 // relabel names what was found, once all of it is, so that no two rows read
@@ -130,11 +133,15 @@ func (m Model) askMachine(via []string) tea.Cmd {
 
 // showPass opens /pass-namespaces: it starts looking at what the machines in
 // reach have connected, from this one, behind a line that says how far it is.
-func (m Model) showPass() (tea.Model, tea.Cmd) {
+func (m Model) showPass() (tea.Model, tea.Cmd) { return m.lookAround(nil) }
+
+// lookAround starts looking at the machines in reach, for a /copy-settings when
+// copying is set.
+func (m Model) lookAround(copying *settingsCopy) (tea.Model, tea.Cmd) {
 	m.namespaces()
 
 	m.passGen++
-	m.pass = &passWalk{gen: m.passGen, Reach: client.NewReach(m.nsList)}
+	m.pass = &passWalk{gen: m.passGen, Reach: client.NewReach(m.nsList), copying: copying}
 	m.mode = modeProgress
 	m.status = ""
 
@@ -144,7 +151,8 @@ func (m Model) showPass() (tea.Model, tea.Cmd) {
 // onPassMachine takes a machine's answer: the machine and what it has
 // connected are noted, and each of those machines not asked yet is asked in
 // turn, while the path to it is no longer than proto.MaxHops. Once every
-// machine asked has answered, the menu asks which machine is to connect.
+// machine asked has answered, the menu asks which machine is to connect, or for
+// a /copy-settings whose settings to copy.
 func (m Model) onPassMachine(msg passMachineMsg) (tea.Model, tea.Cmd) {
 	w := m.pass
 	if w == nil || msg.gen != w.gen || w.jobs != nil {
@@ -172,7 +180,12 @@ func (m Model) onPassMachine(msg passMachineMsg) (tea.Model, tea.Cmd) {
 	}
 
 	w.relabel()
-	m.showPassTo()
+
+	if w.copying != nil {
+		m.showCopyFrom()
+	} else {
+		m.showPassTo()
+	}
 
 	return m, nil
 }
@@ -198,26 +211,28 @@ func (m *Model) showPassTo() {
 	items := make([]pickerItem, 0, len(order))
 
 	for _, i := range order {
-		mc := w.Machines[i]
-
-		// As a namespace's row has it (see nsDesc).
-		mark := markOnline
-		desc := mark.glyph() + " " + mc.Host
-
-		switch {
-		case i == 0:
-			desc, mark = "this machine", markNone
-		case mc.Far != "":
-			desc += ", through " + mc.Far
-		}
-
-		items = append(items, pickerItem{
-			label: mc.Label, also: []string{mc.Host}, desc: desc, mark: mark, markAt: -1, payload: i,
-		})
+		items = append(items, machineRow(w.Machines[i], markOnline, i))
 	}
 
 	alignDescs(items)
 	m.openPicker(pickPassTo, "Pass namespaces to:", items)
+}
+
+// machineRow is the row of machine mc, marked with how it is doing, in a list to
+// pick machines from: as a namespace's has it (see nsDesc).
+func machineRow(mc client.ReachMachine, mark remoteMark, payload any) pickerItem {
+	desc := mark.glyph() + " " + mc.Host
+
+	switch {
+	case len(mc.Via) == 0:
+		desc, mark = "this machine", markNone
+	case mc.Far != "":
+		desc += ", through " + mc.Far
+	}
+
+	return pickerItem{
+		label: mc.Label, also: []string{mc.Host}, desc: desc, mark: mark, markAt: -1, payload: payload,
+	}
 }
 
 // selectPass takes the row Enter was pressed on in a step of
@@ -441,9 +456,10 @@ func progressBar(done, total, width int) string {
 }
 
 // viewProgress shows how far what is waited for on other machines is: a
-// /remote-upgrade or /remote-configure (see viewFleet), or a /pass-namespaces —
-// with looking at what the machines in reach have connected, or with passing
-// the namespaces selected.
+// /remote-upgrade, a /remote-configure or the copying of a /copy-settings (see
+// viewFleet), or a /pass-namespaces — with looking at what the machines in reach
+// have connected, as a /copy-settings does too, or with passing the namespaces
+// selected.
 func (m Model) viewProgress() string {
 	if m.fleet != nil {
 		return m.viewFleet()
@@ -468,5 +484,10 @@ func (m Model) viewProgress() string {
 		}
 	}
 
-	return m.progressBox("tm - pass namespaces", what, done, total, footer)
+	title := "tm - pass namespaces"
+	if w.copying != nil {
+		title = copyTitle
+	}
+
+	return m.progressBox(title, what, done, total, footer)
 }

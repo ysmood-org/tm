@@ -497,7 +497,7 @@ func upgradeCommand() *cli.Command {
 		Description: "Alone it upgrades this tm, and restarts its server from the new one; sessions keep\n" +
 			"running. With --remote it has the machine of every namespace connected from another\n" +
 			"one do the same, or of those named, each machine once.",
-		ArgsUsage: "[" + argNamespace + "...]",
+		ArgsUsage: argOthers,
 		Flags: []cli.Flag{
 			&cli.BoolFlag{Name: flagRemote, Usage: "upgrade tm on the machines of connected namespaces instead"},
 		},
@@ -521,10 +521,38 @@ func namedAlone(alone string) error {
 	return app.UsageError{Err: errors.New("namespaces are named with --remote: alone, " + alone)}
 }
 
+// argOthers is how a command's usage names the namespaces of other machines it may take.
+const argOthers = "[" + argNamespace + "...]"
+
+// configCopy is `tm config copy`.
+func configCopy() *cli.Command {
+	const from, to = "from", "to"
+
+	return &cli.Command{
+		Name:  "copy",
+		Usage: "copy settings of a machine in reach to others",
+		Description: "Those named are copied, or, with none named, those changed from their defaults: the\n" +
+			"rest stay as they are on the other machines. `tm namespace reach` lists the machines.\n" +
+			"It is done once: what is changed later takes another copy.\n\n" +
+			"   tm config copy --to '*'\n" +
+			"   tm config copy relay --to devbox --to devbox/build\n" +
+			"   tm config copy --from devbox --to .",
+		ArgsUsage: "[<setting>...]",
+		Flags: []cli.Flag{
+			&cli.StringSliceFlag{
+				Name: to, Required: true,
+				Usage: "a `MACHINE` to copy them to, or '*' for every other one in reach; may be given again",
+			},
+			&cli.StringFlag{Name: from, Value: ".", Usage: "the `MACHINE` whose settings they are; \".\" is this one"},
+		},
+		Action: takes(func(cmd *cli.Command, args []string) error {
+			return app.ConfigCopy(app.ConfigCopyArgs{Settings: args, From: cmd.String(from), To: cmd.StringSlice(to)})
+		}),
+	}
+}
+
 // configCommands is `tm config ...`.
 func configCommands() *cli.Command {
-	const argOthers = "[" + argNamespace + "...]"
-
 	list := func(cmd *cli.Command, args []string) error {
 		if cmd.Bool(flagRemote) {
 			return app.RemoteConfigList(args, cmd.Bool(flagJSON))
@@ -579,6 +607,7 @@ func configCommands() *cli.Command {
 					return app.ConfigSet(args[0], args[1])
 				}),
 			},
+			configCopy(),
 		},
 	}
 }

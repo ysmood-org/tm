@@ -502,6 +502,14 @@ func (a askedAPI) UpgradeMachine(via []string) (proto.Upgraded, error) {
 	return a.fakeAPI.UpgradeMachine(via)
 }
 
+func (a askedAPI) Config(via []string) ([]proto.Setting, error) {
+	if len(via) > 0 {
+		a.note("Config", "")
+	}
+
+	return a.fakeAPI.Config(via)
+}
+
 func (a askedAPI) Configure(via []string, name, value string) (proto.Configured, error) {
 	a.note("Configure", "") // it may fetch what the value names
 

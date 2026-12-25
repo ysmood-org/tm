@@ -1,9 +1,6 @@
 package tui
 
 import (
-	"strconv"
-	"strings"
-
 	tea "charm.land/bubbletea/v2"
 	"github.com/ysmood-org/tm/pkg/attach"
 )
@@ -26,26 +23,8 @@ func (m Model) showRemoteUpgrade() (tea.Model, tea.Cmd) {
 		},
 		done:   attach.UpgradedMachineNotice,
 		failed: attach.NotUpgradedNotice,
-		status: upgradesStatus,
+		status: func(done, failed, same int) string {
+			return fleetStatus("upgraded tm on", done, failed, same, "not upgraded", "on the latest release already")
+		},
 	})
-}
-
-// upgradesStatus is what the header says after a /remote-upgrade that
-// upgraded so many machines, failed to upgrade so many, and found so many on
-// the latest release already.
-func upgradesStatus(upgraded, failed, latest int) string {
-	parts := []string{"upgraded tm on no machine"}
-	if upgraded > 0 {
-		parts[0] = "upgraded tm on " + count(upgraded, "machine")
-	}
-
-	if failed > 0 {
-		parts = append(parts, strconv.Itoa(failed)+" not upgraded")
-	}
-
-	if latest > 0 {
-		parts = append(parts, strconv.Itoa(latest)+" on the latest release already")
-	}
-
-	return strings.Join(parts, ", ")
 }

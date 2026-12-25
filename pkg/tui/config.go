@@ -2,7 +2,6 @@ package tui
 
 import (
 	"cmp"
-	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -24,8 +23,8 @@ type configPlan struct {
 	setting proto.Setting
 }
 
-// showConfig opens /configure, or with remote /remote-configure: the settings, each
-// with what it is set to here in the first.
+// showConfig opens /configure, or with remote /remote-configure: the settings,
+// each with what it is set to here in the first.
 func (m *Model) showConfig(remote bool) {
 	if remote && len(m.remotes()) == 0 {
 		m.status = NoFleet
@@ -33,19 +32,11 @@ func (m *Model) showConfig(remote bool) {
 		return
 	}
 
-	var list []proto.Setting
+	list, err := m.api.Config(nil)
+	if err != nil {
+		m.status = err.Error()
 
-	if remote {
-		for _, s := range settings.All {
-			list = append(list, proto.Setting{Name: s.Name, Default: s.Default, Usage: s.Usage})
-		}
-	} else {
-		var err error
-		if list, err = m.api.Config(nil); err != nil {
-			m.status = err.Error()
-
-			return
-		}
+		return
 	}
 
 	m.conf = configPlan{remote: remote}
@@ -69,6 +60,10 @@ func (m *Model) showConfig(remote bool) {
 	alignDescs(items)
 	m.openPicker(pickSetting, prompt, items)
 }
+
+// configFooter is what the line that says how far a /remote-configure or a
+// /copy-settings is has under it.
+const configFooter = "each checks the value and goes by it at once; its sessions keep running"
 
 // askSetting asks what to set setting s to. What it is set to here is filled in,
 // selected whole; on the other machines it may be anything, so nothing is.
@@ -149,7 +144,7 @@ func (m Model) setOnFleet(name, val string) (tea.Model, tea.Cmd) {
 	return m.startFleet(fleetTask{
 		title:  "tm - remote config",
 		doing:  "Setting " + name + " on",
-		footer: "each checks the value and goes by it at once; its sessions keep running",
+		footer: configFooter,
 		do: func(via []string) (string, bool, error) {
 			done, err := api.Configure(via, name, val)
 
@@ -157,28 +152,10 @@ func (m Model) setOnFleet(name, val string) (tea.Model, tea.Cmd) {
 		},
 		done:   func(machine, now string) string { return attach.ConfiguredNotice(name, machine, now) },
 		failed: func(machine, reason string) string { return attach.NotConfiguredNotice(name, machine, reason) },
-		status: func(done, failed, same int) string { return configStatus(name, done, failed, same) },
+		status: func(done, failed, same int) string {
+			return fleetStatus("set "+name+" on", done, failed, same, "not set", "had it so already")
+		},
 	})
-}
-
-// configStatus is what the header says after a /remote-configure that set setting
-// name on so many machines, failed to on so many, and found it set so on so
-// many already.
-func configStatus(name string, done, failed, same int) string {
-	parts := []string{"set " + name + " on no machine"}
-	if done > 0 {
-		parts[0] = "set " + name + " on " + count(done, "machine")
-	}
-
-	if failed > 0 {
-		parts = append(parts, strconv.Itoa(failed)+" not set")
-	}
-
-	if same > 0 {
-		parts = append(parts, strconv.Itoa(same)+" had it so already")
-	}
-
-	return strings.Join(parts, ", ")
 }
 
 // settingNames is the settings there are, for /help.

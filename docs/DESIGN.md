@@ -798,6 +798,18 @@ upgrades them: each machine once, all at the same time, and a line in the scroll
 says how it went. It is listed once a namespace of another machine is connected, and leaves this
 machine's settings to `/configure`.
 
+`/copy-settings` copies how one machine is set to others, any of them in reach. It looks for the
+machines as [`/pass-namespaces`](#passing-namespaces) does, up to five machines away, and then asks, a
+step at a time, `esc` going back one:
+
+1. Whose settings: this machine's come first.
+2. Which of them, in a list that selects several (see [The menu](#the-menu)), each with what it is set
+   to. Those changed from their defaults are selected; one that isn't can be, and sets the others back.
+3. To which machines, in another. Every one is selected but those out of reach just then.
+
+It is done once: what is changed later, and a machine connected later, take another. A machine that
+doesn't take one of the settings still gets the rest, and its line in the scrollback says why.
+
 | Setting         | Default          | What it does                                                        |
 | --------------- | ---------------- | ------------------------------------------------------------------- |
 | `history-limit` | `500MiB`         | how large a session's [history](#history) may grow                  |
@@ -849,6 +861,7 @@ the menu without.
 | `/self-upgrade`, `/remote-upgrade`     | `tm upgrade`, `tm upgrade --remote`                  |
 | `/configure`                           | `tm config list`, `set`                              |
 | `/remote-configure`                    | `tm config list --remote`, `set --remote`            |
+| `/copy-settings`                       | `tm config copy`                                     |
 | `/service`, `/stop-server`, `/help`    | `tm service`, `tm server stop`, `--help`             |
 
 - A session is named by its id, the start of its id (4 characters or more), its name, or, where

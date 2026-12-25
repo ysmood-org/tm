@@ -61,9 +61,9 @@ type fakeAPI struct {
 	// upgrade, when set, stands in for /remote-upgrade's request to a
 	// machine to upgrade its tm.
 	upgrade func(via []string) (proto.Upgraded, error)
-	// config and configure, when set, stand in for how this machine is set and
-	// for setting a machine's setting.
-	config    func() ([]proto.Setting, error)
+	// config and configure, when set, stand in for how a machine is set and for
+	// setting a setting of it.
+	config    func(via []string) ([]proto.Setting, error)
 	configure func(via []string, name, value string) (proto.Configured, error)
 	// rename, when set, stands in for renaming a namespace.
 	rename func(id, name string) error
@@ -197,9 +197,9 @@ func (f fakeAPI) UpgradeMachine(via []string) (proto.Upgraded, error) {
 	return proto.Upgraded{}, nil
 }
 
-func (f fakeAPI) Config([]string) ([]proto.Setting, error) {
+func (f fakeAPI) Config(via []string) ([]proto.Setting, error) {
 	if f.config != nil {
-		return f.config()
+		return f.config(via)
 	}
 
 	out := make([]proto.Setting, 0, len(settings.All))

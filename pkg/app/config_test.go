@@ -143,3 +143,79 @@ func TestRemoteConfig(t *testing.T) {
 
 	w.False(strings.Contains(x.tmRun(cliConfig), own))
 }
+
+// `tm config copy` copies settings of any machine in reach to any others, as
+// /copy-settings does: from w, which connected x, to y, which only x connected,
+// and back from there. What isn't copied stays as it is.
+func TestConfigCopy(t *testing.T) {
+	x := setupTM(t)
+	opt := x.withRelay(t)
+
+	w, y := x.otherHome(), x.otherHome()
+	w.useRelay(opt)
+	y.useRelay(opt)
+
+	named(map[string]*tmEnv{wbox: w, xbox: x, yard: y})
+
+	y.spawn("yyy")
+	x.connects(y)
+	w.connects(x)
+
+	const (
+		cp, to, from, every = "copy", "--to", "--from", "*"
+
+		far = xbox + "/" + yard
+	)
+
+	own := transporttest.Relay(t)
+
+	said, code := w.tmFails(cliConfig, cp, to, every)
+	w.Eq(code, 1)
+	w.Has(said, "no setting of "+wbox+" is changed from its default")
+
+	y.tmRun(cliConfig, cliSet, settings.HistoryLimit, "2GiB")
+	w.tmRun(cliConfig, cliSet, idleSet, "30m")
+	w.tmRun(cliConfig, cliSet, relaySet, own)
+
+	out := w.tmRun(cliConfig, cp, to, every)
+	w.Has(out, xbox+" @ ")
+	w.Has(out, far+" @ ")
+	w.Eq(strings.Count(out, ": copied idle-timeout 30m, relay "+own), 2)
+	w.Has(w.tmRun(cliConfig, cp, to, far), ": had them already")
+
+	set := func(e *tmEnv) settings.Values {
+		v, err := e.st.Settings()
+		e.E(err)
+
+		return v
+	}
+
+	x.Eq(set(x), settings.Values{idleSet: "30m", relaySet: own})
+	y.Eq(set(y), settings.Values{settings.HistoryLimit: "2GiB", idleSet: "30m", relaySet: own})
+
+	// One of y's, to the two others, and a default, to y.
+	w.Has(w.tmRun(cliConfig, cp, settings.HistoryLimit, from, far, to, ".", to, xbox), "copied history-limit 2GiB")
+	w.Eq(set(w)[settings.HistoryLimit], "2GiB")
+	x.Eq(set(x)[settings.HistoryLimit], "2GiB")
+
+	w.tmRun(cliConfig, cliSet, relaySet, settings.Unset)
+	w.Has(w.tmRun(cliConfig, cp, relaySet, to, far), ": copied relay default")
+	y.Eq(set(y)[relaySet], "")
+
+	// Moved among relays, they are all reached still.
+	w.Has(w.tmRun(cliNamespace, "reach"), far)
+
+	for _, c := range []struct {
+		args []string
+		says string
+	}{
+		{[]string{cliConfig, cp}, `Required flag "to" not set`},
+		{[]string{cliConfig, cp, to, "."}, "the settings are copied from .: name another machine"},
+		{[]string{cliConfig, cp, to, "faraway"}, `no machine "faraway" in reach`},
+		{[]string{cliConfig, cp, "colour", to, xbox}, `no setting "colour": there is history-limit, `},
+	} {
+		said, code := w.tmFails(c.args...)
+		w.Desc("%q: %s", c.args, said).Eq(code, 2)
+		w.Has(said, c.says)
+	}
+}

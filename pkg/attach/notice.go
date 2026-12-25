@@ -192,6 +192,18 @@ func NotConfiguredNotice(name, machine, reason string) string {
 	return noticeLine("[tm did not set "+name+" on ", machine, ": "+reason+"]")
 }
 
+// CopiedSettingsNotice is shown after /copy-settings copied settings to the
+// machine called machine, with those that changed there.
+func CopiedSettingsNotice(machine, changed string) string {
+	return noticeLine("[tm copied settings to ", machine, ": "+changed+"]")
+}
+
+// NotCopiedSettingsNotice is shown when that machine didn't take every one of
+// them, with why.
+func NotCopiedSettingsNotice(machine, reason string) string {
+	return noticeLine("[tm did not copy every setting to ", machine, ": "+reason+"]")
+}
+
 // NamespaceGoneNotice is shown when the namespace of the session the relay is on
 // went away under it: a remote namespace whose address was rotated or
 // unshared, or whose server stopped.

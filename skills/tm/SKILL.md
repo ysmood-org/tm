@@ -118,7 +118,8 @@ the user asks for exactly that:
 
 - `tm namespace share`, `rotate`, `unshare`, `connect`, `pass`, `drop`
 - `tm upgrade`, `tm service`, `tm server`
-- `tm config set`, which with `--remote` changes the other machines' tm too
+- `tm config set`, which with `--remote` changes the other machines' tm too, and `tm config copy`,
+  which copies one machine's settings to others
 
 A shared namespace's address lets a machine use the user's shells. Never
 print it, store it, or pass `--print`, unless the user asks for the address

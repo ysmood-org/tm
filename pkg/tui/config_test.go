@@ -22,7 +22,7 @@ func configMenu(g got.G, t *testing.T, p *park, asked *[]configured) Model {
 	m := upgradeMenu(g, t, p)
 	api := m.api.(fakeAPI)
 
-	api.config = func() ([]proto.Setting, error) {
+	api.config = func([]string) ([]proto.Setting, error) {
 		return []proto.Setting{
 			{Name: settings.IdleTimeout, Value: "2h", Default: "5m", Usage: "how long it stays"},
 			{Name: settings.Relay, Default: "none", Usage: "relays of your own"},
@@ -121,7 +121,7 @@ func TestRemoteConfig(t *testing.T) {
 	g.True(slices.Contains(rows(m), "/remote-configure"))
 
 	m = enter(typeStr(m, "/remote-configure"))
-	g.Eq(rows(m), []string{settings.HistoryLimit, settings.IdleTimeout, settings.Relay})
+	g.Eq(rows(m), []string{settings.IdleTimeout, settings.Relay})
 
 	m = enter(typeStr(m, "relay"))
 	g.Eq(m.input.Value(), "") // each may have another

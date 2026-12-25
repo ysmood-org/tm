@@ -2,14 +2,18 @@ package app
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/ysmood-org/tm/pkg/client"
 	"github.com/ysmood-org/tm/pkg/proto"
 	"github.com/ysmood-org/tm/pkg/settings"
 )
 
-// This file is `tm config`: what the menu's /configure and /remote-configure do.
+// This file is `tm config`: what the menu's /configure, /remote-configure and
+// /copy-settings do.
 
 // machineConfig is how a machine is set, as `tm config list --remote --json`
 // writes it: its settings, or why it couldn't say.
@@ -151,6 +155,145 @@ func RemoteConfigSet(name, value string, nsVals []string) error {
 			return configured(name, done), err
 		})
 	})
+}
+
+// ConfigCopyArgs is what `tm config copy` was asked for.
+type ConfigCopyArgs struct {
+	// Settings names the settings to copy: with none, those changed from their
+	// defaults.
+	Settings []string
+	// From is the machine whose they are, and To those to copy them to, as `tm
+	// namespace reach` names them; "*" is every one.
+	From string
+	To   []string
+}
+
+// ConfigCopy is `tm config copy`: it copies settings of a machine in reach to
+// others, as /copy-settings does. How it went is said for each machine.
+func ConfigCopy(o ConfigCopyArgs) error {
+	return command(func(c *client.Client) error {
+		r, err := client.Walk(c)
+		if err != nil {
+			return err
+		}
+
+		from, err := reachMachine(r, o.From)
+		if err != nil {
+			return err
+		}
+
+		to, err := copyTargets(r, from, o.To)
+		if err != nil {
+			return err
+		}
+
+		all, err := c.Config(from.Via)
+		if err != nil {
+			return err
+		}
+
+		list, err := pickSettings(all, o.Settings)
+		if err != nil {
+			return err
+		}
+
+		if len(list) == 0 {
+			return fmt.Errorf("no setting of %s is changed from its default: name those to copy all the same",
+				reachLabel(r, from))
+		}
+
+		return onMachines(to, "not all copied", func(via []string) (string, error) {
+			changed, err := client.CopySettings(c, via, list)
+			if len(changed) == 0 {
+				return "had them already", err
+			}
+
+			return "copied " + client.DescribeSettings(changed), err
+		})
+	})
+}
+
+// copyTargets is the machines vals name, to copy the settings of from to.
+func copyTargets(r *client.Reach, from client.ReachMachine, vals []string) ([]machine, error) {
+	var out []machine
+
+	add := func(mc client.ReachMachine, err error) {
+		if !slices.ContainsFunc(out, func(m machine) bool { return slices.Equal(m.Via, mc.Via) }) {
+			out = append(out, machine{client.MachineTarget{Label: reachLabel(r, mc), Via: mc.Via}, err})
+		}
+	}
+
+	for _, val := range vals {
+		if val == proto.AllNamespaces {
+			for _, t := range r.CopyTargets(from) {
+				if t.Offline {
+					add(t.ReachMachine, errors.New("it is "+proto.StateOffline))
+				} else {
+					add(t.ReachMachine, nil)
+				}
+			}
+
+			continue
+		}
+
+		mc, err := reachMachine(r, val)
+		if err != nil {
+			return nil, err
+		}
+
+		if mc.ID == from.ID {
+			return nil, usagef("the settings are copied from %s: name another machine to copy them to", val)
+		}
+
+		add(mc, nil)
+	}
+
+	if len(out) == 0 {
+		return nil, errors.New("no other machine is in reach (see tm namespace reach)")
+	}
+
+	return out, nil
+}
+
+// reachLabel is what machine mc is called where how something went there is
+// said: the way it is named, and its host.
+func reachLabel(r *client.Reach, mc client.ReachMachine) string {
+	if len(mc.Via) == 0 {
+		return mc.Label
+	}
+
+	return machinePath(r, mc) + " @ " + mc.Host
+}
+
+// pickSettings is those of list that names names, or with none those changed
+// from their defaults.
+func pickSettings(list []proto.Setting, names []string) ([]proto.Setting, error) {
+	if len(names) == 0 {
+		return client.ChangedSettings(list), nil
+	}
+
+	out := make([]proto.Setting, 0, len(names))
+
+	for _, name := range names {
+		i := slices.IndexFunc(list, func(s proto.Setting) bool { return s.Name == name })
+		if i < 0 {
+			return nil, usagef("no setting %q: there is %s", name, strings.Join(settingNames(list), ", "))
+		}
+
+		out = append(out, list[i])
+	}
+
+	return out, nil
+}
+
+// settingNames is what the settings of list are called.
+func settingNames(list []proto.Setting) []string {
+	names := make([]string, 0, len(list))
+	for _, s := range list {
+		names = append(names, s.Name)
+	}
+
+	return names
 }
 
 // configured says what setting a setting came to.

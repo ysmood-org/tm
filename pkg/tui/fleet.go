@@ -3,6 +3,7 @@ package tui
 import (
 	"slices"
 	"strconv"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -11,7 +12,9 @@ import (
 )
 
 // The fleet is the machines of the connected namespaces, for the commands that
-// have each of them do something: /remote-upgrade and /remote-configure.
+// have each of them do something: /remote-upgrade and /remote-configure. What
+// /copy-settings has the machines picked in it do goes the same way, but for the
+// first step: it knows them by then.
 //
 // Such a command first asks the machine of each namespace which it is, so that
 // one with several namespaces connected here does it once; then it asks each
@@ -161,6 +164,24 @@ func (m Model) askFleet() (tea.Model, tea.Cmd) {
 		w.jobs = append(w.jobs, fleetJob{label: mc.Label, via: mc.Via})
 	}
 
+	return m.runFleet()
+}
+
+// startJobs has each of the machines jobs are for do task, for a command that
+// knows which they are.
+func (m Model) startJobs(task fleetTask, jobs []fleetJob) (tea.Model, tea.Cmd) {
+	m.fleetGen++
+	m.fleet = &fleetWalk{fleetTask: task, gen: m.fleetGen, jobs: jobs}
+	m.mode = modeProgress
+	m.status = ""
+
+	return m.runFleet()
+}
+
+// runFleet asks the machine of each job, all in the background.
+func (m Model) runFleet() (tea.Model, tea.Cmd) {
+	w := m.fleet
+
 	if len(w.jobs) == 0 {
 		return m.fleetDone()
 	}
@@ -240,6 +261,26 @@ func (m Model) fleetDone() (tea.Model, tea.Cmd) {
 	}
 
 	return m, tea.Sequence(cmds...)
+}
+
+// fleetStatus is what the header says after a walk: did, as "upgraded tm on",
+// so many machines, failedAs so many that didn't, and sameAs so many that had
+// nothing to do.
+func fleetStatus(did string, done, failed, same int, failedAs, sameAs string) string {
+	parts := []string{did + " no machine"}
+	if done > 0 {
+		parts[0] = did + " " + count(done, "machine")
+	}
+
+	if failed > 0 {
+		parts = append(parts, strconv.Itoa(failed)+" "+failedAs)
+	}
+
+	if same > 0 {
+		parts = append(parts, strconv.Itoa(same)+" "+sameAs)
+	}
+
+	return strings.Join(parts, ", ")
 }
 
 // viewFleet shows how far a walk is: with asking which machines the connected

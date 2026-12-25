@@ -163,6 +163,7 @@ const (
 	cmdRemoteUpgrade
 	cmdConfig
 	cmdRemoteConfig
+	cmdCopySettings
 	cmdHelp
 )
 
@@ -209,6 +210,7 @@ var palette = []paletteCmd{
 	{cmdRemoteUpgrade, "/remote-upgrade", "", "", "upgrade tm on connected namespaces"},
 	{cmdConfig, "/configure", "", "", "change tm's settings"},
 	{cmdRemoteConfig, "/remote-configure", "", "", "change tm's settings on connected namespaces"},
+	{cmdCopySettings, "/copy-settings", "", "", "copy a machine's tm settings to others"},
 	{cmdHelp, "/help", "", "", "keys and commands"},
 }
 
@@ -318,6 +320,9 @@ const (
 	pickPassNamespaces
 	pickService
 	pickSetting
+	pickCopyFrom
+	pickCopyWhich
+	pickCopyTo
 	pickNewSessionDir
 	pickCopyWay
 	pickCopySource
@@ -423,7 +428,7 @@ type Model struct {
 	export    Export
 	exportDir string
 	fwd       forwardPlan
-	// pass is the /pass-namespaces under way (see pass.go), and passGen
+	// pass is the /pass-namespaces or /copy-settings under way (see pass.go), and passGen
 	// counts them, so what one that was given up still answers is told apart.
 	pass    *passWalk
 	passGen int
@@ -875,8 +880,8 @@ func (m *Model) offers(id cmdID) bool {
 	case cmdForwardPort:
 		// /forward-port is between this machine and another, likewise.
 		return len(m.copyTargets()) > 0
-	case cmdPassNamespaces, cmdRemoteUpgrade, cmdRemoteConfig:
-		// /pass-namespaces is between machines, likewise, and
+	case cmdPassNamespaces, cmdCopySettings, cmdRemoteUpgrade, cmdRemoteConfig:
+		// /pass-namespaces and /copy-settings are between machines, likewise, and
 		// /remote-upgrade and /remote-configure are for the others.
 		return len(m.remotes()) > 0
 	default:
@@ -1678,7 +1683,7 @@ func (m Model) selectPicked(it pickerItem) (tea.Model, tea.Cmd) {
 			m.askSetting(s)
 		}
 	case pickNewSessionDir, pickCopyWay, pickCopySource, pickCopyDest, pickCopyOverwrite,
-		pickPassTo, pickPassNamespaces, pickForwardWay, pickForwardTarget,
+		pickPassTo, pickPassNamespaces, pickCopyFrom, pickCopyWhich, pickCopyTo, pickForwardWay, pickForwardTarget,
 		pickExportFormat, pickExportDest, pickExportOverwrite, pickUseConnected:
 		return m.selectStep(it.payload)
 	}
@@ -1687,8 +1692,8 @@ func (m Model) selectPicked(it pickerItem) (tea.Model, tea.Cmd) {
 }
 
 // selectStep takes the row picked in a step of /new-session, /copy,
-// /forward-port, /pass-namespaces, /export-history or /connect, and opens the
-// next.
+// /forward-port, /pass-namespaces, /copy-settings, /export-history or /connect,
+// and opens the next.
 func (m Model) selectStep(payload any) (tea.Model, tea.Cmd) {
 	switch m.pickFor {
 	case pickUseConnected:
@@ -1700,6 +1705,8 @@ func (m Model) selectStep(payload any) (tea.Model, tea.Cmd) {
 		return m.selectNewSessionDir(payload)
 	case pickPassTo, pickPassNamespaces:
 		return m.selectPass(payload)
+	case pickCopyFrom, pickCopyWhich, pickCopyTo:
+		return m.selectCopySettings(payload)
 	case pickForwardWay, pickForwardTarget:
 		m.selectForward(payload)
 
@@ -1729,7 +1736,8 @@ func (m Model) selectSession(p sessPayload) (tea.Model, tea.Cmd) {
 	case pickInspectSession:
 		return m.inspectSession(p)
 	case pickMenu, pickUseNamespace, pickDropNamespace, pickRenameNamespace, pickInspectNamespace,
-		pickShare, pickService, pickSetting, pickPassTo, pickPassNamespaces, pickForwardWay, pickForwardTarget,
+		pickShare, pickService, pickSetting, pickPassTo, pickPassNamespaces, pickCopyFrom, pickCopyWhich, pickCopyTo,
+		pickForwardWay, pickForwardTarget,
 		pickExportFormat, pickExportDest, pickExportOverwrite,
 		pickNewSessionDir, pickCopyWay, pickCopySource, pickCopyDest, pickCopyOverwrite, pickUseConnected:
 		// Not session choosers; selectPicked never routes them here.
@@ -1836,6 +1844,8 @@ func (m Model) selectMenu(p menuPayload) (tea.Model, tea.Cmd) {
 		m.selectNamespaceCmd(p.cmdID)
 	case cmdPassNamespaces:
 		return m.showPass()
+	case cmdCopySettings:
+		return m.showCopySettings()
 	case cmdCopy:
 		m.showCopyWays()
 	case cmdForwardPort:
@@ -2082,8 +2092,8 @@ func (m Model) back() (tea.Model, tea.Cmd) {
 
 // progressBack gives up what is waited for on other machines (see back),
 // while that is still finding out what there is: which machines there are to
-// upgrade or to configure, or what those in reach of a /pass-namespaces have
-// connected. Once they are asked to do it they are waited out: what was asked of
+// upgrade or to configure, or what those in reach of a /pass-namespaces or a
+// /copy-settings have connected. Once they are asked to do it they are waited out: what was asked of
 // other machines can't be taken back.
 func (m *Model) progressBack() {
 	// The one shown (see viewProgress).
@@ -2128,9 +2138,11 @@ func (m *Model) pickBack() {
 		}
 
 		m.showPassTo()
-	case pickPassTo:
+	case pickCopyWhich, pickCopyTo:
+		m.copySettingsBack()
+	case pickPassTo, pickCopyFrom:
 		// The step before looked at what there is, which the next
-		// /pass-namespaces does anew.
+		// /pass-namespaces or /copy-settings does anew.
 		m.pass = nil
 		m.showMenu()
 	case pickForwardTarget:
@@ -2727,6 +2739,8 @@ func helpCommands(switchHint string) [][2]string {
 		{"/configure", "change how tm works on this machine: " + settingNames()},
 		{"/remote-configure", "change a setting on the machine of every connected namespace " +
 			"(shown once one is connected)"},
+		{"/copy-settings", "copy how a machine's tm is set to others, any in reach: pick the machine, then the " +
+			"settings, then those to copy them to (space selects, tab starts a range for it)"},
 		{"/help", "show this help"},
 	}
 }
