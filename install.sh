@@ -2,6 +2,7 @@
 # Installs tm from its GitHub releases.
 #
 #   curl -fsSL https://raw.githubusercontent.com/ysmood-org/tm/main/install.sh | sh
+#   wget -qO- https://raw.githubusercontent.com/ysmood-org/tm/main/install.sh | sh
 #
 # Environment:
 #   TM_VERSION      release tag to install, e.g. v0.2.0 (default: the latest)

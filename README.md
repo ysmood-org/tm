@@ -12,6 +12,12 @@ or windows.
 curl -fsSL https://raw.githubusercontent.com/ysmood-org/tm/main/install.sh | sh
 ```
 
+Or with `wget`, where there is no `curl`, as on Alpine:
+
+```bash
+wget -qO- https://raw.githubusercontent.com/ysmood-org/tm/main/install.sh | sh
+```
+
 For Linux, macOS, and Android in [Termux](https://termux.dev). Windows builds are on the
 [releases page](https://github.com/ysmood-org/tm/releases). Or build from source:
 
