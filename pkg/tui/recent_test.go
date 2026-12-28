@@ -240,8 +240,8 @@ func TestSubMenusListRecentFirst(t *testing.T) {
 }
 
 // The rows an Enter out of habit would regret are never remembered, so they
-// never come first: leaving, stopping the server, rotating or no longer sharing
-// a namespace's address, uninstalling the service.
+// never come first: leaving, stopping the server, removing machines from a
+// namespace or no longer sharing it, uninstalling the service.
 func TestRegrettableRowsNotRemembered(t *testing.T) {
 	g := got.T(t)
 
@@ -269,9 +269,9 @@ func TestRegrettableRowsNotRemembered(t *testing.T) {
 	m := New(newAPI(st))
 	m.showShare()
 	g.Eq(keys(m), map[string]string{
-		"show the address of " + nsDefault: "share:show",
-		"rotate the address":               "",
-		"stop sharing " + nsDefault:        "",
+		"show an address of " + nsDefault: "share:show",
+		"remove machines":                 "",
+		"stop sharing " + nsDefault:       "",
 	})
 
 	m = m.WithService(&fakeService{})

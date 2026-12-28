@@ -121,16 +121,20 @@ func TestInspectSharedNamespace(t *testing.T) {
 
 	v = ansi.Strip(m.viewInspection(client.Inspection{
 		ID: nsDefault, Shared: true, Relay: "Tokyo (tok)", LetIn: 3,
-		Peers: []proto.Link{
-			{Path: pathDirect, Via: farAddr, Since: now.Add(-time.Hour), Sent: 7 << 20, Received: 1 << 10},
-			{Path: pathRelayed, Via: regionTok, Since: now},
+		Peers: []proto.Peer{
+			{ID: "aaaa1", Name: laptop,
+				Path: pathDirect, Via: farAddr, Since: now.Add(-time.Hour), Sent: 7 << 20, Received: 1 << 10},
+			{ID: "bbbb2", Path: pathRelayed, Via: regionTok, Since: now},
 		},
 	}, now))
 	g.Has(rowOf(g, v, "  relay "), "Tokyo (tok)")
 	g.Has(rowOf(g, v, "  let in"), "3 machines, 2 connected")
 	g.Has(v, "Connected machines")
-	g.Eq(strings.Fields(rowOf(g, v, farAddr)), []string{"direct", "via", farAddr, "1h", "0m", "7.0", "MiB", "1.0", "KiB"})
+	g.Eq(strings.Fields(rowOf(g, v, farAddr)), []string{
+		laptop, "direct", "via", farAddr, "1h", "0m", "7.0", "MiB", "1.0", "KiB",
+	})
 	g.Has(rowOf(g, v, "relayed via "+regionTok), "0s")
+	g.Has(rowOf(g, v, "relayed via "+regionTok), "unnamed (bbbb)") // it hasn't said
 }
 
 // Leaving the list, or picking another namespace in it, drops the answer

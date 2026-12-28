@@ -18,9 +18,9 @@ import (
 // connected them go through these first. The default relays stay the fallback,
 // both ways:
 //
-//   - The sharing machine keeps the listener it always had, at the address it
-//     always had, and has a second one on the relays set, with keys, and so an
-//     address, of its own. That address carries its relay's details, so the
+//   - The sharing machine keeps the listener it always had, at the lasting
+//     address (see share.go) it always had, and has a second one on the relays
+//     set, with keys, and so an address, of its own. That address carries its relay's details, so the
 //     machines that use it need nothing set.
 //   - It says the second address to the machines let in, each time they ask how
 //     the namespace is (proto.Namespace.Reach). They keep it beside the first,
@@ -108,6 +108,15 @@ func (s *Server) listenRelay(sh *share, via *relayShare) {
 	}
 }
 
+// relayOptions is opt for a listener on the relays of the list at url, whose
+// address carries the details of its relay: the machines that use it don't know of
+// the list.
+func relayOptions(opt transport.Options, url string) transport.Options {
+	opt.DERPMapURL, opt.WholeAddr = url, true
+
+	return opt
+}
+
 // tryRelay tries once to bring up sh's listener via, and serves what comes in
 // by it once it is up. It reports whether there is nothing more to try: it is
 // up, or no longer wanted.
@@ -124,11 +133,8 @@ func (s *Server) tryRelay(sh *share, via *relayShare) (done bool) {
 		keys.Keys, kept = *transport.NewKeys(), nil
 	}
 
-	opt := s.topt
-	opt.DERPMapURL, opt.WholeAddr = via.url, true
-
 	ctx, cancel := context.WithTimeout(context.Background(), shareTimeout)
-	t, err := transport.Listen(ctx, &keys.Keys, opt)
+	t, err := transport.Listen(ctx, &keys.Keys, relayOptions(s.topt, via.url))
 
 	cancel()
 
@@ -185,20 +191,23 @@ func (s *Server) retire(sh *share) {
 
 		o.leaving = true
 
-		go func() {
-			select {
-			case <-time.After(s.relayGrace):
-			case <-s.stopped:
-				return
-			}
-
-			s.closeOld(sh, o)
-		}()
+		s.closeLater(sh, o.t, s.relayGrace)
 	}
 }
 
-// closeOld closes o, one of sh's old listeners, and what came in by it.
-func (s *Server) closeOld(sh *share, o *oldShare) {
+// closeLater closes t, a listener of sh that is no longer wanted, d from now.
+func (s *Server) closeLater(sh *share, t *transport.Share, d time.Duration) {
+	go func() {
+		select {
+		case <-time.After(d):
+			s.closeListener(sh, t)
+		case <-s.stopped:
+		}
+	}()
+}
+
+// closeListener closes t, one of sh's listeners, and what came in by it.
+func (s *Server) closeListener(sh *share, t *transport.Share) {
 	s.mu.Lock()
 
 	if s.shares[sh.ns] != sh || s.stopping {
@@ -209,33 +218,40 @@ func (s *Server) closeOld(sh *share, o *oldShare) {
 
 	var conns []*proto.Conn
 
-	for c, t := range sh.streams {
-		if t == o.t {
+	for c, by := range sh.streams {
+		if by.t == t {
 			conns = append(conns, c)
 		}
 	}
 	s.mu.Unlock()
 
-	o.t.StopAccepting()
+	t.StopAccepting()
 	s.byeAndDrain(conns, proto.ByeRestarting)
 
-	_ = o.t.Close()
+	_ = t.Close()
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	sh.old = slices.DeleteFunc(sh.old, func(other *oldShare) bool { return other == o })
+	sh.old = slices.DeleteFunc(sh.old, func(o *oldShare) bool { return o.t == t })
+	sh.invites = slices.DeleteFunc(sh.invites, func(inv *invite) bool { return inv.t == t })
 }
 
-// reach is where shared namespace id is reached, for the machines let into it.
-// Nil while that isn't settled, as a listener is coming up: they go on by what
-// they know.
-func (s *Server) reach(id string) *proto.Reach {
+// reach is where shared namespace id is reached, for the machine at the other end
+// of c, which was let into it. Nil while that isn't settled, as a listener is
+// coming up: it goes on by what it knows — unless it came by an address that was
+// shown, which is about to be closed, and may know no other.
+func (s *Server) reach(id string, c *proto.Conn) *proto.Reach {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	sh := s.shares[id]
-	if sh == nil || (sh.via != nil && sh.via.t == nil) {
+	if sh == nil {
+		return nil
+	}
+
+	coming := sh.via != nil && sh.via.t == nil
+	if coming && !sh.invited(sh.streams[c].t) {
 		return nil
 	}
 
@@ -245,7 +261,7 @@ func (s *Server) reach(id string) *proto.Reach {
 		at.Addr = sh.t.Addr()
 	}
 
-	if sh.via != nil {
+	if sh.via != nil && !coming {
 		at.RelayAddr, at.Relay = sh.via.t.Addr(), sh.via.t.Relay()
 	}
 

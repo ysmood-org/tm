@@ -81,13 +81,16 @@ type NamespaceAPI interface {
 	// namespace; a remote one is only forgotten.
 	DropNamespace(id string) error
 
-	// ShareNamespace shares a local namespace over tailcat and returns its
-	// address, or just returns the address of one already shared. Either way the
-	// namespace lets in the next machine to connect, for a few minutes.
+	// ShareNamespace shares a local namespace over tailcat, unless it is already,
+	// and returns an address of it: a new one each time, which lets in the first
+	// machine to connect with it, for a few minutes, and no other.
 	ShareNamespace(id string) (string, error)
-	// RotateNamespace gives a shared namespace a new address, cutting off
-	// everyone connected with the old one.
-	RotateNamespace(id string) (string, error)
+	// LetInMachines lists the machines let into a shared namespace of this
+	// machine, in the order they were.
+	LetInMachines(id string) ([]proto.LetInMachine, error)
+	// RemoveMachines removes the machines with ids machines from those: each is cut
+	// off, and refused from then on.
+	RemoveMachines(id string, machines []string) error
 	// UnshareNamespace stops sharing a namespace, cutting everyone off.
 	UnshareNamespace(id string) error
 	// Connect adds the remote namespace shared at addr — another machine's,

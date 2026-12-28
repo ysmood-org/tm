@@ -20,7 +20,7 @@ type shareAction int
 const (
 	shareStart shareAction = iota
 	shareShow
-	shareRotate
+	shareMachines
 	shareStop
 )
 
@@ -47,12 +47,12 @@ func (m *Model) showShare() {
 	if ns.Shared {
 		items = []pickerItem{
 			{
-				label: "show the address of " + label, text: "show address", key: "share:show",
+				label: "show an address of " + label, text: "show address", key: "share:show",
 				desc: "lets in one more machine", brief: true, payload: shareShow,
 			},
 			{
-				label: "rotate the address", text: "rotate address",
-				desc: "shuts out every machine let in", brief: true, payload: shareRotate,
+				label: "remove machines", text: "remove machines",
+				desc: "cuts off those you pick", brief: true, payload: shareMachines,
 			},
 			{
 				label: "stop sharing " + label, text: "stop sharing",
@@ -70,13 +70,18 @@ func (m *Model) showShare() {
 	m.openPicker(pickShare, "Share namespace:", items)
 }
 
-// selectShare carries out a row of the /share-namespace chooser. Sharing,
-// showing and rotating show the address on a page of its own (see
-// addressPage), then return to the chooser, which has the rows of a shared
-// namespace by then, with the cursor on the first, which shows the address: any
-// key leaves the page, and one more Enter must not rotate the address just
-// shown. Stopping returns to the main menu at once.
+// selectShare carries out a row of the /share-namespace chooser. Sharing and
+// showing show an address on a page of its own (see addressPage), then return to
+// the chooser, which has the rows of a shared namespace by then, with the cursor
+// on the first, which shows another. Removing machines lists them (see
+// openMachines). Stopping returns to the main menu at once.
 func (m Model) selectShare(a shareAction) (tea.Model, tea.Cmd) {
+	if a == shareMachines {
+		m.openMachines()
+
+		return m, nil
+	}
+
 	api, ns, label := m.api, m.ns, m.nsLabel(m.ns)
 
 	// Sharing waits for the namespace to be reachable from other machines.
@@ -108,11 +113,9 @@ func (m Model) selectShare(a shareAction) (tea.Model, tea.Cmd) {
 // do carries out a on namespace ns, and returns the address to show, if any.
 func (a shareAction) do(api client.NamespaceAPI, ns string) (addr string, err error) {
 	switch a {
-	case shareRotate:
-		return api.RotateNamespace(ns)
 	case shareStop:
 		return "", api.UnshareNamespace(ns)
-	case shareStart, shareShow:
+	case shareStart, shareShow, shareMachines:
 	}
 
 	return api.ShareNamespace(ns)
@@ -124,14 +127,12 @@ func (a shareAction) doing(label string) string {
 	switch a {
 	case shareStart:
 		return "sharing " + label
-	case shareRotate:
-		return "rotating the address of " + label
 	case shareStop:
 		return "ending the sharing of " + label
-	case shareShow:
+	case shareShow, shareMachines:
 	}
 
-	return "getting the address of " + label
+	return "getting an address of " + label
 }
 
 // addressDone is the address page closing; err is why it couldn't show.
@@ -148,13 +149,13 @@ func (m Model) onAddressDone(msg addressDone) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// addressPage is the page that shows the address of the namespace the menu is
-// in, addr, which updates whether the namespace still lets a machine in.
+// addressPage is the page that shows addr, an address of the namespace the menu
+// is in, which updates whether it still lets a machine in.
 func (m Model) addressPage(addr string) *addressPage {
 	return newAddressPage(m.api, m.ns, m.nsLabel(m.ns), addr)
 }
 
-// ShowAddress shows addr, the address of namespace ns, which is called
+// ShowAddress shows addr, an address of namespace ns, which is called
 // label, on the page /share-namespace shows it on, for a command that shares
 // a namespace: on the terminal in and out are, until a key is pressed.
 func ShowAddress(api client.NamespaceAPI, ns, label, addr string, in io.Reader, out io.Writer) error {
@@ -164,7 +165,7 @@ func ShowAddress(api client.NamespaceAPI, ns, label, addr string, in io.Reader, 
 	return p.Run()
 }
 
-// newAddressPage is the page that shows addr, the address of namespace ns,
+// newAddressPage is the page that shows addr, an address of namespace ns,
 // called label.
 func newAddressPage(api client.NamespaceAPI, ns, label, addr string) *addressPage {
 	return &addressPage{
@@ -180,18 +181,18 @@ func newAddressPage(api client.NamespaceAPI, ns, label, addr string) *addressPag
 				}
 			}
 
-			return "The window has closed: show the address again to let in another machine."
+			return "The address is used up, or too old: show another to let in one more machine."
 		},
 	}
 }
 
-// addressPage shows a shared namespace's address — the one place tm ever shows
-// it — on a page of its own, which the menu runs with the terminal to itself
+// addressPage shows an address of a shared namespace — the one place tm ever
+// shows one — on a page of its own, which the menu runs with the terminal to itself
 // (see tea.Exec). The address is one plain line the terminal wraps by itself,
 // with nothing around it, so dragging over it or triple-clicking it copies the
 // address and nothing else. The page is drawn in the alternate screen, as a
 // pager's is, so the address doesn't stay in the scrollback; and it says
-// whether the namespace still lets a machine in, as that changes.
+// whether the address still lets a machine in, as that changes.
 type addressPage struct {
 	label, addr string
 	// window says whether the namespace lets a machine in now.
@@ -275,7 +276,7 @@ func (p *addressPage) draw(window string) {
 		"On another machine, run /connect in tm and paste it.",
 		window,
 		"Machines let in can use this namespace's shells, as you.",
-		"Keep the address private. Rotating it shuts every machine out.",
+		"Keep the address private. You can remove a machine at any time.",
 		"",
 		"Press any key to go back.",
 	}

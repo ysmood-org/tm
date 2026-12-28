@@ -237,13 +237,23 @@ func TestPassScope(t *testing.T) {
 
 	key := transport.NewIdentity()
 
-	// Into the namespace it came in through: the key is let in from then on.
+	// Into the namespace it came in through: the key is let in from then on, by
+	// the address that lasts, not the one shown.
 	x.notLetIn(x.visitAs(addr, key))
 
-	again, err := letIn(r, hub.ID, key.Public())
+	lasting, err := letIn(r, hub.ID, key.Public())
 	x.E(err)
-	x.Eq(again, addr)
-	x.E(x.visitAs(addr, key))
+	x.Eq(lasting, x.lasting(hub.ID))
+	x.E(x.visitAs(lasting, key))
+
+	// It is noted which machine had it let in, for the one to go with the other.
+	in, err := x.c.LetInMachines(hub.ID)
+	x.E(err)
+	x.Len(in, 2)
+	x.Eq(in[0].By, "")
+	x.True(in[0].Connected)
+	x.Eq(in[1].ID, machineID(key.Public()))
+	x.Eq(in[1].By, in[0].ID)
 
 	// Into a namespace x connected: y lets the key in, and tells its address.
 	far, err := letIn(r, yard.ID, key.Public())
@@ -274,7 +284,7 @@ func TestPassScope(t *testing.T) {
 	}
 
 	x.Has(adopt("never", far).Error(), "wasn't offered")
-	x.Has(adopt("elsewhere", addr).Error(), "local namespace")
+	x.Has(adopt("elsewhere", lasting).Error(), "local namespace")
 	x.Has(adopt("elsewhere", "nonsense").Error(), "address")
 
 	// No pass of x's own arranging, and nothing else passed on.

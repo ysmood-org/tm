@@ -323,6 +323,8 @@ const (
 	pickRenameNamespace
 	pickInspectNamespace
 	pickShare
+	pickMachines
+	pickMachinesToo
 	pickPassTo
 	pickPassNamespaces
 	pickService
@@ -490,6 +492,11 @@ type Model struct {
 
 	// address is the shared namespace address the address page last showed.
 	address string
+	// letIn is the machines let into the namespace the menu is in, as they were
+	// listed to remove some, and removing the ids of those selected (see
+	// openMachines).
+	letIn    []proto.LetInMachine
+	removing []string
 
 	// svc is the login service /service manages, nil when there is none. The
 	// action it last ran, and what that said, are what the service screen
@@ -1690,6 +1697,12 @@ func (m Model) selectPicked(it pickerItem) (tea.Model, tea.Cmd) {
 		if a, ok := it.payload.(shareAction); ok {
 			return m.selectShare(a)
 		}
+	case pickMachines:
+		return m.selectMachines()
+	case pickMachinesToo:
+		too, _ := it.payload.(bool)
+
+		return m.removeMachines(too)
 	case pickService:
 		return m.selectServiceRow(it.payload)
 	case pickSetting, pickPing:
@@ -1767,7 +1780,7 @@ func (m Model) selectSession(p sessPayload) (tea.Model, tea.Cmd) {
 	case pickInspectSession:
 		return m.inspectSession(p)
 	case pickMenu, pickUseNamespace, pickDropNamespace, pickRenameNamespace, pickInspectNamespace,
-		pickShare, pickService, pickSetting, pickPing, pickPassTo, pickPassNamespaces,
+		pickShare, pickMachines, pickMachinesToo, pickService, pickSetting, pickPing, pickPassTo, pickPassNamespaces,
 		pickCopyFrom, pickCopyWhich, pickCopyTo, pickInstallOn, pickConnectFar, pickForwardWay, pickForwardTarget,
 		pickExportFormat, pickExportDest, pickExportOverwrite,
 		pickNewSessionDir, pickCopyWay, pickCopySource, pickCopyDest, pickCopyOverwrite, pickUseConnected:
@@ -2174,13 +2187,9 @@ func (m *Model) pickBack() {
 	case pickExportOverwrite:
 		m.askExportName(baseName(m.export.Path))
 	case pickPassNamespaces:
-		if m.pass == nil {
-			m.showMenu()
-
-			return
-		}
-
 		m.showPassTo()
+	case pickMachines, pickMachinesToo:
+		m.machinesBack()
 	case pickCopyWhich, pickCopyTo:
 		m.copySettingsBack()
 	case pickPassTo, pickCopyFrom, pickInstallOn:
@@ -2771,7 +2780,7 @@ func helpCommands(switchHint string) [][2]string {
 			"whether it is shared, and its sessions"},
 		{"/inspect-session", "show how a session is doing: whether it runs, the machine and namespace it is in, " +
 			"its shell, where it works now, its processes, when it started and what it holds on disk"},
-		{"/share-namespace", "share this namespace with another machine, rotate its address, or stop"},
+		{"/share-namespace", "share this namespace with other machines, remove some of them, or stop"},
 		{"/connect", "add a namespace another machine shared, from its address"},
 		{"/pass-namespaces", "have a machine connect namespaces another has, to use them without the machines " +
 			"between: pick the machine, then the namespaces (space selects, tab starts a range for it)"},

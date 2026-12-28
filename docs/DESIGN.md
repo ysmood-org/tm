@@ -241,8 +241,7 @@ naming the machines as `tm namespace reach` does, or `'*'` for every one.
   screen that says what a `/service` action did — goes back to that list too: `/inspect-session`'s
   page to its sessions, Ctrl-I's to the list it was pressed in, with the cursor on the session or
   the namespace the page was about, and `/help`'s and `/status`'s to the main menu, with the cursor
-  on the command. Only the address page goes back to the row that shows the address, also after
-  rotating it: any key leaves that page, and one more Enter would rotate it again. A command that
+  on the command. The address page goes back to the row that shows an address. A command that
   did what it was run for, such as a rename or a copy, goes on to the main menu. It is the same in a
   `tm` run inside a session, which returns to its shell only once its menu is left.
 - Two keys on the main menu act on the session the cursor is on: Ctrl-R renames it, going straight
@@ -261,7 +260,7 @@ naming the machines as `tm namespace reach` does, or `'*'` for every one.
   keeps a recent row first when it matches from the start of a word (`s` lifts a recent
   `/share-namespace`, `h` does not); the rest follow by how well they match. A command's shortcut
   doesn't count as a use. Rows an Enter out of habit would regret are never remembered, so they
-  never come first: `/exit`, `/detach-session`, `/stop-server`, rotating or no longer sharing an
+  never come first: `/exit`, `/detach-session`, `/stop-server`, removing machines or no longer sharing an
   address, and uninstalling the service.
 - What is typed is matched with a row's name first; after those come the rows it matches by
   something else: a session's directory, and the hostname of the machine a namespace is on, both as
@@ -503,21 +502,57 @@ A slow link is otherwise made up for where it shows:
 
 ### The address
 
-`/share-namespace` shows the namespace's address; `/connect` on another machine takes it (line
+`/share-namespace` shows an address of the namespace; `/connect` on another machine takes it (line
 breaks a copy picked up are ignored).
 
-- Showing the address lets one machine in: the first to `/connect` with it in the next 3 minutes is
-  let in for good, and the screen says once that window has closed. To let in another machine, show
-  the address again. Any other machine is refused, and its tm doesn't keep trying, so a copy of the
-  address that went astray can't wait for the next window.
+- An address that is shown lets one machine in, and is then thrown away: the first to `/connect`
+  with it in the next 3 minutes is let in for good, and the screen says once it is used up, or too
+  old. To let in another machine, show another: each time it is a new one, and the one shown before
+  lets nobody in any more, used or not.
+- So a copy of it that went astray is of no use once your own machine has connected. Any other that
+  tries it is refused, and its tm doesn't keep trying; 30 seconds later nothing listens there at all,
+  so it doesn't even say whether this machine is on. If somebody else used it first, it is your own
+  machine that is refused: [remove theirs](#machines-let-in) then.
 - **Machines let in can use the namespace's shells, as you.** The address is all a machine needs
-  during a window, so tm keeps it in files only you can read, and shows it only on a page of its
-  own: the address alone on its line, to select and copy with nothing around it, gone from the
-  terminal once you press a key. `/status` never shows it.
-- Running `/share-namespace` again shows the address, rotates it — every machine let in is cut off
-  and forgotten, and the next to connect with the new address is let in — or stops sharing.
-- A namespace keeps its address across server restarts, unless the relay region it names leaves the
-  relay list, when it gets a new one.
+  until it is used up, so tm keeps it nowhere, and shows it only on a page of its own: the address
+  alone on its line, to select and copy with nothing around it, gone from the terminal once you
+  press a key. `/status` never shows it.
+- A machine that is let in is told another address as it connects, the one that lasts, and goes by
+  that from then on. It is shown to nobody, lets in no machine that wasn't let in before, and is kept
+  in files only you can read, on both machines.
+- Running `/share-namespace` again shows another address, [removes machines](#machines-let-in), or
+  stops sharing: every machine let in is cut off and forgotten, and sharing the namespace again
+  starts over, with another address that lasts.
+- A namespace keeps the address that lasts across server restarts, unless the relay region it names
+  leaves the relay list, when it gets a new one. One that was shown doesn't outlive the server.
+- What was shown is brought up for that alone, on a relay, so showing an address takes the relay to
+  be in reach, and a moment.
+- A `tm` older than v0.4.17 doesn't know of the address that lasts: it connects with the one shown,
+  and is offline for good once that is thrown away. Upgrade it, then `/connect` with another. What it
+  connected before the sharing machine was upgraded goes on working.
+- For a namespace shared by a `tm` from before addresses were thrown away, the one that lasts is the
+  one that was shown then. A copy of it lets nobody in, but still finds this machine: stop sharing
+  the namespace, and share it again, to be rid of it.
+
+### Machines let in
+
+"Remove machines" in `/share-namespace` lists the machines let into the namespace, and cuts off those
+you select. `tm namespace machines` and `tm namespace remove` do the same.
+
+- A machine that is removed is told so and cut off at once, terminals, copies and forwarded ports of
+  its own with it, and is refused from then on. The others don't notice. To let it in again, show it
+  an address, as for any other.
+- Each is listed by what it says it is called: the name of its default namespace, which is its
+  hostname unless you changed that. It says so each time it asks how the namespace is, so a new name
+  shows with the next time it does. Nothing proves the name: go by it to tell your machines apart, and
+  by when each was let in for one you don't know. Two of one name carry the start of their ids. A
+  machine whose `tm` is from before it said so is `unnamed`, with the start of its id.
+- A machine let in can let in others, by [passing the namespace on](#passing-namespaces): the list
+  says which let in which. When one you remove did, the menu asks whether those go too, however far
+  on; the command takes `--theirs` for it, and otherwise says which stay.
+- Removing a machine undoes nothing it did with your shells. It is for a machine you no longer use, or
+  lost; after a break-in, look at what else changed here, too. It still knows the address that lasts,
+  and so finds out whether this machine is on, until you stop sharing the namespace.
 - If the relay can't be reached when the server starts — at boot, before the network is up — the
   namespace shows the error and tm keeps trying, so it comes back once the network does.
 
@@ -528,10 +563,10 @@ one: `relay` takes the URL of a relay list, a [DERP map](https://tailscale.com/k
 as JSON. The machines that connect need nothing set, and `/remote-configure` sets it from any of them.
 The default relays stay the fallback, whatever the setting names:
 
-- The sharing machine keeps the listener it always had on the default relays, at the address it
-  always had, and adds one on the nearest of the relays set, with an address of its own that carries
-  the relay's details. `/share-namespace` goes on showing the first, which every `tm` can use; it
-  shows the second only while the default relays can't be reached.
+- The sharing machine keeps the listener it always had on the default relays, at the
+  [address that lasts](#the-address) it always had, and adds one on the nearest of the relays set,
+  with an address of its own that carries the relay's details. What `/share-namespace` shows is on
+  the default relays, too; it is on those set only while the default ones can't be reached.
 - The machines let in are told the second address each time they ask how the namespace is, and keep
   it beside the first, with what its relay is called: the address holds the relay's host and not its
   name, and the machines that connect haven't the list. One whose `tm` is from before it said so has
@@ -552,16 +587,16 @@ those by its number on the list, so every machine that connects needs the same l
 ### The connecting side
 
 A connected namespace is listed with an `@` and the hostname of the machine it lives on beside its
-name — `@ devbox` — and its address is kept, in a file only you can read, until you drop it. The `@`
-is green while that machine is connected, dim while it isn't — nothing needs it, or the connection
-is coming up — and a dim `x` stands in its place while it can't be reached; a namespace's name in
-the header, and in the `*` view, is marked the same way. Every list says the same of a namespace,
-that of `/use-namespace` as those of `/copy` or `/pass-namespaces`: its name, which
-`/rename-namespace` changes and which may not tell the machine, then the hostname, how it is doing,
-and whether the menu is in it, in a column after the names, where the main menu has its descriptions.
-The default namespace, which stands for this machine, says `current machine` there, and `*` says `all
-sessions`. These are underlined, as are the words `current`, for the one the menu is in, and
-`shared`, there and in the header and the lists of sessions.
+name — `@ devbox` — and the [address that lasts](#the-address) is kept, in a file only you can read,
+until you drop it. The `@` is green while that machine is connected, dim while it isn't — nothing
+needs it, or the connection is coming up — and a dim `x` stands in its place while it can't be
+reached; a namespace's name in the header, and in the `*` view, is marked the same way. Every list
+says the same of a namespace, that of `/use-namespace` as those of `/copy` or `/pass-namespaces`:
+its name, which `/rename-namespace` changes and which may not tell the machine, then the hostname,
+how it is doing, and whether the menu is in it, in a column after the names, where the main menu has
+its descriptions. The default namespace, which stands for this machine, says `current machine`
+there, and `*` says `all sessions`. These are underlined, as are the words `current`, for the one
+the menu is in, and `shared`, there and in the header and the lists of sessions.
 
 - Once a namespace is added, `/connect` asks what to call it, with the name it has filled in: enter
   keeps it. A namespace has one name, so a new one is asked of the machine it lives on, as
@@ -583,8 +618,8 @@ sessions`. These are underlined, as are the words `current`, for the one the men
   nothing shows is neither asked nor dialed ahead for: the pings that keep its connection alive
   are what says it was lost.
 - While the other machine can't be reached the namespace shows `offline` and tm keeps trying; if its
-  address was rotated or it stopped being shared, it stays offline until you `/connect` again with
-  the new address. If the other machine didn't let this one in, `/connect` says so.
+  namespace is no longer shared, or this machine was removed from those let in, it stays offline
+  until you `/connect` again with a new address. If the other machine didn't let this one in, `/connect` says so.
 - The `*` namespace lists their sessions beside this machine's, bringing up the connections it
   needs, and keeps them all while it is shown; an offline namespace adds none. It dials none ahead,
   so attaching from it takes one more round trip.
@@ -609,13 +644,13 @@ another machine is connected.
   reached by.
 - It lists the namespaces that machine hasn't got, those that share a name with the start of their
   ids, in a list that selects several (see The menu): all selected, but those out of reach just
-  then — their machine is off, their address was rotated — and this machine's own, which passing
+  then — their machine is off, this one was removed there — and this machine's own, which passing
   shares. Enter passes what is selected, the rows the filter hides too, behind a line with a bar
   again: what was asked of other machines can't be taken back, so it is waited out. `esc` in the
   list goes back to the machines, and from there to the main menu.
 - No address is typed and no window opened. The machine that is to connect makes a key and says
   its public half (`namespaces.offer`); the machine sharing the namespace lets it in, asked by one
-  it let in before (`namespaces.letin`), and answers with its address, which the first is told
+  it let in before (`namespaces.letin`), and answers with the address that lasts, which the first is told
   (`namespaces.adopt`). `w` arranges it and is in none of the connections that follow; no private
   key leaves the machine that made it. A request for a machine further on carries the path to it,
   and each machine passes it on to the next, over the connection it has.
@@ -627,7 +662,8 @@ another machine is connected.
 - A namespace that can't be passed — its machine can't be reached, or one on the way runs a tm
   too old to be asked — is left out, with a line that says why. What was passed, and what wasn't,
   stays in the scrollback, a line each.
-- Rotating a namespace's address still cuts off every machine let in, whichever way it came.
+- The machine sharing the namespace can [remove](#machines-let-in) the machine that passed it on, and
+  the one it was passed to with it.
   Dropping a namespace on one machine doesn't take it from another.
 
 ### Copying files
@@ -801,8 +837,8 @@ it says is about the connection:
   Or why it can't be reached.
 - For one of this machine, whether it is shared, its relay region — with
   [relays set](#relays-of-your-own), theirs and the fallback's —, how many machines it let in, and
-  a table of those connected now: how each is reached, for how long it has been connected, and what
-  went through its tunnel. A machine doesn't say what it is called, so it goes by its address. None
+  a table of those connected now: what each [says it is called](#machines-let-in), how it is reached,
+  for how long it has been connected, and what went through its tunnel. None
   of this is told to a machine that came in through the namespace.
 
 `/inspect-session` shows one session of the namespace the menu is in: its id, whether it runs —
@@ -909,7 +945,7 @@ the menu without.
 | `/rename-namespace`, `/drop-namespace` | `tm namespace rename`, `drop`                        |
 | `/inspect-namespace`                   | `tm namespace inspect`                               |
 | `/ping`                                | `tm namespace ping`                                  |
-| `/share-namespace`                     | `tm namespace share`, `rotate`, `unshare`            |
+| `/share-namespace`                     | `tm namespace share`, `machines`, `remove`, `unshare` |
 | `/connect`                             | `tm namespace connect`                               |
 | `/pass-namespaces`                     | `tm namespace reach`, `pass`                         |
 | `/copy`                                | `tm copy`                                            |
@@ -1021,8 +1057,8 @@ refuses them as it refuses whatever it doesn't know, which says `tm` there is to
 
 A namespace's [address](#the-address) is kept as private by the commands as by the menu:
 
-- `tm namespace share` and `rotate` show it on the same page of its own, on a terminal. They write
-  it to stdout only with `--print`, and are an error with neither, before anything is shared. A
+- `tm namespace share` shows one on the same page of its own, on a terminal. It writes it to stdout
+  only with `--print`, and is an error with neither, before anything is shared. A
   pipe alone is no sign that a script wants the address: stdout is a pipe for every command an
   agent runs, and the address would stay in its transcript.
 - `tm namespace connect` reads the address from stdin, without echo on a terminal, and never takes

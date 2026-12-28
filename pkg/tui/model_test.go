@@ -69,6 +69,10 @@ type fakeAPI struct {
 	// stands and for having it install that.
 	service func(via []string) (proto.ServiceState, error)
 	install func(via []string, password string) (proto.ServiceInstalled, error)
+	// letIn, when set, is the machines let into the namespace shared, and remove
+	// stands in for removing some.
+	letIn  []proto.LetInMachine
+	remove func(ids []string) error
 	// rename, when set, stands in for renaming a namespace.
 	rename func(id, name string) error
 	// status, when set, stands in for what the server says of a namespace.
@@ -172,8 +176,17 @@ func (fakeAPI) ProposeName(string, string) (string, error) { return "default-nam
 
 // The sharing requests need a running server; these tests check the menu.
 func (fakeAPI) ShareNamespace(string) (string, error)  { return "the-address", nil }
-func (fakeAPI) RotateNamespace(string) (string, error) { return "a-new-address", nil }
 func (fakeAPI) UnshareNamespace(string) error          { return nil }
+
+func (f fakeAPI) LetInMachines(string) ([]proto.LetInMachine, error) { return f.letIn, nil }
+
+func (f fakeAPI) RemoveMachines(_ string, ids []string) error {
+	if f.remove == nil {
+		return nil
+	}
+
+	return f.remove(ids)
+}
 
 // The server requests would stop or restart a server; these tests check the menu.
 func (f fakeAPI) StopServer() error    { return f.serverReq("stop") }
@@ -1514,8 +1527,8 @@ func TestModelRenameNamespace(t *testing.T) {
 	g.Eq(s1.Namespace, nsWork)
 }
 
-// /share-namespace offers to share the namespace the menu is in, then shows its
-// address; once shared, it offers to show, rotate or stop sharing it.
+// /share-namespace offers to share the namespace the menu is in, then shows an
+// address of it; once shared, it offers to show another, remove machines or stop.
 func TestModelShareNamespace(t *testing.T) {
 	g := got.T(t)
 	st := newStore(g, t)
@@ -1547,7 +1560,7 @@ func TestModelShareNamespace(t *testing.T) {
 	g.Has(out.String(), "\r\n\r\nthe-address\r\n\r\n")
 	g.Has(out.String(), "\x1b[?1049h")
 	g.Has(out.String(), "Keep the address private")
-	g.Has(out.String(), "The window has closed") // the fake namespace lets no machine in
+	g.Has(out.String(), "The address is used up") // the fake namespace lets no machine in
 	g.False(strings.Contains(out.String(), "+-"))
 
 	ns, err := st.GetNamespace(nsDefault)
@@ -1557,10 +1570,11 @@ func TestModelShareNamespace(t *testing.T) {
 	g.E(st.SaveNamespace(ns))
 
 	m = send(typeStr(New(newAPI(st)), "/share"), keyEnterMsg)
-	g.Len(m.pick.all, 3) // show, rotate, stop
+	g.Len(m.pick.all, 3) // show, remove, stop
 
-	m = sendFar(send(m, keyDownMsg), keyEnterMsg) // rotate
-	g.Eq(m.address, "a-new-address")
+	m = send(send(m, keyDownMsg), keyEnterMsg) // remove
+	g.Eq(m.pickFor, pickShare)
+	g.Has(m.status, "no machine was let in yet")
 
 	// The "*" view is no namespace to share.
 	all := send(typeStr(New(newAPI(st)).WithNamespace(proto.AllNamespaces), "/share"), keyEnterMsg)

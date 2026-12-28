@@ -19,9 +19,9 @@ func TestByeIsNeverDropped(t *testing.T) {
 
 	c.push(proto.Event{Kind: proto.EventSessions})
 	c.push(proto.Event{Kind: proto.EventNamespaces}) // coalesced into the pending one
-	c.push(proto.Event{Kind: proto.EventBye, Reason: proto.ByeRotated})
+	c.push(proto.Event{Kind: proto.EventBye, Reason: proto.ByeRemoved})
 
-	g.Eq(<-c.events, proto.Event{Kind: proto.EventBye, Reason: proto.ByeRotated})
+	g.Eq(<-c.events, proto.Event{Kind: proto.EventBye, Reason: proto.ByeRemoved})
 	g.Len(c.events, 0)
 }
 

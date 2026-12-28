@@ -3,6 +3,7 @@
 package server
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -14,7 +15,6 @@ import (
 	"github.com/ysmood-org/tm/pkg/client"
 	"github.com/ysmood-org/tm/pkg/proto"
 	"github.com/ysmood-org/tm/pkg/store"
-	"github.com/ysmood-org/tm/pkg/transport"
 )
 
 // request is something a menu asks its server.
@@ -144,8 +144,8 @@ func farPair(b *testing.B) (near *testServer, ns string) {
 
 	// Shared, but for the listener: what comes in is handed to it below.
 	sh := &share{
-		ns: work.ID, ready: make(chan struct{}), sec: &shareSecret{},
-		streams: map[*proto.Conn]*transport.Share{}, peers: map[net.Conn]sharePeer{},
+		ns: work.ID, ready: make(chan struct{}), sec: &shareSecret{Clients: []string{"near"}},
+		streams: map[*proto.Conn]sharePeer{}, peers: map[net.Conn]sharePeer{},
 	}
 	close(sh.ready)
 
@@ -161,7 +161,13 @@ func farPair(b *testing.B) (near *testServer, ns string) {
 
 	c, err := client.Connect(func() (net.Conn, error) {
 		x, y := net.Pipe()
-		go far.srv.serveConn(lagged(y), work.ID)
+		in := lagged(y)
+
+		if !far.srv.addPeer(sh, in, sharePeer{machine: "near"}) {
+			return nil, errors.New("the machine isn't let in")
+		}
+
+		go far.srv.serveConn(in, work.ID)
 
 		return lagged(x), nil
 	})

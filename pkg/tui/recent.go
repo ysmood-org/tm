@@ -13,7 +13,7 @@ func nsKey(id string) string { return "namespace:" + id }
 // commandKey is "" for the commands never remembered: those that leave
 // (/exit, /detach-session) or stop the server — the next menu would open with
 // the cursor on them, an Enter away. The share and service rows that can't be
-// undone (rotating, stopping sharing, uninstalling) have no key for the same
+// undone (removing machines, stopping sharing, uninstalling) have no key for the same
 // reason.
 func commandKey(c paletteCmd) string {
 	switch c.id {

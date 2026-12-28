@@ -150,7 +150,7 @@ var (
 		"/drop-namespace":    {"namespace drop"},
 		"/rename-namespace":  {"namespace rename"},
 		"/inspect-namespace": {"namespace inspect"},
-		"/share-namespace":   {"namespace share", "namespace rotate", "namespace unshare"},
+		"/share-namespace":   {"namespace share", "namespace machines", "namespace remove", "namespace unshare"},
 		"/connect":           {"namespace connect"},
 		"/pass-namespaces":   {"namespace reach", "namespace pass"},
 		"/ping":              {"namespace ping"},

@@ -63,8 +63,8 @@ func (e *shareEnv) namespace(id string) (proto.Namespace, bool) {
 
 // A namespace shared on one machine and connected on another works there like
 // one of its own: listed with its host, its sessions kept current from the
-// sharing server's events, its renames followed — until the address is
-// rotated, which leaves it offline.
+// sharing server's events, its renames followed — until it is no longer
+// shared, which leaves it offline.
 func TestRemoteNamespace(t *testing.T) {
 	a := setupShare(t)
 	b := a.second(t)
@@ -88,14 +88,14 @@ func TestRemoteNamespace(t *testing.T) {
 	b.True(ok)
 	b.True(ns.IsRemote())
 
-	// b took the turn the address gave: another machine is refused, until the
-	// address is shown again.
+	// b used the address up: another machine is refused, and is let in by the
+	// next one shown.
 	c := a.second(t)
 
 	_, err = c.c.Connect(addr)
 	c.Has(err.Error(), "didn't let this one in")
 
-	_, err = a.c.ShareNamespace(work.ID)
+	addr, err = a.c.ShareNamespace(work.ID)
 	a.E(err)
 
 	_, err = c.c.Connect(addr)
@@ -189,13 +189,12 @@ func TestRemoteNamespace(t *testing.T) {
 	b.Eq(got.Name, "w1")
 	b.Eq(got.Home, home) // its machine says which home its directory is in
 
-	_, err = a.c.RotateNamespace(work.ID)
-	a.E(err)
+	a.E(a.c.UnshareNamespace(work.ID))
 
-	b.eventually("the rotated namespace goes offline", func() bool {
+	b.eventually("the namespace goes offline", func() bool {
 		ns, _ := b.namespace(work.ID)
 
-		return strings.Contains(ns.State, proto.ByeRotated)
+		return strings.Contains(ns.State, proto.ByeUnshared)
 	})
 
 	b.E(b.c.DropNamespace(work.ID))

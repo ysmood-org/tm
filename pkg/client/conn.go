@@ -228,7 +228,7 @@ func (c *Client) readLoop(r *rpcStream) {
 			}
 
 			// Closed on purpose: the server stopped, or the address this client
-			// came in with was rotated or unshared. Reconnecting would only fail
+			// came in with is no longer shared, or not with it. Reconnecting would only fail
 			// or be refused, so the client stays closed.
 			r.fail(bye)
 
@@ -458,6 +458,14 @@ func (c *Client) Namespaces() ([]proto.Namespace, error) {
 	return out, c.call(proto.OpNamespacesList, proto.Args{}, &out)
 }
 
+// NamespacesAs is Namespaces asked of another machine's server, which is told
+// that this machine is called name.
+func (c *Client) NamespacesAs(name string) ([]proto.Namespace, error) {
+	var out []proto.Namespace
+
+	return out, c.call(proto.OpNamespacesList, proto.Args{Host: name}, &out)
+}
+
 // CreateNamespace makes a new, empty local namespace.
 func (c *Client) CreateNamespace(name string) (proto.Namespace, error) {
 	var out proto.Namespace
@@ -475,18 +483,24 @@ func (c *Client) DropNamespace(id string) error {
 	return c.call(proto.OpNamespacesDrop, proto.Args{ID: id}, nil)
 }
 
-// ShareNamespace shares a local namespace and returns its address.
+// ShareNamespace shares a local namespace and returns an address of it that lets
+// one machine in.
 func (c *Client) ShareNamespace(id string) (string, error) {
 	var out string
 
 	return out, c.call(proto.OpNamespacesShare, proto.Args{ID: id}, &out)
 }
 
-// RotateNamespace gives a shared namespace a new address.
-func (c *Client) RotateNamespace(id string) (string, error) {
-	var out string
+// LetInMachines lists the machines let into a shared namespace.
+func (c *Client) LetInMachines(id string) ([]proto.LetInMachine, error) {
+	var out []proto.LetInMachine
 
-	return out, c.call(proto.OpNamespacesRotate, proto.Args{ID: id}, &out)
+	return out, c.call(proto.OpNamespacesMachines, proto.Args{ID: id}, &out)
+}
+
+// RemoveMachines removes machines from those let into a shared namespace.
+func (c *Client) RemoveMachines(id string, machines []string) error {
+	return c.call(proto.OpNamespacesRemove, proto.Args{ID: id, IDs: machines}, nil)
 }
 
 // UnshareNamespace stops sharing a namespace.

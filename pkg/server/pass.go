@@ -21,8 +21,8 @@ import (
 // The machine that is to connect a namespace makes a key for it and says its
 // public half (Offer). The machine sharing the namespace lets that key in,
 // asked by one it let in before, which has the namespace connected (LetIn),
-// and answers with the namespace's address — which the first is told (Adopt),
-// and connects with from then on, as if it had been shown the address itself.
+// and answers with the namespace's lasting address (see share.go) — which the
+// first is told (Adopt), and connects with from then on.
 // The machine that arranges it, w, is in none of those connections, and no
 // private key leaves the machine that made it.
 //
@@ -34,8 +34,9 @@ import (
 //
 // It gives w nothing it couldn't take: a machine let into a namespace has
 // shells on the sharing machine, as its user, and so on along the path — w
-// could run a tm in each to connect the next. Rotating a namespace's address
-// cuts off every machine let in, those let in this way among them.
+// could run a tm in each to connect the next. The namespace's machine notes which
+// machine had another let in, so whoever removes the one can remove the other too
+// (see machines.go).
 
 const (
 	// connectWait is how long a namespace that is still connecting is waited
@@ -140,11 +141,12 @@ func (s *Server) Machine() (proto.Machine, error) {
 	}
 }
 
-// LetIn has the machine with public key peer let into namespace id for good,
-// and returns the namespace's address. A namespace this machine shares lets
+// LetIn has the machine with public key peer let into namespace id for good, as
+// the one with key by asks, or this one for "", and returns the namespace's
+// address. A namespace this machine shares lets
 // it in; one it connected from another machine is asked to, by this one,
 // which that machine let in.
-func (s *Server) LetIn(id, peer string) (string, error) {
+func (s *Server) LetIn(id, peer, by string) (string, error) {
 	if !transport.ValidPublic(peer) {
 		return "", errors.New("not a machine's key")
 	}
@@ -166,8 +168,8 @@ func (s *Server) LetIn(id, peer string) (string, error) {
 		return addr, err
 	}
 
-	// Holding recordMu, a rotation can't save new keys between the look at
-	// the namespace's share and the save below (see letIn).
+	// Holding recordMu, the namespace's share stays that between the look at it
+	// and the save below (see letIn).
 	s.recordMu.Lock()
 	defer s.recordMu.Unlock()
 
@@ -177,12 +179,18 @@ func (s *Server) LetIn(id, peer string) (string, error) {
 	if sh == nil || sh.addr() == "" {
 		s.mu.Unlock()
 
-		return "", errors.New("the namespace isn't shared")
+		return "", errNotShared
+	}
+
+	if by != "" && !slices.Contains(sh.sec.Clients, by) {
+		s.mu.Unlock()
+
+		return "", errRemoved
 	}
 
 	addr, known := sh.addr(), slices.Contains(sh.sec.Clients, peer)
 	if !known {
-		sh.sec.Clients = append(slices.Clone(sh.sec.Clients), peer)
+		sh.sec.admit(peer, by)
 	}
 
 	s.mu.Unlock()
@@ -225,9 +233,7 @@ func (s *Server) shareUp(id string) error {
 		return err
 	}
 
-	_, err = s.awaitAddr(sh)
-
-	return err
+	return s.awaitAddr(sh)
 }
 
 // maxOffered bounds the keys kept for namespaces offered and not adopted
@@ -290,7 +296,7 @@ func (s *Server) Adopt(ns proto.Namespace) error {
 		return errors.New("the namespace wasn't offered")
 	}
 
-	_, err = s.addRemote(proto.Namespace{ID: ns.ID, Name: ns.Name}, addr, ns.Remote.Host, key)
+	_, err = s.addRemote(proto.Namespace{ID: ns.ID, Name: ns.Name}, proto.Remote{Addr: addr, Host: ns.Remote.Host}, key)
 
 	return err
 }
@@ -376,7 +382,7 @@ func (s *Server) handlePass(op string, a proto.Args) (res any, ok bool, err erro
 	case proto.OpMachine:
 		res, err = s.Machine()
 	case proto.OpNamespacesLetIn:
-		res, err = s.LetIn(a.ID, a.Key)
+		res, err = s.LetIn(a.ID, a.Key, a.By)
 	case proto.OpNamespacesOffer:
 		res, err = s.Offer(a.IDs)
 	case proto.OpNamespacesAdopt:

@@ -60,9 +60,11 @@ type Server struct {
 	// set is kept for the machines connected through it to move (see relay.go):
 	// relayGrace, but tests can't wait that long.
 	relayGrace time.Duration
-	// window is how long a shared namespace lets the next machine in, from when
-	// its address is shown: letInWindow, but tests can't wait that long.
-	window time.Duration
+	// window is how long an address that is shown lets a machine in, and
+	// inviteGrace how long it has a listener after that (see share.go):
+	// letInWindow and inviteGrace, but tests can't wait that long.
+	window      time.Duration
+	inviteGrace time.Duration
 	// idleAfter is how long a namespace of another machine stays connected
 	// with nothing needing it, which is a setting, guarded by mu, and checkEvery
 	// how often that is looked at: remoteCheck, but tests can't wait that long.
@@ -204,6 +206,7 @@ func New(core *Core) *Server {
 		incompatible: map[string]bool{},
 		shares:       map[string]*share{},
 		window:       letInWindow,
+		inviteGrace:  inviteGrace,
 		settings:     set,
 		relayGrace:   relayGrace,
 		idleAfter:    set.IdleTimeout(),
@@ -588,7 +591,12 @@ func (s *Server) addStream(c *proto.Conn, nc net.Conn, scope string) bool {
 			return false
 		}
 
-		sh.streams[c] = sh.peers[nc].t
+		p, ok := sh.peers[nc]
+		if !ok {
+			return false // its machine was removed
+		}
+
+		sh.streams[c] = p
 	}
 
 	s.streams[c] = struct{}{}

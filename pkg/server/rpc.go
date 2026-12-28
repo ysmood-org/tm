@@ -98,7 +98,7 @@ func (s *Server) handle(c *proto.Conn, req proto.Request, scope string) (any, er
 	}
 
 	if scope != "" {
-		if err := s.narrow(req.Op, &a, scope); err != nil {
+		if err := s.fromMachine(c, req.Op, &a, scope); err != nil {
 			return nil, err
 		}
 	}
@@ -123,7 +123,9 @@ func (s *Server) handle(c *proto.Conn, req proto.Request, scope string) (any, er
 	}
 
 	if req.Op == proto.OpNamespacesList {
-		return s.namespaces(scope)
+		s.nameMachine(scope, a.By, a.Host)
+
+		return s.namespaces(c, scope)
 	}
 
 	if res, ok, err := s.handleServer(req.Op, a, scope); ok {
@@ -142,6 +144,18 @@ func (s *Server) handle(c *proto.Conn, req proto.Request, scope string) (any, er
 	s.noteCreated(scope, req.Op, a, err)
 
 	return res, err
+}
+
+// fromMachine checks request op of another machine, which came on stream c through
+// shared namespace scope, narrows it to that, and notes which machine it is from.
+func (s *Server) fromMachine(c *proto.Conn, op string, a *proto.Args, scope string) (err error) {
+	if err := s.narrow(op, a, scope); err != nil {
+		return err
+	}
+
+	a.By, err = s.machineOn(c, scope)
+
+	return err
 }
 
 // handlePeer carries out what another machine says it forwards through the
@@ -247,9 +261,9 @@ func (s *Server) noteCreated(scope, op string, a proto.Args, err error) {
 	}
 }
 
-// namespaces lists the namespaces a caller sees, with their state: every one
-// for a local caller, the one it came in through for a scoped one.
-func (s *Server) namespaces(scope string) ([]proto.Namespace, error) {
+// namespaces lists the namespaces the caller on c sees, with their state: every
+// one for a local caller, the one it came in through for a scoped one.
+func (s *Server) namespaces(c *proto.Conn, scope string) ([]proto.Namespace, error) {
 	list, err := s.core.Namespaces()
 	if err != nil {
 		return nil, err
@@ -272,7 +286,7 @@ func (s *Server) namespaces(scope string) ([]proto.Namespace, error) {
 		}
 
 		if scope != "" {
-			ns.Reach = s.reach(scope)
+			ns.Reach = s.reach(scope, c)
 		}
 
 		out = append(out, ns)
@@ -414,8 +428,10 @@ func (s *Server) handleNamespaces(op string, a proto.Args) (res any, ok bool, er
 		}
 	case proto.OpNamespacesShare:
 		res, err = s.Share(a.ID)
-	case proto.OpNamespacesRotate:
-		res, err = s.Rotate(a.ID)
+	case proto.OpNamespacesMachines:
+		res, err = s.Machines(a.ID)
+	case proto.OpNamespacesRemove:
+		err = s.RemoveMachines(a.ID, a.IDs)
 	case proto.OpNamespacesUnshare:
 		err = s.Unshare(a.ID)
 	case proto.OpNamespacesConnect:

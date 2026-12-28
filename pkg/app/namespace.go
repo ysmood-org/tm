@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/x/term"
 	"github.com/ysmood-org/tm/pkg/client"
@@ -264,16 +265,15 @@ func NamespaceDrop(val string) error {
 // to stdout only when asked, and never taken as an argument, which the
 // shell's history and ps would both keep.
 
-// NamespaceShare is `tm namespace share`, and with rotate `tm namespace
-// rotate`: it shares the namespace val names — or gives it a new address,
-// which cuts off every machine let in — and shows the address. Showing it
-// lets in the next machine to connect, for a few minutes, as in the menu.
+// NamespaceShare is `tm namespace share`: it shares the namespace val names and
+// shows an address of it, a new one each time, which lets in one machine, for a
+// few minutes, as in the menu.
 //
 // The address is shown on the page /share-namespace shows it on, on a
 // terminal, and written to stdout alone when toStdout asks. With neither it is
 // an error, before anything is shared: stdout is a pipe for whatever an agent
 // runs, so a pipe alone is no sign that anyone asked for the address.
-func NamespaceShare(val string, rotate, toStdout bool) error {
+func NamespaceShare(val string, toStdout bool) error {
 	onTerminal := term.IsTerminal(os.Stdin.Fd()) && term.IsTerminal(os.Stdout.Fd())
 	if !toStdout && !onTerminal {
 		return usagef("the address is shown on a terminal, and this is none: --print writes it to stdout instead")
@@ -285,12 +285,7 @@ func NamespaceShare(val string, rotate, toStdout bool) error {
 			return err
 		}
 
-		share := c.ShareNamespace
-		if rotate {
-			share = c.RotateNamespace
-		}
-
-		addr, err := share(ns.ID)
+		addr, err := c.ShareNamespace(ns.ID)
 		if err != nil {
 			return err
 		}
@@ -302,6 +297,102 @@ func NamespaceShare(val string, rotate, toStdout bool) error {
 		}
 
 		return tui.ShowAddress(c, ns.ID, ns.Name, addr, os.Stdin, os.Stdout)
+	})
+}
+
+// NamespaceMachines is `tm namespace machines`: the machines let into the shared
+// namespace val names.
+func NamespaceMachines(val string, asJSON bool) error {
+	return command(func(c *client.Client) error {
+		ns, err := namespaceNamed(c, val)
+		if err != nil {
+			return err
+		}
+
+		list, err := c.LetInMachines(ns.ID)
+		if err != nil {
+			return err
+		}
+
+		if asJSON {
+			return printJSON(stdout, list)
+		}
+
+		names := client.MachineNames(list)
+		cells := make([][]string, 0, len(list))
+
+		for _, m := range list {
+			at, note := "", ""
+			if !m.At.IsZero() {
+				at = m.At.Format(time.DateTime)
+			}
+
+			if m.Connected {
+				note = "connected"
+			}
+
+			by := names[m.By]
+			if by == "" && m.By != "" {
+				by = m.By[:min(shortID, len(m.By))] // removed since
+			}
+
+			cells = append(cells, []string{m.ID[:min(shortID, len(m.ID))], names[m.ID], at, by, note})
+		}
+
+		return printTable(stdout, []string{"ID", headName, "LET IN", "BY", ""}, cells)
+	})
+}
+
+// NamespaceRemove is `tm namespace remove`: it removes the machines vals names
+// from those let into the shared namespace val names, and with theirs those that
+// they let in, too. Without, it says on stderr which of those stay.
+func NamespaceRemove(val string, vals []string, theirs bool) error {
+	return command(func(c *client.Client) error {
+		ns, err := namespaceNamed(c, val)
+		if err != nil {
+			return err
+		}
+
+		list, err := c.LetInMachines(ns.ID)
+		if err != nil {
+			return err
+		}
+
+		ids := make([]string, 0, len(vals))
+
+		for _, v := range vals {
+			m, found, err := client.ResolveMachine(list, v)
+			if err != nil {
+				return UsageError{err}
+			}
+
+			if !found {
+				return usagef("no machine %q was let in (see tm namespace machines)", v)
+			}
+
+			ids = append(ids, m.ID)
+		}
+
+		names := client.MachineNames(list)
+		stay := make([]string, 0, len(list))
+
+		for _, m := range client.LetInBy(list, ids) {
+			if theirs {
+				ids = append(ids, m.ID)
+			} else {
+				stay = append(stay, names[m.ID])
+			}
+		}
+
+		if err := c.RemoveMachines(ns.ID, ids); err != nil {
+			return err
+		}
+
+		if len(stay) > 0 {
+			_, _ = io.WriteString(os.Stderr, "still let in, by those removed: "+strings.Join(stay, ", ")+"\n")
+		}
+
+		return nil
 	})
 }
 

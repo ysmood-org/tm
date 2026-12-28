@@ -503,7 +503,8 @@ func (r *relay) session(
 		}
 
 		// A Bye other than this server's own stopping: the session's namespace
-		// went away — its address rotated or unshared, its server stopped.
+		// went away — it is no longer shared, or not with this machine, or its
+		// server stopped.
 		if end.bye != "" && end.bye != proto.ByeStopping {
 			_, _ = out.Write(RestoreFor(r.alt.Load()))
 			_, _ = out.Write(NamespaceGoneNotice(end.bye))

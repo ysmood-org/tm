@@ -41,7 +41,7 @@ func (s *Server) status(ns string, links proto.Links, scope string) (proto.Statu
 		st.Rows = append(st.Rows, proto.StatusRow{Session: sess, Disk: s.core.st.SessionDiskUsage(sess.ID)})
 	}
 
-	list, err := s.namespaces("")
+	list, err := s.namespaces(nil, "")
 	if err != nil {
 		return st, err
 	}

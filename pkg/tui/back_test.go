@@ -226,18 +226,18 @@ func TestBackFromPass(t *testing.T) {
 	g.Eq(cursorRow(send(m, keyEscMsg)), "/pass-namespaces")
 }
 
-// What a page of the address does with any key is go back to the row that
-// shows it: rotating it once more takes more than one more Enter.
-func TestBackFromRotatedAddress(t *testing.T) {
+// What a page of the address does with any key is go back to the row that shows
+// one.
+func TestBackFromAddress(t *testing.T) {
 	g := got.T(t)
 	st := newStore(g, t)
 	g.E(st.SaveNamespace(store.Namespace{ID: nsDefault, Name: nsDefault, Default: true, Shared: true}))
 
 	m := send(typeStr(New(newAPI(st)), "/share"), keyEnterMsg)
-	m = sendFar(down(g, m, "rotate the address"), keyEnterMsg)
+	m = sendFar(down(g, m, "show an address of "+nsDefault), keyEnterMsg)
 	m = send(m, addressDone{})
 	g.Eq(m.pickFor, pickShare)
-	g.Eq(cursorRow(m), "show the address of "+nsDefault)
+	g.Eq(cursorRow(m), "show an address of "+nsDefault)
 	g.Eq(cursorRow(send(m, keyEscMsg)), "/share-namespace")
 }
 

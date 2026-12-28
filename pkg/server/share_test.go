@@ -104,10 +104,6 @@ func TestSharedNamespaceScope(t *testing.T) {
 	addr, err := e.c.ShareNamespace(work.ID)
 	e.E(err)
 
-	again, err := e.c.ShareNamespace(work.ID) // sharing again just shows the address
-	e.E(err)
-	e.Eq(again, addr)
-
 	info, err := os.Stat(e.st.Paths().TailcatFile(work.ID))
 	e.E(err)
 	e.Eq(info.Mode().Perm(), os.FileMode(0o600))
@@ -145,24 +141,42 @@ func TestSharedNamespaceScope(t *testing.T) {
 	e.Err(err)
 }
 
-// A shared namespace keeps its address across server restarts: its keys are
-// saved, and the new server brings its listener back up with them.
+// lasting is the address of shared namespace id that the machines let into it go
+// by, which is shown to nobody.
+func (e *shareEnv) lasting(id string) string {
+	e.Helper()
+
+	at := e.srv.reach(id, nil)
+	e.NotNil(at)
+
+	return at.Addr
+}
+
+// A shared namespace keeps the address the machines let in go by across server
+// restarts: its keys are saved, and the new server brings its listener back up
+// with them. One that was shown lets nobody in any more.
 func TestSharedAddressSurvivesRestart(t *testing.T) {
 	e := setupShare(t)
 	work := e.work()
+	one := transport.NewIdentity()
 
-	addr, err := e.c.ShareNamespace(work.ID)
+	shown, err := e.c.ShareNamespace(work.ID)
+	e.E(err)
+	e.E(e.visitAs(shown, one))
+
+	addr := e.lasting(work.ID)
+	e.Neq(addr, shown)
+
+	unused, err := e.c.ShareNamespace(work.ID)
 	e.E(err)
 
 	e.restart()
+	e.eventually("the listener is up", func() bool { return e.stateOf(work.ID) == "" })
 
-	again, err := e.c.ShareNamespace(work.ID)
-	e.E(err)
-	e.Eq(again, addr)
+	e.Eq(e.lasting(work.ID), addr)
+	e.E(e.visitAs(addr, one))
 
-	r, err := e.remote(addr)
-	e.E(err)
-	e.E(r.Close())
+	e.False(e.srv.shareAddr(unused)) // nothing listens there
 }
 
 // waitBye waits for the Bye among events, skipping the change events that may
@@ -184,32 +198,16 @@ func waitBye(g got.G, events <-chan proto.Event) proto.Event {
 	}
 }
 
-// Rotating gives a new address and cuts off everyone connected with the old
-// one: they are told why.
-func TestRotateCutsOffClients(t *testing.T) {
-	e := setupShare(t)
-	work := e.work()
+// reshare stops sharing namespace id and shares it anew, as whoever wants
+// everybody out does, and returns the address to show.
+func (e *shareEnv) reshare(id string) string {
+	e.Helper()
+	e.E(e.c.UnshareNamespace(id))
 
-	addr, err := e.c.ShareNamespace(work.ID)
+	addr, err := e.c.ShareNamespace(id)
 	e.E(err)
 
-	r, err := e.remote(addr)
-	e.E(err)
-	e.Cleanup(func() { _ = r.Close() })
-
-	events := r.Events()
-	_, err = r.Namespaces()
-	e.E(err)
-
-	rotated, err := e.c.RotateNamespace(work.ID)
-	e.E(err)
-	e.Neq(rotated, addr)
-
-	e.Eq(waitBye(e.G, events).Reason, proto.ByeRotated)
-
-	nr, err := e.remote(rotated)
-	e.E(err)
-	e.E(nr.Close())
+	return addr
 }
 
 // Unsharing cuts everyone off and forgets the keys, so sharing again makes a
@@ -298,60 +296,102 @@ func (e *shareEnv) notLetIn(err error) {
 	}
 }
 
-// Showing the address lets in the first machine to connect, for good; any other
-// is refused until the address is shown again. Who was let in survives a
-// restart, and rotating the address forgets them all.
-func TestLetInWindow(t *testing.T) {
+// Each address shown is another, and lets in the first machine to connect with
+// it, for good; any other is refused. Who was let in goes by an address of the
+// namespace that lets in nobody else, whatever is shown, and survives a restart;
+// sharing the namespace anew forgets them all.
+func TestLetInOnce(t *testing.T) {
 	e := setupShare(t)
 	work := e.work()
 
 	one, two, three := transport.NewIdentity(), transport.NewIdentity(), transport.NewIdentity()
 
-	addr, err := e.c.ShareNamespace(work.ID)
+	first, err := e.c.ShareNamespace(work.ID)
 	e.E(err)
 	e.Eq(e.stateOf(work.ID), proto.StateLettingIn)
 
-	e.E(e.visitAs(addr, one))
-	e.Eq(e.stateOf(work.ID), "") // the window closed behind it
+	lasting := e.lasting(work.ID)
+	e.notLetIn(e.visitAs(lasting, one)) // nobody comes in by it, though one may now
+	e.Eq(e.stateOf(work.ID), proto.StateLettingIn)
 
-	e.notLetIn(e.visitAs(addr, two))
-	e.E(e.visitAs(addr, one)) // known now, with no window open
+	e.E(e.visitAs(first, one))
+	e.Eq(e.stateOf(work.ID), "") // it is used up
 
-	_, err = e.c.ShareNamespace(work.ID) // shown again: one more machine
+	e.notLetIn(e.visitAs(first, two))
+	e.E(e.visitAs(first, one)) // known now, for as long as it has a listener
+	e.E(e.visitAs(lasting, one))
+
+	second, err := e.c.ShareNamespace(work.ID) // one more machine
 	e.E(err)
-	e.E(e.visitAs(addr, two))
+	e.Neq(second, first)
+	e.notLetIn(e.visitAs(first, two)) // the old one is as used up as it was
+	e.Eq(e.stateOf(work.ID), proto.StateLettingIn)
+
+	third, err := e.c.ShareNamespace(work.ID) // instead of the second
+	e.E(err)
+	e.notLetIn(e.visitAs(second, two))
+	e.E(e.visitAs(third, two))
 
 	e.restart()
+	e.eventually("the listener is up", func() bool { return e.stateOf(work.ID) == "" })
 
-	e.E(e.visitAs(addr, one))
-	e.E(e.visitAs(addr, two))
-	e.notLetIn(e.visitAs(addr, three))
+	e.Eq(e.lasting(work.ID), lasting)
+	e.E(e.visitAs(lasting, one))
+	e.E(e.visitAs(lasting, two))
+	e.notLetIn(e.visitAs(lasting, three))
 
-	rotated, err := e.c.RotateNamespace(work.ID)
-	e.E(err)
+	anew := e.reshare(work.ID)
+	e.Neq(e.lasting(work.ID), lasting)
 
-	e.E(e.visitAs(rotated, three))
-	e.notLetIn(e.visitAs(rotated, one))
+	e.E(e.visitAs(anew, three))
+	e.notLetIn(e.visitAs(anew, one))
+	e.notLetIn(e.visitAs(e.lasting(work.ID), one))
 }
 
-// The window closes by itself, after which a machine never seen is refused.
-func TestLetInWindowCloses(t *testing.T) {
+// listeners is how many listeners the share of namespace id has.
+func (e *shareEnv) listeners(id string) int {
+	e.srv.mu.Lock()
+	defer e.srv.mu.Unlock()
+
+	return len(e.srv.shares[id].listeners())
+}
+
+// An address nobody used lets no machine in once its time is over, and one
+// that isn't good for anything any more is thrown away: nothing listens there.
+func TestInviteThrownAway(t *testing.T) {
 	e := setupShare(t)
 	e.srv.window = 200 * time.Millisecond
+	e.srv.inviteGrace = 2 * time.Second
 	work := e.work()
 
 	events := e.c.Events()
 
-	addr, err := e.c.ShareNamespace(work.ID)
+	unused, err := e.c.ShareNamespace(work.ID)
 	e.E(err)
 	e.Eq(e.stateOf(work.ID), proto.StateLettingIn)
+	e.Eq(e.listeners(work.ID), 2)
 
 	for e.stateOf(work.ID) == proto.StateLettingIn {
-		<-events // the server says when the window closed
+		<-events // the server says when its time is over
 	}
 
-	_, err = e.remote(addr)
+	_, err = e.remote(unused)
 	e.notLetIn(err)
+
+	e.eventually("it has no listener", func() bool { return e.listeners(work.ID) == 1 })
+
+	e.srv.window = letInWindow
+
+	used, err := e.c.ShareNamespace(work.ID)
+	e.E(err)
+	e.E(e.visitAs(used, transport.NewIdentity()))
+	e.eventually("nor has the one that was used", func() bool { return e.listeners(work.ID) == 1 })
+
+	e.False(e.srv.shareAddr(unused) || e.srv.shareAddr(used))
+
+	_, err = e.remote(used)
+	e.Err(err)
+	e.False(notLetIn(err)) // there is nobody to refuse it
 }
 
 // unreachableRelay points e's servers and machines at a relay list that can't
@@ -395,10 +435,11 @@ func TestShareRetries(t *testing.T) {
 	work := e.work()
 	one := transport.NewIdentity()
 
-	addr, err := e.c.ShareNamespace(work.ID)
+	shown, err := e.c.ShareNamespace(work.ID)
 	e.E(err)
-	e.E(e.visitAs(addr, one))
+	e.E(e.visitAs(shown, one))
 
+	addr := e.lasting(work.ID)
 	reach := e.unreachableRelay()
 	e.restart()
 

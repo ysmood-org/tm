@@ -33,7 +33,8 @@ the address it shows into `/connect` there.
 
 Everything else is a command in the menu: type a few letters to fuzzy match it, then hit enter.
 
-A machine you share with can use those shells as you, so keep the address private.
+A machine you share with can use those shells as you, so keep the address private until it is used:
+it lets in one machine, within 3 minutes. Run `/share-namespace` again for the next one.
 
 ## Scripting
 

@@ -10,6 +10,7 @@ import (
 
 	"github.com/ysmood-org/tm/pkg/proto"
 	"github.com/ysmood-org/tm/pkg/settings"
+	"github.com/ysmood-org/tm/pkg/store"
 	"github.com/ysmood-org/tm/pkg/transport"
 	"github.com/ysmood-org/tm/pkg/transport/transporttest"
 	"tailscale.com/tailcfg"
@@ -170,10 +171,10 @@ func TestRelaySetFromAnotherMachine(t *testing.T) {
 	w.srv.syncRemote(w.srv.remote(hub.ID), hub.Name, "", &proto.Reach{Addr: at.Addr, RelayAddr: at.RelayAddr})
 	w.Eq(far().Relay, "127.0.0.1")
 
-	// The address given out is still the one every tm can use, and it works.
+	// An address shown is still one that every tm can use, and it works.
 	addr, err := x.c.ShareNamespace(hub.ID)
 	x.E(err)
-	x.Eq(addr, before.Addr)
+	x.Lt(len(addr), len(at.RelayAddr)) // it names its relay by a number
 	x.E(x.visitAs(addr, transport.NewIdentity()))
 
 	// Other relays: it moves to those, as the first are let go.
@@ -190,7 +191,7 @@ func TestRelaySetFromAnotherMachine(t *testing.T) {
 		x.srv.mu.Lock()
 		defer x.srv.mu.Unlock()
 
-		return len(x.srv.shares[hub.ID].listeners()) == 2
+		return len(x.srv.shares[hub.ID].old) == 0
 	})
 
 	_, err = w.c.Configure([]string{hub.ID}, settings.Relay, settings.Unset)
@@ -230,8 +231,8 @@ func TestRelayFallsBack(t *testing.T) {
 }
 
 // The address on the relays set is the same after the server was started anew,
-// and gives way with the other when the namespace's address is rotated: a
-// machine let in before is in by neither.
+// and gives way with the other when the namespace is shared anew: a machine let in
+// before is in by neither.
 func TestRelayAddressLasts(t *testing.T) {
 	x := setupShare(t)
 	w := x.second(t)
@@ -244,29 +245,28 @@ func TestRelayAddressLasts(t *testing.T) {
 
 	x.restart()
 	x.eventually("the relays set are used again", func() bool {
-		at := x.srv.reach(hub.ID)
+		at := x.srv.reach(hub.ID, nil)
 
 		return at != nil && at.RelayAddr != ""
 	})
-	x.Eq(x.srv.reach(hub.ID).RelayAddr, addr)
+	x.Eq(x.srv.reach(hub.ID, nil).RelayAddr, addr)
 
 	key := w.srv.remoteKey(hub.ID)
 	x.E(x.visitAs(addr, key))
 
-	_, err = x.c.RotateNamespace(hub.ID)
-	x.E(err)
+	x.reshare(hub.ID)
 	x.eventually("it has another address on them", func() bool {
-		at := x.srv.reach(hub.ID)
+		at := x.srv.reach(hub.ID, nil)
 
 		return at != nil && at.RelayAddr != ""
 	})
-	x.Neq(x.srv.reach(hub.ID).RelayAddr, addr)
+	x.Neq(x.srv.reach(hub.ID, nil).RelayAddr, addr)
 	x.eventually("w is told", func() bool { return w.stateOf(hub.ID) != "" })
 	x.Err(x.visitAs(addr, key))
 }
 
 // With the default relays out of reach, a namespace is shared by those set
-// alone: the address given out is the one there, and it is no error.
+// alone: the address shown is one there, and it is no error.
 func TestRelayAlone(t *testing.T) {
 	x := setupShare(t)
 	work := x.work()
@@ -284,28 +284,29 @@ func TestRelayAlone(t *testing.T) {
 	one := transport.NewIdentity()
 	x.E(x.visitAs(addr, one))
 
-	at := x.srv.reach(work.ID)
-	x.Eq(*at, proto.Reach{RelayAddr: addr, Relay: "test"})
+	at := *x.srv.reach(work.ID, nil)
+	x.Neq(at.RelayAddr, addr)
+	x.Eq(at, proto.Reach{RelayAddr: at.RelayAddr, Relay: "test"})
+	x.E(x.visitAs(at.RelayAddr, one))
 
-	// Rotated meanwhile, nobody let in before gets in by the old address, though
+	// Shared anew meanwhile, nobody let in before gets in by the old address, though
 	// the share is waiting for the default relays still.
 	x.srv.mu.Lock()
 	old := x.srv.shares[work.ID]
 	x.srv.mu.Unlock()
 
-	again, err := x.c.RotateNamespace(work.ID)
-	x.E(err)
+	again := x.reshare(work.ID)
 	x.Neq(again, addr)
-	x.Err(x.visitAs(addr, one))
+	x.Err(x.visitAs(at.RelayAddr, one))
 	x.False(x.srv.addPeer(old, nil, sharePeer{}))
 	x.E(x.visitAs(again, one))
 
 	// Once they are in reach it is shared by both.
 	reach()
 	x.eventually("it has an address on the default relays", func() bool {
-		return x.srv.reach(work.ID).Addr != ""
+		return x.srv.reach(work.ID, nil).Addr != ""
 	})
-	x.E(x.visitAs(x.srv.reach(work.ID).Addr, one))
+	x.E(x.visitAs(x.srv.reach(work.ID, nil).Addr, one))
 }
 
 // A request under way, and a terminal attached, are not cut off by a better
@@ -351,4 +352,72 @@ func TestRelayWaitsItsTurn(t *testing.T) {
 	answered()
 	w.relayed(hub.ID)
 	w.works(hub.ID)
+}
+
+// A machine is told the address that lasts as it connects, by which it is
+// connected from the first — also while the relays its namespace's machine has
+// set are coming up, which other machines are told nothing of.
+func TestConnectTakesLastingAddress(t *testing.T) {
+	x := setupShare(t)
+	w := x.second(t)
+	work := x.work()
+
+	x.E(x.st.SaveSession(store.Session{ID: "w1", Name: "w1", Namespace: work.ID}))
+
+	shown, err := x.c.ShareNamespace(work.ID)
+	x.E(err)
+
+	// A relay that is coming up, for as long as the test takes.
+	x.srv.mu.Lock()
+	x.srv.shares[work.ID].via = &relayShare{tried: make(chan struct{})}
+	x.srv.mu.Unlock()
+
+	x.Nil(x.srv.reach(work.ID, nil))
+
+	ns, err := w.c.Connect(shown)
+	w.E(err)
+
+	x.srv.mu.Lock()
+	lasting := x.srv.shares[work.ID].t.Addr()
+	x.srv.shares[work.ID].via = nil
+	x.srv.mu.Unlock()
+
+	w.Neq(lasting, shown)
+	w.Eq(ns.Remote.Addr, lasting)
+	w.unrelayed(work.ID)
+	w.works(work.ID)
+
+	over, _ := w.ways(work.ID)
+	w.Eq(over, lasting)
+}
+
+// A tm from before /connect took the lasting address keeps the one that was
+// shown: it is told the other once it is connected, and has moved there by the
+// time the first is thrown away.
+func TestOlderTmMovesToLastingAddress(t *testing.T) {
+	x := setupShare(t)
+	x.srv.inviteGrace = 5 * time.Second
+
+	w := x.second(t)
+	work := x.work()
+	x.E(x.st.SaveSession(store.Session{ID: "w1", Name: "w1", Namespace: work.ID}))
+
+	shown, err := x.c.ShareNamespace(work.ID)
+	x.E(err)
+
+	// What such a tm does.
+	key := transport.NewIdentity()
+	x.E(x.visitAs(shown, key))
+
+	_, err = w.srv.addRemote(work, proto.Remote{Addr: shown, Host: "x"}, key)
+	w.E(err)
+
+	w.eventually("it goes by the lasting address", func() bool {
+		over, at := w.ways(work.ID)
+
+		return at.Addr == x.lasting(work.ID) && over == at.Addr
+	})
+
+	x.eventually("the one shown is thrown away", func() bool { return x.listeners(work.ID) == 1 })
+	w.works(work.ID)
 }

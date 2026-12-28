@@ -73,6 +73,18 @@ func (e *tmEnv) remoteClient(addr string, opt transport.Options) *client.Client 
 	return c
 }
 
+// shownAddress is the address on the page drawn, which is all there is on its
+// line, or "" for none.
+func shownAddress(drawn string) string {
+	for line := range strings.SplitSeq(drawn, "\r\n") {
+		if addr, err := transport.CleanAddr(line); err == nil && addr == line {
+			return addr
+		}
+	}
+
+	return ""
+}
+
 // A namespace shared from the menu can be used from another machine: a
 // session created there starts in the directory of the namespace's last
 // session, and its shell answers through the tunnel.
@@ -98,22 +110,18 @@ func TestShareNamespace(t *testing.T) {
 	tm.write(keyEnter)
 	tm.mustFrom(mark, "next 3 minutes")
 
-	page := tm.since(mark)
+	// The page wrote the address whole, on a line of its own, for the terminal
+	// to wrap: selecting it copies nothing else.
+	addr := shownAddress(tm.since(mark))
+	e.Neq(addr, "")
 
 	mark = tm.mark()
 	tm.write(keyEnter) // back to the list, which has what a shared namespace is offered
-	tm.mustFrom(mark, "rotate the address")
+	tm.mustFrom(mark, "remove machines")
 
 	mark = tm.mark()
 	tm.write(keyEsc)
 	tm.mustFrom(mark, "base")
-
-	addr, err := e.client().ShareNamespace(e.ns) // the same address, shown again
-	e.E(err)
-
-	// The page wrote the address whole, on a line of its own, for the terminal
-	// to wrap: selecting it copies nothing else.
-	e.Has(page, "\r\n"+addr+"\r\n")
 
 	remote := e.remoteClient(addr, opt)
 

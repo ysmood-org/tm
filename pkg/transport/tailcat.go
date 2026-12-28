@@ -43,7 +43,7 @@ type Keys struct {
 	Region tailcfg.DERPRegionID `json:"region,omitempty"`
 }
 
-// NewKeys makes the keys for a newly shared — or rotated — namespace.
+// NewKeys makes the keys for an address of a shared namespace.
 func NewKeys() *Keys {
 	return &Keys{Node: key.NewNode(), PSK: tailcat.NewPresharedKey()}
 }

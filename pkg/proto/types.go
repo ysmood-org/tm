@@ -103,8 +103,8 @@ type Namespace struct {
 const (
 	// StateStarting: a shared namespace's listener is coming up.
 	StateStarting = "starting"
-	// StateLettingIn: a shared namespace lets in the next machine to connect,
-	// for a few minutes after its address was shown.
+	// StateLettingIn: a shared namespace lets in the first machine to connect
+	// with the address last shown, for a few minutes after it was.
 	StateLettingIn = "letting a machine in"
 	// StateConnecting: a remote namespace's tunnel is coming up.
 	StateConnecting = "connecting"
@@ -220,9 +220,9 @@ type Offer struct {
 
 // Remote locates a namespace hosted by another server.
 type Remote struct {
-	// Addr is the namespace's tailcat address. It is what a machine needs to
-	// reach the namespace and be let in, so it is a secret: it is stored 0600
-	// and never logged.
+	// Addr is the namespace's lasting tailcat address, by which the machines let
+	// in reach it, and which the namespace's server says as it lets one in (see
+	// Reach). It is a secret: it is stored 0600 and never logged.
 	Addr string `json:"addr"`
 	// RelayAddr is the namespace's address on the relays its machine is set to
 	// use first (its relay setting), empty when it has none: it is tried before
@@ -347,7 +347,32 @@ type StatusNamespace struct {
 	// LetIn is how many machines a shared namespace has let in, and Peers how
 	// each of those connected now is reached.
 	LetIn int    `json:"letIn,omitempty"`
-	Peers []Link `json:"peers,omitempty"`
+	Peers []Peer `json:"peers,omitempty"`
+}
+
+// Peer is a machine connected to a shared namespace: which it is (see
+// LetInMachine), and how it is reached.
+type Peer struct {
+	Link
+
+	ID   string `json:"id"`
+	Name string `json:"name,omitempty"`
+}
+
+// LetInMachine is a machine that was let into a shared namespace.
+type LetInMachine struct {
+	// ID tells it from the others: it is made of the key the machine proves who it
+	// is with. Name is what it says it is called, which nothing proves; empty until
+	// it said so.
+	ID   string `json:"id"`
+	Name string `json:"name,omitempty"`
+	// At is when it was let in, zero when that was before it was noted, and By the
+	// id of the machine that had it let in, passing the namespace on (see
+	// OpNamespacesLetIn): empty when it was let in from here.
+	At time.Time `json:"at,omitzero"`
+	By string    `json:"by,omitempty"`
+	// Connected is set while it is.
+	Connected bool `json:"connected"`
 }
 
 // StatusRow is one session in the /status table.

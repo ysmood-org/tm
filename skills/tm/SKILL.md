@@ -117,7 +117,8 @@ it has carried, and `tm session kill` ends it.
 These let machines in, cut them off, or change tm itself. Run them only when
 the user asks for exactly that:
 
-- `tm namespace share`, `rotate`, `unshare`, `connect`, `pass`, `drop`
+- `tm namespace share`, `remove`, `unshare`, `connect`, `pass`, `drop`; `tm namespace machines`
+  only lists the machines let into a shared namespace
 - `tm upgrade`, `tm service`, `tm server`; `tm service install --on devbox` installs the service on
   that machine rather than this one, or updates it. Without a terminal it can't ask for the password
   `sudo` may take there, and says what the user is to run instead
@@ -126,4 +127,5 @@ the user asks for exactly that:
 
 A shared namespace's address lets a machine use the user's shells. Never
 print it, store it, or pass `--print`, unless the user asks for the address
-itself.
+itself. Each address lets in one machine, within 3 minutes: `tm namespace share`
+gives another for the next one.

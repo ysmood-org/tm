@@ -42,8 +42,7 @@ func TestPing(t *testing.T) {
 	w.E(err)
 	w.Gt(l.RTT, time.Duration(0))
 
-	_, err = x.c.RotateNamespace(hub.ID)
-	x.E(err)
+	x.E(x.c.UnshareNamespace(hub.ID))
 	w.eventually("w is told", func() bool { return w.stateOf(hub.ID) != "" })
 
 	began := time.Now()

@@ -183,18 +183,24 @@ func shareRows(n client.Inspection) [][2]string {
 }
 
 // writePeers writes the table of the machines connected to a shared namespace,
-// if any: how each is reached, for how long it has been connected, and what
-// went to it and came from it. A machine doesn't say what it is called.
-func writePeers(b *strings.Builder, peers []proto.Link, now time.Time) {
+// if any: what each is called, how it is reached, for how long it has been
+// connected, and what went to it and came from it.
+func writePeers(b *strings.Builder, peers []proto.Peer, now time.Time) {
 	if len(peers) == 0 {
 		return
 	}
 
-	cells := [][]string{{colReached, "for", "sent", "received"}}
+	list := make([]proto.LetInMachine, 0, len(peers))
+	for _, p := range peers {
+		list = append(list, proto.LetInMachine{ID: p.ID, Name: p.Name})
+	}
+
+	names := client.MachineNames(list)
+	cells := [][]string{{rowName, colReached, "for", "sent", "received"}}
 
 	for _, p := range peers {
 		cells = append(cells, []string{
-			cmp.Or(linkPath(p), "-"), uptime(p.Since, now), humanBytes(p.Sent), humanBytes(p.Received),
+			names[p.ID], cmp.Or(linkPath(p.Link), "-"), uptime(p.Since, now), humanBytes(p.Sent), humanBytes(p.Received),
 		})
 	}
 

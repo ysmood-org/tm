@@ -216,8 +216,8 @@ func NotInstalledServiceNotice(machine, reason string) string {
 }
 
 // NamespaceGoneNotice is shown when the namespace of the session the relay is on
-// went away under it: a remote namespace whose address was rotated or
-// unshared, or whose server stopped.
+// went away under it: a remote one that is no longer shared, or not with this
+// machine, or whose server stopped.
 func NamespaceGoneNotice(reason string) []byte {
 	return notice("[tm left the namespace: ", reason, "]")
 }

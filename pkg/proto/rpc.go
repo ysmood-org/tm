@@ -49,16 +49,22 @@ const (
 	// for the machine's own clients.
 	OpWatch = "watch"
 
+	// OpNamespacesList lists the namespaces. A machine that asks another's says
+	// what it is called (Args.Host), for the other to call it by.
 	OpNamespacesList   = "namespaces.list"
 	OpNamespacesCreate = "namespaces.create"
 	OpNamespacesRename = "namespaces.rename"
 	OpNamespacesDrop   = "namespaces.drop"
-	// OpNamespacesShare shares a local namespace, or returns the address of one
-	// already shared. OpNamespacesRotate gives it a new address, cutting off
-	// whoever holds the old one; OpNamespacesUnshare stops sharing it.
+	// OpNamespacesShare shares a local namespace, unless it is already, and
+	// returns an address of it to show, a new one each time, which lets one
+	// machine in. OpNamespacesUnshare stops sharing it.
 	OpNamespacesShare   = "namespaces.share"
 	OpNamespacesUnshare = "namespaces.unshare"
-	OpNamespacesRotate  = "namespaces.rotate"
+	// OpNamespacesMachines lists the machines let into shared namespace Args.ID
+	// (a []LetInMachine), and OpNamespacesRemove removes those with ids Args.IDs:
+	// each is cut off, and let in no more. Only for the machine's own clients.
+	OpNamespacesMachines = "namespaces.machines"
+	OpNamespacesRemove   = "namespaces.remove"
 	// OpNamespacesConnect adds the remote namespace shared at Args.Addr.
 	OpNamespacesConnect = "namespaces.connect"
 	// OpNamespacesPing connects namespace Args.ID of another machine, when it
@@ -183,6 +189,10 @@ type Args struct {
 	Forwards []Session `json:"forwards,omitempty"`
 	// Links is whose links an OpStatus measures.
 	Links Links `json:"links,omitempty"`
+	// By is the machine a request came from, by its public key, as the server
+	// that got it knows it: it is never sent, nor taken from what was. Empty for
+	// the machine's own clients.
+	By string `json:"-"`
 	// Value is what an OpConfigSet sets the setting called Name to.
 	Value string `json:"value,omitempty"`
 	// Password is the user's on the machine an OpServiceInstall is for, for sudo

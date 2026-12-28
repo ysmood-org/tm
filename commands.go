@@ -213,8 +213,9 @@ func namespaceCommands() *cli.Command {
 			},
 			namespaceInspect(),
 			namespacePing(),
-			namespaceShare("share", "share a namespace and show its address, which lets one machine in", false),
-			namespaceShare("rotate", "give a shared namespace a new address, cutting off every machine let in", true),
+			namespaceShare(),
+			namespaceMachines(),
+			namespaceRemove(),
 			namespaceUnshare(),
 			namespaceConnect(),
 			{
@@ -448,22 +449,58 @@ func namespacePing() *cli.Command {
 	}
 }
 
-// namespaceShare is `tm namespace share` and, with rotate, `tm namespace rotate`.
-func namespaceShare(name, usage string, rotate bool) *cli.Command {
+// namespaceShare is `tm namespace share`.
+func namespaceShare() *cli.Command {
 	const toStdout = "print"
 
 	return &cli.Command{
-		Name:  name,
-		Usage: usage,
+		Name:  "share",
+		Usage: "share a namespace and show an address, which lets one machine in",
 		Description: "The address lets a machine use the namespace's shells, as you: keep it private. It is\n" +
 			"shown on a page of its own, which leaves nothing in the terminal's scrollback, and the\n" +
-			"first machine to connect in the next 3 minutes is let in, for good.",
+			"first machine to connect in the next 3 minutes is let in, for good. No other is: each\n" +
+			"address is good for one machine, so ask for another to let in one more.",
 		ArgsUsage: argNamespace,
 		Flags: []cli.Flag{
 			&cli.BoolFlag{Name: toStdout, Usage: "write the address to stdout instead, for a script to carry"},
 		},
 		Action: takes(func(cmd *cli.Command, args []string) error {
-			return app.NamespaceShare(args[0], rotate, cmd.Bool(toStdout))
+			return app.NamespaceShare(args[0], cmd.Bool(toStdout))
+		}),
+	}
+}
+
+// namespaceMachines is `tm namespace machines`.
+func namespaceMachines() *cli.Command {
+	return &cli.Command{
+		Name:  "machines",
+		Usage: "list the machines let into a shared namespace",
+		Description: "Each with what it says it is called, when it was let in, and by which machine, when\n" +
+			"another passed the namespace on to it.",
+		ArgsUsage: argNamespace,
+		Flags:     []cli.Flag{jsonFlag()},
+		Action: takes(func(cmd *cli.Command, args []string) error {
+			return app.NamespaceMachines(args[0], cmd.Bool(flagJSON))
+		}),
+	}
+}
+
+// namespaceRemove is `tm namespace remove`.
+func namespaceRemove() *cli.Command {
+	const theirs = "theirs"
+
+	return &cli.Command{
+		Name:  "remove",
+		Usage: "remove machines from those let into a shared namespace",
+		Description: "Each is cut off at once, and let in no more; the others don't notice. A <machine> is\n" +
+			"named as `tm namespace machines` lists it: by its name, or the start of its id. It\n" +
+			"undoes nothing the machine did with the namespace's shells.",
+		ArgsUsage: argNamespace + " <machine>...",
+		Flags: []cli.Flag{
+			&cli.BoolFlag{Name: theirs, Usage: "remove the machines they let in, too"},
+		},
+		Action: takes(func(cmd *cli.Command, args []string) error {
+			return app.NamespaceRemove(args[0], args[1:], cmd.Bool(theirs))
 		}),
 	}
 }

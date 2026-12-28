@@ -231,6 +231,11 @@ func (m *Model) leavePass() {
 // were found.
 func (m *Model) showPassTo() {
 	w := m.pass
+	if w == nil {
+		m.showMenu()
+
+		return
+	}
 
 	order := make([]int, 0, len(w.Machines))
 

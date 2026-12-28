@@ -21,6 +21,9 @@ import (
 const (
 	// remoteDialTimeout bounds one attempt to open a stream through a tunnel.
 	remoteDialTimeout = 10 * time.Second
+	// connectDialTimeout bounds reaching the namespace of an address /connect was
+	// given: most that don't answer are used up, and never will.
+	connectDialTimeout = 15 * time.Second
 	// remoteTimeout bounds a request forwarded to a remote namespace, so an
 	// unreachable one fails the request instead of hanging the menu.
 	remoteTimeout = 10 * time.Second
@@ -82,9 +85,10 @@ type remote struct {
 	// sparing is set while one is being dialed.
 	spare   net.Conn
 	sparing bool
-	// gone is set once the address stopped working for good — rotated or
-	// unshared — so nothing retries it until /connect gives a new one, and
-	// once the namespace was dropped (see close).
+	// gone is set once the address stopped working for good — the namespace was
+	// unshared, or this machine removed from those let in — so nothing retries it
+	// until /connect gives a new one, and once the namespace was dropped (see
+	// close).
 	gone bool
 
 	closed chan struct{}
@@ -660,9 +664,9 @@ func notLetIn(err error) bool {
 	return errors.As(err, &bye) && bye.Reason == proto.ByeNotLetIn
 }
 
-// remoteBye handles the remote server closing the stream on purpose. A rotated
-// or unshared address will never work again, nor will one that didn't let this
-// machine in; a stopped server may come back.
+// remoteBye handles the remote server closing the stream on purpose. An address
+// that is no longer shared will never work again, nor will one that didn't let
+// this machine in, or that it was removed from; a stopped server may come back.
 func (s *Server) remoteBye(r *remote, reason string) (stop bool) {
 	if reason == proto.ByeStopping {
 		s.setRemoteState(r, proto.StateOffline+": its server stopped")
@@ -740,7 +744,7 @@ func (s *Server) refreshRemote(r *remote, c *client.Client) error {
 	named := make(chan answer, 1)
 
 	go func() {
-		list, err := timed(c.Namespaces)
+		list, err := timed(func() ([]proto.Namespace, error) { return c.NamespacesAs(s.selfName()) })
 		named <- answer{list, err}
 	}()
 
@@ -872,10 +876,7 @@ func (s *Server) syncRemote(r *remote, name, host string, reach *proto.Reach) {
 		at.Host = host
 	}
 
-	if reach != nil {
-		at.Addr, at.RelayAddr = cmp.Or(reach.Addr, at.Addr), reach.RelayAddr
-		at.Relay = transport.Printable(reach.Relay)
-	}
+	at = follow(at, reach)
 
 	if at.RelayAddr != r.ns.Remote.RelayAddr {
 		r.balked = time.Time{} // which was another's
@@ -901,6 +902,17 @@ func (s *Server) syncRemote(r *remote, name, host string, reach *proto.Reach) {
 	}
 
 	s.broadcast(proto.Event{Kind: proto.EventNamespaces, NS: r.id})
+}
+
+// follow is at with the addresses its server says it is reached at, nil for a
+// server that doesn't say.
+func follow(at proto.Remote, reach *proto.Reach) proto.Remote {
+	if reach != nil {
+		at.Addr, at.RelayAddr = cmp.Or(reach.Addr, at.Addr), reach.RelayAddr
+		at.Relay = transport.Printable(reach.Relay)
+	}
+
+	return at
 }
 
 // setRemoteState records r's state, telling subscribers — and the log — when
@@ -1016,8 +1028,10 @@ func (r *remote) close() {
 }
 
 // Connect adds the namespace shared at addr, as a remote namespace: it reaches
-// the namespace's server, learns the namespace's id, name and host, and
-// remembers the address (0600, like every file holding one).
+// the namespace's server, which lets this machine in, and learns the namespace's
+// id, name and host, and the address to reach it at from then on, which it
+// remembers (0600, like every file holding one). addr itself is of no more use:
+// it was for this once (see share.go), but on an older tm, which says no other.
 func (s *Server) Connect(addr string) (proto.Namespace, error) {
 	addr, err := transport.CleanAddr(addr)
 	if err != nil {
@@ -1033,21 +1047,27 @@ func (s *Server) Connect(addr string) (proto.Namespace, error) {
 	key := s.keyFor(addr)
 	probe := &remote{key: key, ns: proto.Namespace{Remote: &proto.Remote{Addr: addr}}, closed: make(chan struct{})}
 
-	c, err := client.Connect(func() (net.Conn, error) { return probe.dialWith(s.topt) })
+	c, err := client.Connect(func() (net.Conn, error) {
+		tun, err := probe.tunnel(s.topt)
+		if err != nil {
+			return nil, err
+		}
+
+		return dialWithin(tun, connectDialTimeout)
+	})
 	if notLetIn(err) {
 		probe.close()
 
-		return proto.Namespace{}, errors.New("the namespace's machine didn't let this one in: " +
-			"open /share-namespace there to show its address, then connect within 3 minutes")
+		return proto.Namespace{}, errors.New("the namespace's machine didn't let this one in: " + showAnother)
 	}
 
 	if err != nil {
 		probe.close()
 
-		return proto.Namespace{}, errors.New("can't reach the namespace: " + err.Error())
+		return proto.Namespace{}, errors.New("can't reach the namespace: " + err.Error() + " (" + showAnother + ")")
 	}
 
-	list, err := timed(c.Namespaces)
+	list, err := timed(func() ([]proto.Namespace, error) { return c.NamespacesAs(s.selfName()) })
 	host := c.Host()
 
 	_ = c.Close()
@@ -1062,11 +1082,15 @@ func (s *Server) Connect(addr string) (proto.Namespace, error) {
 		return proto.Namespace{}, errors.New("the address names no single namespace")
 	}
 
-	return s.addRemote(list[0], addr, host, key)
+	return s.addRemote(list[0], follow(proto.Remote{Addr: addr, Host: host}, list[0].Reach), key)
 }
 
-// addRemote records the remote namespace ns, reached at addr on host with key.
-func (s *Server) addRemote(ns proto.Namespace, addr, host string, key *transport.Identity) (proto.Namespace, error) {
+// showAnother is what to do about an address that lets this machine in no more.
+const showAnother = "an address lets in one machine, within 3 minutes of being shown: " +
+	"/share-namespace there shows another"
+
+// addRemote records the remote namespace ns, reached with key where at says.
+func (s *Server) addRemote(ns proto.Namespace, at proto.Remote, key *transport.Identity) (proto.Namespace, error) {
 	s.recordMu.Lock()
 	defer s.recordMu.Unlock()
 
@@ -1076,7 +1100,7 @@ func (s *Server) addRemote(ns proto.Namespace, addr, host string, key *transport
 
 	rec := store.Namespace{
 		ID: ns.ID, Name: ns.Name, CreatedAt: time.Now(),
-		Remote: &proto.Remote{Addr: addr, Host: host},
+		Remote: &at,
 	}
 
 	if err := s.core.st.SaveNamespace(rec); err != nil {
@@ -1085,7 +1109,7 @@ func (s *Server) addRemote(ns proto.Namespace, addr, host string, key *transport
 
 	s.saveRemoteKey(ns.ID, key)
 
-	// A namespace connected again — say, with a rotated address — starts over.
+	// A namespace connected again — say, once this machine was removed — starts over.
 	s.forgetRemote(ns.ID)
 	s.remote(ns.ID)
 	s.broadcast(proto.Event{Kind: proto.EventNamespaces})

@@ -49,8 +49,10 @@ const (
 	// upgrade) and is back in a moment: the stream is lost rather than closed,
 	// so a client reconnects the way it does after a crash.
 	ByeRestarting = "restarting"
-	// ByeRotated: the shared namespace's address was rotated.
-	ByeRotated = "rotated"
+	// ByeRemoved: the machine the stream is from was removed from those let into
+	// the shared namespace. A tm from before one could be says "rotated", having
+	// removed them all.
+	ByeRemoved = "this machine was removed"
 	// ByeUnshared: the namespace stopped being shared.
 	ByeUnshared = "unshared"
 	// ByeNotLetIn: the machine opening a stream to a shared namespace wasn't let
