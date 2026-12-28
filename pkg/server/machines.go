@@ -223,8 +223,8 @@ func (s *Server) expel(sh *share, gone map[string]bool) {
 		if gone[p.machine] {
 			streams = append(streams, c)
 
-			// What changes is no news to it: it would ask, and be refused, before
-			// it is told why.
+			// What changes is no news to it: it would ask what did as it is told to
+			// go, which a tm up to v0.4.24 then doesn't hear.
 			delete(s.subs, c)
 		}
 	}

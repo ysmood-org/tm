@@ -572,8 +572,8 @@ const lasted = time.Second
 func (s *Server) followRemote(r *remote, c *client.Client) (stop bool) {
 	events := c.Events()
 
-	if s.refreshRemote(r, c) != nil {
-		return false
+	if err := s.refreshRemote(r, c); err != nil {
+		return s.cutShort(r, err)
 	}
 
 	// What the namespace's server was told on c, which knows nothing yet.
@@ -603,8 +603,8 @@ func (s *Server) followRemote(r *remote, c *client.Client) (stop bool) {
 				continue
 			}
 
-			if s.refreshRemote(r, c) != nil {
-				return false
+			if err := s.refreshRemote(r, c); err != nil {
+				return s.cutShort(r, err)
 			}
 		case <-tick.C:
 			if over, stop := s.checkRemote(r, c, &told); over {
@@ -643,8 +643,8 @@ func (s *Server) checkRemote(r *remote, c *client.Client, told *[]proto.Session)
 	// anyway. For one no menu shows, the stream's own keep-alive says whether it
 	// is still there.
 	if s.shown(r.id, false) {
-		if s.refreshRemote(r, c) != nil {
-			return true, false
+		if err := s.refreshRemote(r, c); err != nil {
+			return true, s.cutShort(r, err)
 		}
 	} else if !c.Alive() {
 		return true, false
@@ -681,6 +681,19 @@ func (s *Server) remoteBye(r *remote, reason string) (stop bool) {
 	s.setRemoteState(r, proto.StateOffline+": "+reason)
 
 	return true
+}
+
+// cutShort reports whether there is no reason for another connection to r's server
+// after a request on this one failed with err: the server may have closed it on
+// purpose just then, which is as final as when it does between two requests (see
+// remoteBye).
+func (s *Server) cutShort(r *remote, err error) (stop bool) {
+	var bye *proto.ByeError
+	if errors.As(err, &bye) && bye.Reason != proto.ByeRestarting {
+		return s.remoteBye(r, bye.Reason)
+	}
+
+	return false
 }
 
 // idle reports whether nothing has needed r for idleAfter: no menu shows it,

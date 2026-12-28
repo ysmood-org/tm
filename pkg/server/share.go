@@ -738,6 +738,8 @@ func (s *Server) cutOff(sh *share, reason string) {
 	conns := make([]*proto.Conn, 0, len(sh.streams))
 	for c := range sh.streams {
 		conns = append(conns, c)
+
+		delete(s.subs, c) // what changes is no news to it (see expel)
 	}
 
 	up := sh.listeners()

@@ -148,14 +148,23 @@ func (s *Server) handle(c *proto.Conn, req proto.Request, scope string) (any, er
 
 // fromMachine checks request op of another machine, which came on stream c through
 // shared namespace scope, narrows it to that, and notes which machine it is from.
-func (s *Server) fromMachine(c *proto.Conn, op string, a *proto.Args, scope string) (err error) {
+//
+// One that is being cut off is refused, but for what a tm asks by itself when it
+// hears of a change: refused that, it would connect again, before it was told why
+// it no longer can.
+func (s *Server) fromMachine(c *proto.Conn, op string, a *proto.Args, scope string) error {
 	if err := s.narrow(op, a, scope); err != nil {
 		return err
 	}
 
-	a.By, err = s.machineOn(c, scope)
+	by, err := s.machineOn(c, scope)
+	if err != nil && op != proto.OpNamespacesList && op != proto.OpSessionsList {
+		return err
+	}
 
-	return err
+	a.By = by
+
+	return nil
 }
 
 // handlePeer carries out what another machine says it forwards through the

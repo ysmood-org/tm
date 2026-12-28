@@ -3,9 +3,11 @@
 package server
 
 import (
+	"net"
 	"strings"
 	"testing"
 
+	"github.com/ysmood-org/tm/pkg/client"
 	"github.com/ysmood-org/tm/pkg/proto"
 	"github.com/ysmood-org/tm/pkg/transport"
 )
@@ -201,4 +203,61 @@ func TestMachineNamed(t *testing.T) {
 	x.E(err)
 	x.Has(string(data), "[2Jdevbox")
 	x.False(strings.Contains(string(data), "stranger"))
+}
+
+// A machine that is told to go while it asks something still hears why, and
+// doesn't connect again; told that the server restarts, it does.
+func TestToldToGoWhileAsking(t *testing.T) {
+	x := setupShare(t)
+
+	for reason, want := range map[string]struct {
+		stop  bool
+		state string
+	}{
+		proto.ByeUnshared:   {true, proto.StateOffline + ": " + proto.ByeUnshared},
+		proto.ByeRemoved:    {true, proto.StateOffline + ": " + proto.ByeRemoved},
+		proto.ByeStopping:   {false, proto.StateOffline + ": its server stopped"},
+		proto.ByeRestarting: {false, proto.StateOffline},
+	} {
+		c, err := client.Connect(func() (net.Conn, error) {
+			near, far := net.Pipe()
+
+			go func() {
+				s := proto.NewConn(far)
+				defer func() { _ = s.Close() }()
+
+				if _, err := proto.Accept(s, proto.Version, "devbox"); err != nil {
+					return
+				}
+
+				// Its server answers nothing: the first request has it say Bye.
+				for {
+					if mt, _, err := s.Read(); err != nil {
+						return
+					} else if mt == proto.MsgRequest {
+						break
+					}
+				}
+
+				go func() { _ = s.WriteString(proto.MsgBye, reason) }()
+
+				for {
+					if _, _, err := s.Read(); err != nil {
+						return
+					}
+				}
+			}()
+
+			return near, nil
+		})
+		x.E(err)
+
+		r := &remote{id: "away", ns: proto.Namespace{Remote: &proto.Remote{}}, closed: make(chan struct{})}
+
+		x.Desc("%s", reason).Eq(x.srv.followRemote(r, c), want.stop)
+		x.Desc("%s", reason).Eq(r.state, want.state)
+		x.Eq(r.gone, want.stop)
+
+		_ = c.Close()
+	}
 }

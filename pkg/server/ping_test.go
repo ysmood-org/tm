@@ -29,7 +29,9 @@ func TestPing(t *testing.T) {
 
 	_, err = w.c.Ping(hub.ID)
 	w.E(err)
-	w.Eq(w.stateOf(hub.ID), "")
+	// The answer may be there before what the namespace holds is, which it is
+	// connecting until.
+	w.eventually("it is connected", func() bool { return w.stateOf(hub.ID) == "" })
 
 	// x's server stops, and is back before w tries again by itself.
 	x.srv.Stop()
